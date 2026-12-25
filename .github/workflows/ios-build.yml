@@ -12,6 +12,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Parse golden tests (Swift StoryLogic vs server.py output)
+        run: |
+          set -euo pipefail
+          swiftc -O LanternLite/StoryLogic.swift tools/parse_golden_main.swift -o /tmp/parse_golden
+          /tmp/parse_golden tools/parse_golden_cases.json
+
       - name: Cache llama.cpp xcframework
         id: cache-llama
         uses: actions/cache@v4

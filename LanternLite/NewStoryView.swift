@@ -84,8 +84,12 @@ struct NewStoryView: View {
         let cname = storyString(char["name"])
         let accent = Color(hex: storyString(p["accent"]))
         let coverPath = library.coverFile(pid)?.path
+        let intro = library.introFor(presetID: pid, playerName: playerName)
+        let imgs = library.cachedPresetCharacter(presetID: pid)
         return Button {
-            if let story = StoryLogic.makePresetStory(preset: p, playerName: playerName) {
+            if let story = StoryLogic.makePresetStory(preset: p, playerName: playerName,
+                                                      introTurn: intro?.turn, introBg: intro?.bg ?? "",
+                                                      characterImages: imgs) {
                 onCreated(story)
                 dismiss()
             }

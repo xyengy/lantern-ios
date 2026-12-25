@@ -25,6 +25,7 @@ final class LibraryStore: ObservableObject {
     @Published var presets: [[String: Any]] = []
     @Published var artStyles: [[String: Any]] = []
     @Published var coverURLs: [String: String] = [:]
+    @Published var introsRaw: [String: Any] = [:]
     @Published var busy = false
     @Published var status = ""
     @Published var error: String?
@@ -90,7 +91,33 @@ final class LibraryStore: ObservableObject {
             } else if let c = (obj["covers"] as? [String: Any])?["covers"] as? [String: String] {
                 coverURLs = c
             }
+            introsRaw = (obj["intros"] as? [String: Any]) ?? [:]
         }
+    }
+
+    private func presetSlot(_ presetID: String) -> [String: Any] {
+        guard let presets = introsRaw["presets"] as? [String: Any],
+              let slot = presets[presetID] as? [String: Any] else { return [:] }
+        return slot
+    }
+
+    /// Remembered starter-story opening for this player (same key format as server _player_key).
+    func introFor(presetID: String, playerName: String, pronouns: String = "") -> (turn: [String: Any], bg: String)? {
+        let key = playerName.trimmingCharacters(in: .whitespaces).lowercased() + "|" + pronouns.trimmingCharacters(in: .whitespaces).lowercased()
+        guard let intros = presetSlot(presetID)["intros"] as? [String: Any],
+              let entry = intros[key] as? [String: Any],
+              let turn = entry["turn"] as? [String: Any], !turn.isEmpty else { return nil }
+        return (turn, (entry["bg_image"] as? String) ?? "")
+    }
+
+    /// Cached character sprites for a starter story from earlier PC plays.
+    func cachedPresetCharacter(presetID: String) -> [String: String] {
+        guard let imgs = presetSlot(presetID)["character_images"] as? [String: Any] else { return [:] }
+        var out: [String: String] = [:]
+        for (k, v) in imgs {
+            if let s = v as? String, !s.isEmpty { out[k] = s }
+        }
+        return out
     }
 
     func coverFile(_ presetID: String) -> URL? {

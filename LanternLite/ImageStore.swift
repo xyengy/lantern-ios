@@ -119,6 +119,58 @@ final class ImageStore: ObservableObject {
         return saveImageData(data, ext: "jpg", subdir: subdir)
     }
 
+    /// PNG keeps the alpha channel of matted (transparent) character sprites.
+    func savePNG(_ image: UIImage, subdir: String = "") -> String? {
+        guard let data = image.pngData() else { return nil }
+        return saveImageData(data, ext: "png", subdir: subdir)
+    }
+
+    /// Remove a plain white backdrop from an on-device character sprite: flood-fill near-white pixels
+    /// from the image border (same idea as the PC/website cutout, simplified for generated sprites).
+    static func matteWhiteBackground(_ image: UIImage) -> UIImage? {
+        guard let cg = image.cgImage else { return nil }
+        let w = cg.width, h = cg.height
+        guard w > 0, h > 0, w * h < 6_000_000 else { return nil }
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let bi = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: cs, bitmapInfo: bi) else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        func nearWhite(_ i: Int) -> Bool {
+            let r = Int(px[i * 4]), g = Int(px[i * 4 + 1]), b = Int(px[i * 4 + 2]), a = Int(px[i * 4 + 3])
+            if a < 16 { return true }
+            let mn = min(r, g, b), mx = max(r, g, b)
+            return mn >= 226 && (mx - mn) <= 26
+        }
+        var visited = [Bool](repeating: false, count: w * h)
+        var stack = [Int]()
+        func seed(_ i: Int) {
+            if !visited[i] && nearWhite(i) {
+                visited[i] = true
+                stack.append(i)
+            }
+        }
+        for x in 0..<w {
+            seed(x)
+            seed((h - 1) * w + x)
+        }
+        for y in 0..<h {
+            seed(y * w)
+            seed(y * w + w - 1)
+        }
+        while let i = stack.popLast() {
+            px[i * 4] = 0; px[i * 4 + 1] = 0; px[i * 4 + 2] = 0; px[i * 4 + 3] = 0
+            let x = i % w, y = i / w
+            if x > 0 { seed(i - 1) }
+            if x < w - 1 { seed(i + 1) }
+            if y > 0 { seed(i - w) }
+            if y < h - 1 { seed(i + w) }
+        }
+        guard let out = ctx.makeImage() else { return nil }
+        return UIImage(cgImage: out)
+    }
+
     // MARK: PC painting (B)
 
     func paintBackground(storyID: String, turnTS: Int, bgPrompt: String, sceneTag: String, force: Bool = false) async -> String? {
@@ -408,9 +460,11 @@ final class ImageDirector: ObservableObject {
             }
             let prompt = "anime visual novel character portrait, upper body, plain pure white background, \(mood) expression, \(targetName), \(role), \(look), single person, clean lineart"
             let negative = "multiple people, scenery, background, text, watermark, blurry"
-            if let img = await onDevice.generate(prompt: prompt, negative: negative, seed: UInt32.random(in: 1...999999), steps: 10),
-               let ref = images.saveImage(img, subdir: "characters") {
-                player.applyCharacterImage(ref, mood: mood, guestID: guestID, serverStory: nil)
+            if let img = await onDevice.generate(prompt: prompt, negative: negative, seed: UInt32.random(in: 1...999999), steps: 10) {
+                let cut = ImageStore.matteWhiteBackground(img) ?? img
+                if let ref = images.savePNG(cut, subdir: "characters") {
+                    player.applyCharacterImage(ref, mood: mood, guestID: guestID, serverStory: nil)
+                }
             }
         }
         status = ""

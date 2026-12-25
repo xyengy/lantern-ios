@@ -68,7 +68,9 @@ struct ContentView: View {
                 player.open(story)
                 inStory = true
                 library.storeStory(story)
-                player.writeOpening(using: runner)
+                if (story["turns"] as? [Any])?.isEmpty ?? true {
+                    player.writeOpening(using: runner)
+                }
             }
         }
         .sheet(isPresented: $showProfile) {

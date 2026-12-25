@@ -178,10 +178,14 @@ struct LibraryView: View {
     }
 
     private func openPreset(_ p: [String: Any]) {
-        guard let story = StoryLogic.makePresetStory(preset: p, playerName: playerName) else { return }
+        let pid = storyString(p["id"])
+        let intro = library.introFor(presetID: pid, playerName: playerName)
+        let imgs = library.cachedPresetCharacter(presetID: pid)
+        guard let story = StoryLogic.makePresetStory(preset: p, playerName: playerName,
+                                                     introTurn: intro?.turn, introBg: intro?.bg ?? "",
+                                                     characterImages: imgs) else { return }
         library.storeStory(story)
         onOpenStory(story)
-        let pid = storyString(p["id"])
         let sid = storyString(story["id"])
         // Ask the PC for the starter character sprite in the background (cached locally for next open).
         Task {

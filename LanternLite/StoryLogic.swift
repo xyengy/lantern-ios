@@ -103,11 +103,13 @@ enum StoryLogic {
         ]
     }
 
-    static func makePresetStory(preset: [String: Any], playerName: String) -> [String: Any]? {
+    static func makePresetStory(preset: [String: Any], playerName: String,
+                                introTurn: [String: Any]? = nil, introBg: String = "",
+                                characterImages: [String: String] = [:]) -> [String: Any]? {
         guard let pid = preset["id"] as? String, let char = preset["character"] as? [String: Any] else { return nil }
         let title = str(preset["title"])
         let charName = str(char["name"])
-        return baseStory(
+        var story = baseStory(
             title: title,
             description: String(str(preset["tagline"]).prefix(240)),
             presetID: pid,
@@ -125,6 +127,32 @@ enum StoryLogic {
             features: normalizeFeatures(nil),
             tone: "",
             openingBrief: "")
+        let imgs = characterImages.filter { !$0.value.isEmpty }
+        if !imgs.isEmpty {
+            story["character_images"] = imgs
+            let base = imgs["calm"] ?? imgs.values.first ?? ""
+            story["character_image"] = base
+            story["character_mood"] = imgs["calm"] != nil ? "calm" : (imgs.keys.first ?? "calm")
+        }
+        // P4/P10: reuse the PC's remembered preset opening (preset_intros.json) when available.
+        if let it = introTurn, !it.isEmpty {
+            var turn = it
+            turn["player_action"] = NSNull()
+            turn.removeValue(forKey: "next_action")
+            turn["ts"] = Int(Date().timeIntervalSince1970)
+            story["turns"] = [Any]()
+            if !introBg.isEmpty {
+                turn["bg_image"] = introBg
+                story["background_image"] = introBg
+            }
+            applyArrival(story: &story, turn: &turn)
+            applyTurnFeatures(story: &story, turn: &turn)
+            story["turns"] = [turn]
+            if let cal = turn["calendar"] as? [String: Any] { story["calendar"] = cal }
+            if let scene = turn["scene_name"] as? String { story["current_scene"] = scene }
+            story["opening_reused"] = true
+        }
+        return story
     }
 
     static func makeCustomStory(title: String, premise: String, charName: String, charRole: String,

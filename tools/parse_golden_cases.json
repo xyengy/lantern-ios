@@ -1,0 +1,370 @@
+{
+ "prompt_version": 12,
+ "cases": [
+  {
+   "name": "opening_full",
+   "text": "{\"narration\": \"Rain hammers the pier. A lantern swings above the ferry office.\", \"player_say\": \"\", \"speaker\": \"Mina\", \"dialogue\": \"You're late, Alex. The boat left an hour ago.\", \"arrive\": {\"name\": \"Captain Vey\", \"role\": \"a gruff ferry captain\", \"look\": \"grey coat, scarred hands\"}, \"check\": {\"reason\": \"Sneak past the dock guard\", \"trait\": \"Agility\", \"target\": 4, \"fail\": \"The guard spots you.\"}, \"texts\": [\"Where are you?\", {\"text\": \"Answer me.\"}], \"status\": {\"location\": \"Harbor Pier\", \"weather\": \"Heavy rain\", \"money\": \"$12.40\", \"condition\": \"Soaked\"}, \"calendar\": {\"year\": 2026, \"month\": 3, \"day\": 14, \"hour\": 23, \"minute\": 55}, \"choices\": [\"Ask about the boat\", {\"text\": \"Show her the ticket\"}, \"Wait and listen\"], \"scene_tag\": \"harbor-pier-night\", \"scene_name\": \"Harbor Pier Night\", \"bg_prompt\": \"empty rainy pier at night\", \"bg_tier\": \"standard\", \"mood\": \"surprised\"}",
+   "prev": null,
+   "story": {
+    "id": "abc123abc123",
+    "title": "Test Tale",
+    "premise": "A test.",
+    "character_name": "Mina",
+    "character_role": "a detective",
+    "player_name": "Alex",
+    "player_role": "a traveler",
+    "art_style": "anime",
+    "features": {
+     "dice": true,
+     "phone": true,
+     "status": true
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    },
+    "turns": []
+   },
+   "expected": {
+    "narration": "Rain hammers the pier. A lantern swings above the ferry office.",
+    "player_say": "",
+    "speaker": "Mina",
+    "dialogue": "You're late, Alex. The boat left an hour ago.",
+    "choices": [
+     "Ask about the boat",
+     "Show her the ticket",
+     "Wait and listen"
+    ],
+    "scene_tag": "harbor-pier-night",
+    "scene_name": "Harbor Pier Night",
+    "bg_prompt": "empty rainy pier at night",
+    "bg_tier": "standard",
+    "bg_image": "",
+    "mood": "surprised",
+    "arrive": {
+     "name": "Captain Vey",
+     "role": "a gruff ferry captain",
+     "look": "grey coat, scarred hands"
+    },
+    "check": {
+     "reason": "Sneak past the dock guard",
+     "trait": "Agility",
+     "target": 4,
+     "fail": "The guard spots you."
+    },
+    "texts": [
+     "Where are you?",
+     "Answer me."
+    ],
+    "status": {
+     "location": "Harbor Pier",
+     "weather": "Heavy rain",
+     "money": "$12.40",
+     "condition": "Soaked"
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 55
+    }
+   }
+  },
+  {
+   "name": "same_scene_freeze",
+   "text": "{\"narration\": \"The wind tugs at your coat.\", \"player_say\": \"I have the ticket right here.\", \"speaker\": \"Mina\", \"dialogue\": \"Then keep it dry.\", \"arrive\": {\"name\": \"\", \"role\": \"\", \"look\": \"\"}, \"check\": {\"reason\": \"\", \"trait\": \"\", \"target\": 0, \"fail\": \"\"}, \"texts\": [], \"status\": {\"location\": \"\", \"weather\": \"Heavy rain\", \"money\": \"Empty pockets\", \"condition\": \"Shivering\"}, \"calendar\": {\"year\": 2026, \"month\": 3, \"day\": 15, \"hour\": 0, \"minute\": 5}, \"choices\": [\"Follow her\"], \"scene_tag\": \"old-harbor-night-pier\", \"scene_name\": \"Old Harbor Night\", \"bg_prompt\": \"\", \"bg_tier\": \"standard\", \"mood\": \"calm\"}",
+   "prev": {
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    }
+   },
+   "story": {
+    "id": "abc123abc123",
+    "title": "Test Tale",
+    "premise": "A test.",
+    "character_name": "Mina",
+    "character_role": "a detective",
+    "player_name": "Alex",
+    "player_role": "a traveler",
+    "art_style": "anime",
+    "features": {
+     "dice": true,
+     "phone": true,
+     "status": true
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    },
+    "turns": []
+   },
+   "expected": {
+    "narration": "The wind tugs at your coat.",
+    "player_say": "I have the ticket right here.",
+    "speaker": "Mina",
+    "dialogue": "Then keep it dry.",
+    "choices": [
+     "Follow her",
+     "Wait and listen"
+    ],
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "mood": "calm",
+    "arrive": {},
+    "check": {},
+    "texts": [],
+    "status": {
+     "location": "",
+     "weather": "Heavy rain",
+     "money": "Empty pockets",
+     "condition": "Shivering"
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 15,
+     "hour": 0,
+     "minute": 5
+    }
+   }
+  },
+  {
+   "name": "dialogue_is_narration",
+   "text": "{\"narration\": \"Thunder rolls.\", \"player_say\": \"\", \"speaker\": \"Mina\", \"dialogue\": \"Mina wipes the cup with a rag and sets her jaw.\", \"arrive\": {}, \"check\": {}, \"texts\": [], \"status\": {}, \"calendar\": {\"year\": 2026, \"month\": 3, \"day\": 15, \"hour\": 0, \"minute\": 10}, \"choices\": [], \"scene_tag\": \"old-harbor-night\", \"scene_name\": \"Old Harbor Night\", \"bg_prompt\": \"\", \"bg_tier\": \"standard\", \"mood\": \"worst\"}",
+   "prev": {
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    }
+   },
+   "story": {
+    "id": "abc123abc123",
+    "title": "Test Tale",
+    "premise": "A test.",
+    "character_name": "Mina",
+    "character_role": "a detective",
+    "player_name": "Alex",
+    "player_role": "a traveler",
+    "art_style": "anime",
+    "features": {
+     "dice": true,
+     "phone": true,
+     "status": true
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    },
+    "turns": []
+   },
+   "expected": {
+    "narration": "Thunder rolls.\n\nMina wipes the cup with a rag and sets her jaw.",
+    "player_say": "",
+    "speaker": "",
+    "dialogue": "",
+    "choices": [
+     "Wait and listen",
+     "Look around"
+    ],
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "mood": "calm",
+    "arrive": {},
+    "check": {},
+    "texts": [],
+    "status": {
+     "location": "",
+     "weather": "",
+     "money": "",
+     "condition": ""
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 15,
+     "hour": 0,
+     "minute": 10
+    }
+   }
+  },
+  {
+   "name": "player_words_in_dialogue",
+   "text": "{\"narration\": \"You lean on the counter.\", \"player_say\": \"\", \"speaker\": \"Alex\", \"dialogue\": \"I'm not leaving until you tell me what was in the box.\", \"arrive\": {}, \"check\": {}, \"texts\": [], \"status\": {}, \"calendar\": {\"year\": 2026, \"month\": 3, \"day\": 15, \"hour\": 0, \"minute\": 12}, \"choices\": [\"Press her\", \"Back off\"], \"scene_tag\": \"old-harbor-night\", \"scene_name\": \"Old Harbor Night\", \"bg_prompt\": \"\", \"bg_tier\": \"standard\", \"mood\": \"angry\"}",
+   "prev": {
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    }
+   },
+   "story": {
+    "id": "abc123abc123",
+    "title": "Test Tale",
+    "premise": "A test.",
+    "character_name": "Mina",
+    "character_role": "a detective",
+    "player_name": "Alex",
+    "player_role": "a traveler",
+    "art_style": "anime",
+    "features": {
+     "dice": true,
+     "phone": true,
+     "status": true
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    },
+    "turns": []
+   },
+   "expected": {
+    "narration": "You lean on the counter.",
+    "player_say": "I'm not leaving until you tell me what was in the box.",
+    "speaker": "",
+    "dialogue": "",
+    "choices": [
+     "Press her",
+     "Back off"
+    ],
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "mood": "angry",
+    "arrive": {},
+    "check": {},
+    "texts": [],
+    "status": {
+     "location": "",
+     "weather": "",
+     "money": "",
+     "condition": ""
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 15,
+     "hour": 0,
+     "minute": 12
+    }
+   }
+  },
+  {
+   "name": "bad_calendar_keeps_prev",
+   "text": "{\"narration\": \"The clock ticks backward.\", \"player_say\": \"\\\"Fine, keep your secrets.\\\"\", \"speaker\": \"\", \"dialogue\": \"\", \"choices\": [], \"scene_tag\": \"\", \"scene_name\": \"\", \"bg_prompt\": \"\", \"bg_tier\": \"weird\", \"mood\": \"calm\", \"calendar\": {\"year\": 2025, \"month\": 1, \"day\": 1, \"hour\": 0, \"minute\": 0}}",
+   "prev": {
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    }
+   },
+   "story": {
+    "id": "abc123abc123",
+    "title": "Test Tale",
+    "premise": "A test.",
+    "character_name": "Mina",
+    "character_role": "a detective",
+    "player_name": "Alex",
+    "player_role": "a traveler",
+    "art_style": "anime",
+    "features": {
+     "dice": true,
+     "phone": true,
+     "status": true
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    },
+    "turns": []
+   },
+   "expected": {
+    "narration": "The clock ticks backward.",
+    "player_say": "\"Fine, keep your secrets.\"",
+    "speaker": "",
+    "dialogue": "",
+    "choices": [
+     "Wait and listen",
+     "Look around"
+    ],
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "mood": "calm",
+    "arrive": {},
+    "check": {},
+    "texts": [],
+    "status": {
+     "location": "",
+     "weather": "",
+     "money": "",
+     "condition": ""
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    }
+   }
+  }
+ ]
+}

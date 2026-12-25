@@ -51,7 +51,7 @@ actor LlamaEngine {
             throw LlamaError.modelLoadFailed
         }
         var ctx_params = llama_context_default_params()
-        ctx_params.n_ctx = 4096
+        ctx_params.n_ctx = 6144
         ctx_params.n_batch = 1024
         ctx_params.n_ubatch = 512
         ctx_params.n_threads = Int32(max(2, min(6, ProcessInfo.processInfo.processorCount - 2)))
@@ -74,36 +74,14 @@ actor LlamaEngine {
 
     // MARK: - Prompt / chat formatting
 
-    private func applyChatTemplate(system: String, user: String) -> String? {
-        guard let tmpl = llama_model_chat_template(model, nil) else { return nil }
-        let cSys = strdup(system)!
-        let cUser = strdup(user)!
-        let cRoleSys = strdup("system")!
-        let cRoleUser = strdup("user")!
-        defer { free(cSys); free(cUser); free(cRoleSys); free(cRoleUser) }
-        var msgs: [llama_chat_message] = [
-            llama_chat_message(role: cRoleSys, content: cSys),
-            llama_chat_message(role: cRoleUser, content: cUser),
-        ]
-        var cap = max(1024, (system.utf8.count + user.utf8.count) * 2 + 256)
-        for _ in 0..<3 {
-            var buf = [CChar](repeating: 0, count: cap)
-            let n = llama_chat_apply_template(tmpl, &msgs, msgs.count, true, &buf, Int32(cap))
-            if n < 0 { return nil }
-            if Int(n) <= cap {
-                return String(cString: buf)
-            }
-            cap = Int(n) + 1
-        }
-        return nil
-    }
-
+    /// Matches the GGUF's embedded Qwen chat template (verified against the blob) with thinking OFF:
+    /// after `<|im_start|>assistant\n` it emits an empty think block, so the model answers directly.
     private func chatPrompt(system: String, user: String) -> String {
-        if let prompt = applyChatTemplate(system: system, user: user) {
-            return prompt
-        }
-        // ChatML fallback
-        return "<|im_start|>system\n\(system)<|im_end|>\n<|im_start|>user\n\(user)<|im_end|>\n<|im_start|>assistant\n"
+        let sys = system.trimmingCharacters(in: .whitespacesAndNewlines)
+        var out = "<|im_start|>system\n" + sys + "<|im_end|>\n"
+        out += "<|im_start|>user\n" + user + "<|im_end|>\n"
+        out += "<|im_start|>assistant\n\n\n\n"
+        return out
     }
 
     // MARK: - Token helpers
@@ -245,7 +223,8 @@ final class LlamaRunner: ObservableObject {
         }
     }
 
-    func generate(system: String, user: String, maxTokens: Int = 120) {
+    func generate(system: String, user: String, maxTokens: Int = 120,
+                  completion: (@MainActor (String, Int, Double) -> Void)? = nil) {
         guard let engine, !generating else { return }
         generating = true
         output = ""
@@ -261,6 +240,7 @@ final class LlamaRunner: ObservableObject {
                 self.generating = false
                 self.output = result.text
                 self.stats = String(format: "%d tokens · %.1f tok/s · %.1f s", result.tokens, tps, wall)
+                completion?(result.text, result.tokens, result.seconds)
             }
         }
     }

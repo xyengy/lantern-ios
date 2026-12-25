@@ -3,10 +3,10 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var store = ModelStore()
     @StateObject private var runner = LlamaRunner()
+    @StateObject private var player = StoryPlayer()
 
     @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
     @State private var passcode = ""
-    @State private var prompt = "Write one short, atmospheric sentence that opens a story in a rain-soaked lantern-lit tavern at night."
     @State private var showDeleteConfirm = false
 
     private let bg = Color(red: 0.06, green: 0.06, blue: 0.09)
@@ -38,7 +38,7 @@ struct ContentView: View {
             Image(systemName: "sparkles").font(.title2.weight(.semibold)).foregroundStyle(accent)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Lantern Lite").font(.title2.weight(.bold)).foregroundStyle(.white)
-                Text("On-device local AI · v0.2").font(.caption).foregroundStyle(.white.opacity(0.45))
+                Text("On-device local AI · v0.3").font(.caption).foregroundStyle(.white.opacity(0.45))
             }
         }
         .padding(.top, 8)
@@ -50,7 +50,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("First, bring the model over from your PC")
                 .font(.headline).foregroundStyle(.white)
-            Text("Your PC's Lantern server sends the exact `qwen35rp:q4` GGUF (about 5.4 GB) over Wi-Fi once. It is saved inside this app; after that Lantern Lite runs fully offline.")
+            Text("Your PC's Lantern server sends the exact qwen35rp:q4 GGUF (about 5.4 GB) over Wi-Fi once. It is saved inside this app; after that Lantern Lite runs fully offline.")
                 .font(.footnote).foregroundStyle(.white.opacity(0.6))
 
             field("Lantern server on your Wi-Fi") {
@@ -77,8 +77,7 @@ struct ContentView: View {
             .disabled(store.busy || passcode.isEmpty)
 
             if let p = store.progress {
-                ProgressView(value: p)
-                    .tint(accent)
+                ProgressView(value: p).tint(accent)
                 HStack {
                     Text(String(format: "%.0f%%", p * 100)).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                     Spacer()
@@ -96,7 +95,7 @@ struct ContentView: View {
         .background(RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.05)))
     }
 
-    // MARK: - Step 2: generate on-device
+    // MARK: - Step 2: load + story
 
     private var modelView: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -124,44 +123,144 @@ struct ContentView: View {
                 }
                 .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
                 .disabled(runner.loading)
+                if !runner.stats.isEmpty {
+                    Text(runner.stats).font(.caption).foregroundStyle(.white.opacity(0.55))
+                }
+                if let err = runner.error {
+                    Text(err).font(.caption).foregroundStyle(Color(red: 0.95, green: 0.5, blue: 0.5))
+                }
             } else {
-                field("Prompt") {
-                    TextEditor(text: $prompt)
-                        .frame(minHeight: 80)
-                        .scrollContentBackground(.hidden)
-                        .textInputAutocapitalization(.sentences)
-                }
-                Button {
-                    runner.generate(system: "You are a vivid storyteller. Answer in one or two sentences.", user: prompt, maxTokens: 120)
-                } label: {
-                    HStack {
-                        if runner.generating { ProgressView().tint(.black) }
-                        Text(runner.generating ? "Generating…" : "Generate on-device").fontWeight(.semibold)
-                    }
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
-                }
-                .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
-                .disabled(runner.generating)
-            }
-
-            if let err = runner.error {
-                Text(err).font(.caption).foregroundStyle(Color(red: 0.95, green: 0.5, blue: 0.5))
-            }
-            if !runner.output.isEmpty {
-                Text(runner.output)
-                    .font(.body)
-                    .foregroundStyle(.white)
-                    .textSelection(.enabled)
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.07)))
-            }
-            if !runner.stats.isEmpty {
-                Text(runner.stats).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
+                storyView
             }
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.05)))
+    }
+
+    // MARK: - The Lantern beat
+
+    private var storyView: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text((player.story["title"] as? String) ?? "Lantern story")
+                    .font(.title3.weight(.bold)).foregroundStyle(.white)
+                if let p = player.story["premise"] as? String, !p.isEmpty {
+                    Text(p).font(.footnote).foregroundStyle(.white.opacity(0.5)).lineLimit(3)
+                }
+                Text("You are \(player.story["player_name"] as? String ?? "you") · with \(player.story["character_name"] as? String ?? "them")")
+                    .font(.caption).foregroundStyle(.white.opacity(0.4))
+            }
+
+            if let beat = player.beat {
+                beatView(beat)
+                Button {
+                    player.writeOpening(using: runner, rewrite: true)
+                } label: {
+                    Text(player.busy ? "Writing…" : "Rewrite opening")
+                        .font(.footnote.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+                .tint(.white.opacity(0.7))
+                .disabled(player.busy || runner.generating)
+            } else {
+                Button {
+                    player.writeOpening(using: runner)
+                } label: {
+                    HStack {
+                        if player.busy { ProgressView().tint(.black) }
+                        Text(player.busy ? "Writing the opening beat…" : "Write the opening beat").fontWeight(.semibold)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
+                .disabled(player.busy || runner.generating)
+                if player.busy {
+                    Text("The 9B model is writing the Lantern prompt on your phone — this takes a bit.")
+                        .font(.caption).foregroundStyle(.white.opacity(0.5))
+                }
+            }
+
+            if let err = player.error {
+                Text(err).font(.caption).foregroundStyle(Color(red: 0.95, green: 0.5, blue: 0.5))
+            }
+            if let raw = player.rawOutput, player.beat == nil || player.error != nil {
+                DisclosureGroup("Raw model output") {
+                    Text(raw).font(.caption.monospaced()).foregroundStyle(.white.opacity(0.65))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.caption)
+                .tint(.white.opacity(0.6))
+            }
+            if !player.lastStats.isEmpty {
+                Text(player.lastStats).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.5))
+            }
+        }
+    }
+
+    private func beatView(_ beat: [String: Any]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let scene = beat["scene_name"] as? String, !scene.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "mappin.and.ellipse").font(.caption2)
+                    Text(scene).font(.caption.weight(.medium))
+                    if let mood = beat["mood"] as? String, !mood.isEmpty {
+                        Text("· \(mood)").font(.caption).foregroundStyle(.white.opacity(0.4))
+                    }
+                }
+                .foregroundStyle(accent.opacity(0.95))
+            }
+            if let narration = beat["narration"] as? String, !narration.isEmpty {
+                Text(attributed(narration))
+                    .font(.body)
+                    .foregroundStyle(.white.opacity(0.74))
+                    .lineSpacing(4)
+                    .textSelection(.enabled)
+            }
+            if let say = beat["player_say"] as? String, !say.isEmpty {
+                Text(say)
+                    .font(.body.italic())
+                    .foregroundStyle(.white.opacity(0.85))
+                    .textSelection(.enabled)
+            }
+            if let dialogue = beat["dialogue"] as? String, !dialogue.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let sp = beat["speaker"] as? String, !sp.isEmpty {
+                        Text(sp).font(.footnote.weight(.semibold)).foregroundStyle(accent)
+                    }
+                    Text(dialogue)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineSpacing(3)
+                        .textSelection(.enabled)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.07)))
+            }
+            if let choices = beat["choices"] as? [String], !choices.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("SUGGESTED ACTIONS").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.4))
+                    ForEach(choices, id: \.self) { c in
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "chevron.right.2").font(.caption2).foregroundStyle(accent.opacity(0.8)).padding(.top, 3)
+                            Text(c).font(.subheadline).foregroundStyle(.white.opacity(0.82))
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 8).padding(.horizontal, 10)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.04)))
+    }
+
+    /// Renders *italic* / **bold** like the site (minimal markdown).
+    private func attributed(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
     }
 
     // MARK: - Helpers

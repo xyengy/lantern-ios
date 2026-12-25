@@ -11,12 +11,24 @@ final class ModelStore: ObservableObject {
 
     private final class ProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         let onProgress: @Sendable (Double) -> Void
-        let onComplete: @Sendable (String?) -> Void
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<URL, Error>?
+        private var finished = false
 
-        init(onProgress: @escaping @Sendable (Double) -> Void,
-             onComplete: @escaping @Sendable (String?) -> Void) {
+        init(onProgress: @escaping @Sendable (Double) -> Void) {
             self.onProgress = onProgress
-            self.onComplete = onComplete
+        }
+
+        func setContinuation(_ c: CheckedContinuation<URL, Error>) {
+            lock.lock(); continuation = c; lock.unlock()
+        }
+
+        private func takeContinuation() -> CheckedContinuation<URL, Error>? {
+            lock.lock(); defer { lock.unlock() }
+            if finished { return nil }
+            finished = true
+            let c = continuation; continuation = nil
+            return c
         }
 
         func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
@@ -29,13 +41,21 @@ final class ModelStore: ObservableObject {
 
         func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                         didFinishDownloadingTo location: URL) {
-            onComplete(location.path)
+            // The temp file is deleted as soon as this method returns, so stage it synchronously.
+            let staged = FileManager.default.temporaryDirectory
+                .appendingPathComponent("lantern-dl-" + UUID().uuidString + ".part")
+            do {
+                try FileManager.default.moveItem(at: location, to: staged)
+                takeContinuation()?.resume(returning: staged)
+            } catch {
+                takeContinuation()?.resume(throwing: error)
+            }
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask,
                         didCompleteWithError error: Error?) {
-            if let error {
-                onComplete("ERROR:" + error.localizedDescription)
+            if let c = takeContinuation() {
+                c.resume(throwing: error ?? NSError(domain: "Lantern", code: 4, userInfo: [NSLocalizedDescriptionKey: "Download finished unexpectedly."]))
             }
         }
     }
@@ -130,30 +150,32 @@ final class ModelStore: ObservableObject {
 
         // 3) Download the GGUF
         status = "Downloading \(fileName) — keep the app open and the phone awake."
-        let delegate = ProgressDelegate(
-            onProgress: { p in Task { @MainActor in self.progress = p } },
-            onComplete: { _ in }
-        )
+        let delegate = ProgressDelegate(onProgress: { p in
+            Task { @MainActor in
+                self.progress = p
+                self.status = String(format: "Downloading %@ — %.0f%%", fileName, p * 100)
+            }
+        })
         let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
         var req = URLRequest(url: baseURL.appendingPathComponent("api/ios/model"))
         req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
         req.timeoutInterval = 300
         do {
-            let (tempURL, resp) = try await session.download(for: req, delegate: delegate)
-            guard let http = resp as? HTTPURLResponse else {
-                throw NSError(domain: "Lantern", code: 3, userInfo: [NSLocalizedDescriptionKey: "No response from server."])
-            }
-            guard http.statusCode == 200 else {
-                throw NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "Server returned HTTP \(http.statusCode) while sending the model."])
+            let tempURL: URL = try await withCheckedThrowingContinuation { cont in
+                delegate.setContinuation(cont)
+                let task = session.downloadTask(with: req)
+                task.resume()
             }
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             let dest = docs.appendingPathComponent(fileName)
             if FileManager.default.fileExists(atPath: dest.path) { try? FileManager.default.removeItem(at: dest) }
             try FileManager.default.moveItem(at: tempURL, to: dest)
+            session.invalidateAndCancel()
             progress = 1
             status = "Downloaded \(fileName)."
             locate()
         } catch {
+            session.invalidateAndCancel()
             self.error = error.localizedDescription
             status = ""
             progress = nil

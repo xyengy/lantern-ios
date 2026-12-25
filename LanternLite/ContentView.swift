@@ -132,7 +132,12 @@ struct ContentView: View {
 
     private var avatarEmoji: String {
         let a = UserDefaults.standard.string(forKey: "lantern.avatar") ?? ""
-        return a.isEmpty ? "\u{1F98A}" : a
+        if a.isEmpty { return "\u{1F98A}" }
+        if a == "photo" {
+            let n = (UserDefaults.standard.string(forKey: "lantern.playerName") ?? "D").trimmingCharacters(in: .whitespaces)
+            return n.isEmpty ? "D" : String(n.prefix(1)).uppercased()
+        }
+        return a
     }
 
     // MARK: Step 1: get the model from the PC

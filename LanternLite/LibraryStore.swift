@@ -81,6 +81,23 @@ final class LibraryStore: ObservableObject {
         if let pr = prof["pronouns"] as? String { d.set(pr, forKey: "lantern.pronouns") }
         if let acc = prof["accent"] as? String, !acc.isEmpty { d.set(acc, forKey: "lantern.accentHex") }
         if let av = prof["avatar"] as? String, !av.isEmpty { d.set(av, forKey: "lantern.avatar") }
+        if let personas = prof["personas"] as? [[String: Any]], !personas.isEmpty {
+            var clean: [[String: String]] = []
+            for p in personas {
+                let id = str(p["id"])
+                if id.isEmpty { continue }
+                clean.append(["id": id, "name": str(p["name"]), "pronouns": str(p["pronouns"]),
+                              "desc": str(p["desc"]), "image": ""])
+            }
+            if !clean.isEmpty, let data = try? JSONSerialization.data(withJSONObject: clean),
+               let s = String(data: data, encoding: .utf8) {
+                d.set(s, forKey: "lantern.personas")
+                d.set(str(prof["activePersona"]), forKey: "lantern.activePersona")
+            }
+        }
+        for (pk, lk) in [("storyColors", "lantern.storyColors"), ("bgMotion", "lantern.bgMotion")] {
+            if let v = prof[pk] as? Bool { d.set(v, forKey: lk) }
+        }
         if let f = prof["font"] as? String {
             d.set(["serif", "rounded"].contains(f) ? f : "default", forKey: "lantern.fontDesign")
         }

@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Start screen — visual port of the PC site's start page (hero, status pills, search,
-/// "Choose a story" panel with painted cover cards, saved stories, sync).
+/// Start screen — port of the PC site: hero, status pills, search, purple accordion panels
+/// (Choose a story / Create your own story / Saved stories), sync, footer.
 struct LibraryView: View {
     @ObservedObject var library: LibraryStore
     @Binding var showProfile: Bool
@@ -19,6 +19,7 @@ struct LibraryView: View {
     @State private var showImporter = false
     @State private var importMsg = ""
     @State private var startersOpen = true
+    @State private var savedOpen = true
     @State private var showSyncCard = false
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
@@ -40,17 +41,20 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             hero
             pillsRow
             searchBar
-            if !filteredStories.isEmpty {
-                savedSection
-            }
-            starterPanel
+            choosePanel
+            createPanel
+            savedPanel
             syncToggle
             if showSyncCard { syncCard }
             importRow
+            Text("Private by design \u{00B7} 100% local")
+                .font(.caption).foregroundStyle(.white.opacity(0.4))
+                .frame(maxWidth: .infinity)
+                .padding(.top, 6)
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
             importPicked(result)
@@ -113,7 +117,7 @@ struct LibraryView: View {
 
     private var searchBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.footnote).foregroundStyle(.white.opacity(0.45))
+            Image(systemName: "magnifyingglass").font(.footnote).foregroundStyle(.white.opacity(0.5))
             TextField("Search stories \u{2014} title, character, setting\u{2026}", text: $search)
                 .font(.footnote)
                 .textInputAutocapitalization(.never)
@@ -123,111 +127,59 @@ struct LibraryView: View {
                 Button {
                     search = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill").font(.footnote).foregroundStyle(.white.opacity(0.4))
+                    Image(systemName: "xmark.circle.fill").font(.footnote).foregroundStyle(.white.opacity(0.45))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 13).padding(.vertical, 11)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.09), lineWidth: 1))
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
     }
 
-    // MARK: Saved stories
+    // MARK: Purple accordion panels (screenshot 2)
 
-    private var savedSection: some View {
-        let rows: [StorySummary] = q.isEmpty ? Array(filteredStories.dropFirst()) : filteredStories
-        return VStack(alignment: .leading, spacing: 8) {
-            if q.isEmpty, let latest = library.stories.first {
-                continueCard(latest)
+    private func panelHeader(_ title: String, _ subtitle: String, open: Bool?, chevron: String? = nil) -> some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.62)).lineLimit(2)
+                    .multilineTextAlignment(.leading)
             }
-            ForEach(rows) { s in
-                storyRow(s)
+            Spacer(minLength: 8)
+            if let open {
+                Image(systemName: open ? "chevron.down" : "chevron.right")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
+            } else if let chevron {
+                Image(systemName: chevron).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
             }
         }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .contentShape(Rectangle())
     }
 
-    private func continueCard(_ s: StorySummary) -> some View {
-        let tint = Color(hex: s.accent ?? "", fallback: accent)
-        return Button {
-            if let d = library.storyDict(id: s.id) { onOpenStory(d) }
-        } label: {
-            HStack(spacing: 12) {
-                storyThumb(presetID: s.preset_id, accent: tint, size: 58, radius: 13)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("CONTINUE").font(.caption2.weight(.bold)).tracking(1.2).foregroundStyle(accent)
-                    Text(s.title).font(.headline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
-                    Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                        .font(.caption).foregroundStyle(.white.opacity(0.55))
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(tint)
-            }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 18).fill(tint.opacity(0.16)))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(tint.opacity(0.35), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
+    private func panelBg() -> some View {
+        RoundedRectangle(cornerRadius: 18)
+            .fill(LinearGradient(colors: [accent.opacity(0.42), Color(red: 0.24, green: 0.18, blue: 0.46).opacity(0.78)],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(accent.opacity(0.35), lineWidth: 1))
     }
 
-    private func storyRow(_ s: StorySummary) -> some View {
-        let fileURL = LibraryStore.storiesDir.appendingPathComponent(s.id + ".json")
-        let tint = Color(hex: s.accent ?? "", fallback: accent)
-        return HStack(spacing: 10) {
-            Button {
-                if let d = library.storyDict(id: s.id) { onOpenStory(d) }
-            } label: {
-                HStack(spacing: 10) {
-                    storyThumb(presetID: s.preset_id, accent: tint, size: 44, radius: 9)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(s.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                        Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                            .font(.caption).foregroundStyle(.white.opacity(0.5))
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            ShareLink(item: fileURL) {
-                Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.white.opacity(0.6))
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(.white.opacity(0.07)))
-            }
-            .accessibilityLabel("Export story JSON")
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.07), lineWidth: 1))
-    }
-
-    // MARK: Choose a story (starter panel)
-
-    private var starterPanel: some View {
+    private var choosePanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 withAnimation(.easeInOut(duration: 0.2)) { startersOpen.toggle() }
             } label: {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Choose a story").font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                        Text(q.isEmpty ? "All \(library.presets.count) starter stories" : "\(filteredPresets.count) match \u{201C}\(search)\u{201D}")
-                            .font(.caption).foregroundStyle(.white.opacity(0.5))
-                    }
-                    Spacer()
-                    Image(systemName: startersOpen ? "chevron.up" : "chevron.down")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(accent.opacity(0.9))
-                }
-                .padding(.horizontal, 14).padding(.vertical, 12)
-                .contentShape(Rectangle())
+                panelHeader("Choose a story",
+                            q.isEmpty ? "All \(library.presets.count) starter stories" : "\(filteredPresets.count) match \u{201C}\(search)\u{201D}",
+                            open: startersOpen)
             }
             .buttonStyle(.plain)
-
             if startersOpen {
                 if filteredPresets.isEmpty {
-                    Text("Sync from your PC to bring the 25 painted starter cards over, or create a custom story.")
-                        .font(.footnote).foregroundStyle(.white.opacity(0.55))
-                        .padding(.horizontal, 14).padding(.bottom, 14)
+                    Text("Sync from your PC to bring the 25 painted starter cards over.")
+                        .font(.footnote).foregroundStyle(.white.opacity(0.6))
+                        .padding(.horizontal, 16).padding(.bottom, 14)
                 } else {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                         ForEach(Array(filteredPresets.enumerated()), id: \.offset) { item in
@@ -239,8 +191,50 @@ struct LibraryView: View {
                 }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.20, green: 0.16, blue: 0.42).opacity(0.55)))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(accent.opacity(0.22), lineWidth: 1))
+        .background(panelBg())
+    }
+
+    private var createPanel: some View {
+        Button {
+            showNewStory = true
+        } label: {
+            panelHeader("Create your own story", "Characters, art, features & model \u{2014} everything in one place", open: nil, chevron: "chevron.right")
+        }
+        .buttonStyle(.plain)
+        .background(panelBg())
+    }
+
+    private var savedPanel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { savedOpen.toggle() }
+            } label: {
+                panelHeader("Saved stories",
+                            "Continue or manage stories you\u{2019}ve started \u{2014} \(library.stories.count) saved",
+                            open: savedOpen)
+            }
+            .buttonStyle(.plain)
+            if savedOpen {
+                if filteredStories.isEmpty {
+                    Text(q.isEmpty ? "No stories on this phone yet. Start one from the starter cards above."
+                                   : "No saved stories match \u{201C}\(search)\u{201D}.")
+                        .font(.footnote).foregroundStyle(.white.opacity(0.65))
+                        .padding(.horizontal, 16).padding(.bottom, 14)
+                } else {
+                    VStack(spacing: 8) {
+                        if q.isEmpty, let latest = library.stories.first {
+                            continueCard(latest)
+                        }
+                        ForEach(q.isEmpty ? Array(filteredStories.dropFirst()) : filteredStories) { s in
+                            storyRow(s)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 12)
+                }
+            }
+        }
+        .background(panelBg())
     }
 
     private func starterCard(_ p: [String: Any]) -> some View {
@@ -267,7 +261,7 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.footnote.weight(.bold)).foregroundStyle(.white).lineLimit(1)
                     if !tagline.isEmpty {
-                        Text(tagline).font(.caption2).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
+                        Text(tagline).font(.caption2).foregroundStyle(.white.opacity(0.78)).lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
                 }
@@ -275,19 +269,73 @@ struct LibraryView: View {
             }
             .frame(height: 118)
             .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.08), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.1), lineWidth: 1))
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 4) {
                     Image(systemName: "bubble.left").font(.system(size: 8, weight: .semibold))
                     Text("0").font(.caption2.weight(.semibold))
                 }
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(.white.opacity(0.88))
                 .padding(.horizontal, 7).padding(.vertical, 4)
-                .background(Capsule().fill(.black.opacity(0.42)))
+                .background(Capsule().fill(.black.opacity(0.45)))
                 .padding(8)
             }
         }
         .buttonStyle(.plain)
+    }
+
+    private func continueCard(_ s: StorySummary) -> some View {
+        let tint = Color(hex: s.accent ?? "", fallback: accent)
+        return Button {
+            if let d = library.storyDict(id: s.id) { onOpenStory(d) }
+        } label: {
+            HStack(spacing: 12) {
+                storyThumb(presetID: s.preset_id, accent: tint, size: 54, radius: 12)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("CONTINUE").font(.caption2.weight(.bold)).tracking(1.2).foregroundStyle(accent)
+                    Text(s.title).font(.headline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                    Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                        .font(.caption).foregroundStyle(.white.opacity(0.6))
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(tint)
+            }
+            .padding(11)
+            .background(RoundedRectangle(cornerRadius: 16).fill(tint.opacity(0.16)))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(tint.opacity(0.4), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func storyRow(_ s: StorySummary) -> some View {
+        let fileURL = LibraryStore.storiesDir.appendingPathComponent(s.id + ".json")
+        let tint = Color(hex: s.accent ?? "", fallback: accent)
+        return HStack(spacing: 10) {
+            Button {
+                if let d = library.storyDict(id: s.id) { onOpenStory(d) }
+            } label: {
+                HStack(spacing: 10) {
+                    storyThumb(presetID: s.preset_id, accent: tint, size: 42, radius: 9)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                        Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                            .font(.caption).foregroundStyle(.white.opacity(0.55))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            ShareLink(item: fileURL) {
+                Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.white.opacity(0.7))
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(.white.opacity(0.09)))
+            }
+            .accessibilityLabel("Export story JSON")
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 14).fill(.black.opacity(0.22)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.08), lineWidth: 1))
     }
 
     @ViewBuilder
@@ -314,7 +362,6 @@ struct LibraryView: View {
         library.storeStory(story)
         onOpenStory(story)
         let sid = storyString(story["id"])
-        // Ask the PC for the starter character sprite in the background (cached locally for next open).
         Task {
             if let url = await ImageStore.shared.paintPresetCharacter(presetID: pid),
                var saved = library.storyDict(id: sid) {
@@ -326,38 +373,23 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: Import / export (P10)
+    // MARK: Import / sync
 
     private var importRow: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Button {
-                    showImporter = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "square.and.arrow.down").font(.footnote)
-                        Text("Import story JSON").font(.footnote.weight(.medium))
-                    }
-                    .foregroundStyle(.white.opacity(0.78))
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Capsule().fill(.white.opacity(0.06)))
-                    .overlay(Capsule().stroke(.white.opacity(0.08), lineWidth: 1))
+            Button {
+                showImporter = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.and.arrow.down").font(.footnote)
+                    Text("Import story JSON").font(.footnote.weight(.medium))
                 }
-                .buttonStyle(.plain)
-                Button {
-                    showNewStory = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "plus").font(.footnote.weight(.bold))
-                        Text("Custom story").font(.footnote.weight(.semibold))
-                    }
-                    .foregroundStyle(accent)
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Capsule().fill(accent.opacity(0.16)))
-                    .overlay(Capsule().stroke(accent.opacity(0.35), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
+                .foregroundStyle(.white.opacity(0.78))
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Capsule().fill(.white.opacity(0.06)))
+                .overlay(Capsule().stroke(.white.opacity(0.08), lineWidth: 1))
             }
+            .buttonStyle(.plain)
             if !importMsg.isEmpty {
                 Text(importMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
             }
@@ -389,8 +421,6 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: Sync from PC
-
     private var syncToggle: some View {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) { showSyncCard.toggle() }
@@ -403,8 +433,8 @@ struct LibraryView: View {
                 Spacer()
                 Image(systemName: showSyncCard ? "chevron.up" : "chevron.down").font(.caption2)
             }
-            .foregroundStyle(.white.opacity(0.75))
-            .padding(.horizontal, 12).padding(.vertical, 9)
+            .foregroundStyle(.white.opacity(0.78))
+            .padding(.horizontal, 13).padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.08), lineWidth: 1))
         }

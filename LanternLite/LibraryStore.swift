@@ -84,15 +84,15 @@ final class LibraryStore: ObservableObject {
         if let personas = prof["personas"] as? [[String: Any]], !personas.isEmpty {
             var clean: [[String: String]] = []
             for p in personas {
-                let id = str(p["id"])
+                let id = StoryLogic.str(p["id"])
                 if id.isEmpty { continue }
-                clean.append(["id": id, "name": str(p["name"]), "pronouns": str(p["pronouns"]),
-                              "desc": str(p["desc"]), "image": ""])
+                clean.append(["id": id, "name": StoryLogic.str(p["name"]), "pronouns": StoryLogic.str(p["pronouns"]),
+                              "desc": StoryLogic.str(p["desc"]), "image": ""])
             }
             if !clean.isEmpty, let data = try? JSONSerialization.data(withJSONObject: clean),
                let s = String(data: data, encoding: .utf8) {
                 d.set(s, forKey: "lantern.personas")
-                d.set(str(prof["activePersona"]), forKey: "lantern.activePersona")
+                d.set(StoryLogic.str(prof["activePersona"]), forKey: "lantern.activePersona")
             }
         }
         for (pk, lk) in [("storyColors", "lantern.storyColors"), ("bgMotion", "lantern.bgMotion")] {

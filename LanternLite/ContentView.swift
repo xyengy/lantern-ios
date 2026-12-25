@@ -4,11 +4,13 @@ struct ContentView: View {
     @StateObject private var store = ModelStore()
     @StateObject private var runner = LlamaRunner()
     @StateObject private var player = StoryPlayer()
+    @StateObject private var library = LibraryStore()
 
     @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
     @State private var passcode = ""
     @State private var showDeleteConfirm = false
     @State private var actionText = ""
+    @State private var inStory = false
 
     private let bg = Color(red: 0.06, green: 0.06, blue: 0.09)
     private let accent = Color(red: 0.94, green: 0.65, blue: 0.35)
@@ -39,7 +41,7 @@ struct ContentView: View {
             Image(systemName: "sparkles").font(.title2.weight(.semibold)).foregroundStyle(accent)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Lantern Lite").font(.title2.weight(.bold)).foregroundStyle(.white)
-                Text("On-device local AI · v0.4").font(.caption).foregroundStyle(.white.opacity(0.45))
+                Text("On-device local AI · v0.5").font(.caption).foregroundStyle(.white.opacity(0.45))
             }
         }
         .padding(.top, 8)
@@ -130,18 +132,107 @@ struct ContentView: View {
                 if let err = runner.error {
                     Text(err).font(.caption).foregroundStyle(Color(red: 0.95, green: 0.5, blue: 0.5))
                 }
-            } else {
+            } else if inStory && player.hasStory {
                 storyView
+            } else {
+                libraryView
             }
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.05)))
     }
 
+    // MARK: - Library + PC sync
+
+    private var libraryView: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Your stories").font(.headline).foregroundStyle(.white)
+            if library.stories.isEmpty {
+                Text("No stories on the phone yet. Sync from your PC to bring your saved stories over.")
+                    .font(.footnote).foregroundStyle(.white.opacity(0.55))
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(library.stories) { s in
+                        storyRow(s)
+                    }
+                }
+            }
+            syncCard
+        }
+    }
+
+    private func storyRow(_ s: StorySummary) -> some View {
+        Button {
+            if let d = library.storyDict(id: s.id) {
+                player.open(d)
+                inStory = true
+            }
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(s.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.white.opacity(0.5))
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.white.opacity(0.35))
+            }
+            .padding(11)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var syncCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("SYNC FROM YOUR PC").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
+            Text("Pulls your saved stories (same story files as the PC) over Wi-Fi. Passcode = your Lantern passcode.")
+                .font(.caption).foregroundStyle(.white.opacity(0.5))
+            field("PC address") {
+                TextField("http://192.168.1.186:7777", text: $serverURL)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
+            field("Passcode") {
+                SecureField("Lantern passcode", text: $passcode)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
+            Button {
+                Task { await library.sync(baseURL: serverURL, passcode: passcode) }
+            } label: {
+                HStack {
+                    if library.busy { ProgressView().tint(.black) }
+                    Text(library.busy ? "Syncing…" : "Sync from PC").fontWeight(.semibold)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 11)
+            }
+            .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
+            .disabled(library.busy || passcode.isEmpty)
+            if !library.status.isEmpty {
+                Text(library.status).font(.caption).foregroundStyle(.white.opacity(0.6))
+            }
+            if let err = library.error {
+                Text(err).font(.caption).foregroundStyle(Color(red: 0.95, green: 0.5, blue: 0.5))
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.04)))
+    }
+
     // MARK: - The Lantern beat
 
     private var storyView: some View {
         VStack(alignment: .leading, spacing: 14) {
+            Button {
+                inStory = false
+                library.reload()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left").font(.caption2)
+                    Text("Library").font(.footnote.weight(.medium))
+                }
+                .foregroundStyle(accent.opacity(0.9))
+            }
+            .buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 3) {
                 Text((player.story["title"] as? String) ?? "Lantern story")
                     .font(.title3.weight(.bold)).foregroundStyle(.white)

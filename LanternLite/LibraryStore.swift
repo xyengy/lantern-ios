@@ -1,0 +1,174 @@
+import Foundation
+
+struct StorySummary: Identifiable, Codable, Hashable {
+    var id: String
+    var title: String
+    var description: String?
+    var accent: String?
+    var palette: [String]?
+    var character_name: String?
+    var updated: Int?
+    var turns: Int?
+    var preset_id: String?
+}
+
+struct LibraryFile: Codable {
+    var generated: Int?
+    var stories: [StorySummary]?
+    var covers: [String: String]?
+}
+
+/// Stories on the phone + sync from the PC Lantern server.
+@MainActor
+final class LibraryStore: ObservableObject {
+    @Published var stories: [StorySummary] = []
+    @Published var busy = false
+    @Published var status = ""
+    @Published var error: String?
+
+    private let defaults = UserDefaults.standard
+
+    static var docs: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
+    static var storiesDir: URL {
+        let d = docs.appendingPathComponent("Stories", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    static var libraryURL: URL { docs.appendingPathComponent("library.json") }
+
+    var savedBase: String { defaults.string(forKey: "lantern.base") ?? "" }
+    var savedToken: String { defaults.string(forKey: "lantern.token") ?? "" }
+
+    init() {
+        seedIfNeeded()
+        reload()
+    }
+
+    private func seedIfNeeded() {
+        let fm = FileManager.default
+        if let files = try? fm.contentsOfDirectory(atPath: Self.storiesDir.path),
+           files.contains(where: { $0.hasSuffix(".json") }) { return }
+        if let url = Bundle.main.url(forResource: "SeedStory", withExtension: "json"),
+           let data = try? Data(contentsOf: url),
+           let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let id = d["id"] as? String {
+            let copy = Self.storiesDir.appendingPathComponent(id + ".json")
+            try? data.write(to: copy, options: .atomic)
+        }
+    }
+
+    func reload() {
+        var out: [StorySummary] = []
+        let fm = FileManager.default
+        if let files = try? fm.contentsOfDirectory(at: Self.storiesDir, includingPropertiesForKeys: nil) {
+            for url in files where url.pathExtension.lowercased() == "json" {
+                guard let data = try? Data(contentsOf: url),
+                      let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let id = d["id"] as? String else { continue }
+                out.append(StorySummary(
+                    id: id,
+                    title: d["title"] as? String ?? "Untitled",
+                    description: d["premise"] as? String ?? d["description"] as? String ?? "",
+                    accent: d["accent"] as? String,
+                    palette: d["palette"] as? [String],
+                    character_name: d["character_name"] as? String,
+                    updated: d["updated"] as? Int ?? 0,
+                    turns: (d["turns"] as? [[String: Any]])?.count ?? 0,
+                    preset_id: d["preset_id"] as? String))
+            }
+        }
+        stories = out.sorted { ($0.updated ?? 0) > ($1.updated ?? 0) }
+    }
+
+    func storyDict(id: String) -> [String: Any]? {
+        let url = Self.storiesDir.appendingPathComponent(id + ".json")
+        guard let data = try? Data(contentsOf: url),
+              let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return d
+    }
+
+    private func normalize(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while s.hasSuffix("/") { s.removeLast() }
+        if !s.lowercased().hasPrefix("http") { s = "http://" + s }
+        return s
+    }
+
+    /// Sign in (passcode) -> grab /api/ios/library -> save every PC story JSON locally.
+    func sync(baseURL rawBase: String, passcode: String) async {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        status = "Signing in to your PC…"
+        defer { busy = false }
+        let base = normalize(rawBase.isEmpty ? (savedBase.isEmpty ? "http://192.168.1.186:7777" : savedBase) : rawBase)
+        guard let baseURL = URL(string: base) else { error = "That server address doesn't look right."; return }
+        var token = ""
+        do {
+            var req = URLRequest(url: baseURL.appendingPathComponent("api/auth/login"))
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: ["password": passcode, "remember": true])
+            req.timeoutInterval = 20
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse else { throw NSError(domain: "Lantern", code: 1, userInfo: [NSLocalizedDescriptionKey: "No response from the PC."]) }
+            guard http.statusCode == 200 else {
+                var msg = "Sign in failed (\(http.statusCode))."
+                if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let e = j["error"] as? String { msg = e }
+                throw NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
+            }
+            if let sc = http.value(forHTTPHeaderField: "Set-Cookie"),
+               let part = sc.components(separatedBy: ";").first(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("lantern_session=") }) {
+                token = String(part.trimmingCharacters(in: .whitespaces).dropFirst("lantern_session=".count))
+            }
+            if token.isEmpty { throw NSError(domain: "Lantern", code: 2, userInfo: [NSLocalizedDescriptionKey: "Signed in but no session came back."]) }
+        } catch {
+            self.error = error.localizedDescription
+            status = ""
+            return
+        }
+        defaults.set(base, forKey: "lantern.base")
+        defaults.set(token, forKey: "lantern.token")
+
+        do {
+            status = "Loading your library…"
+            let libData = try await pcGet(base: baseURL, path: "api/ios/library", token: token)
+            guard let j = try? JSONSerialization.jsonObject(with: libData) as? [String: Any],
+                  let list = j["stories"] as? [[String: Any]] else {
+                throw NSError(domain: "Lantern", code: 3, userInfo: [NSLocalizedDescriptionKey: "Unexpected library response from the PC."])
+            }
+            try? libData.write(to: Self.libraryURL, options: .atomic)
+            var imported = 0
+            for (i, s) in list.enumerated() {
+                guard let sid = s["id"] as? String, !sid.isEmpty else { continue }
+                status = "Importing stories \(i + 1)/\(list.count)…"
+                do {
+                    let sd = try await pcGet(base: baseURL, path: "api/game?id=\(sid.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? sid)", token: token)
+                    if let obj = try? JSONSerialization.jsonObject(with: sd) as? [String: Any],
+                       let story = obj["story"] as? [String: Any] {
+                        let dest = Self.storiesDir.appendingPathComponent(sid + ".json")
+                        let storyData = try JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted])
+                        try? storyData.write(to: dest, options: .atomic)
+                        imported += 1
+                    }
+                } catch { /* skip a story that fails */ }
+            }
+            reload()
+            status = "Synced \(imported) stor\(imported == 1 ? "y" : "ies") from your PC."
+        } catch {
+            self.error = error.localizedDescription
+            status = ""
+        }
+    }
+
+    private func pcGet(base: URL, path: String, token: String) async throws -> Data {
+        var req = URLRequest(url: base.appendingPathComponent(path))
+        req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
+        req.timeoutInterval = 30
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
+            throw NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "PC returned HTTP \(http.statusCode) for \(path)."])
+        }
+        return data
+    }
+}

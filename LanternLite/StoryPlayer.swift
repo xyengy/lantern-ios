@@ -12,38 +12,44 @@ final class StoryPlayer: ObservableObject {
     @Published var rawOutput: String?
     @Published var lastStats: String = ""
 
-    private var docsURL: URL {
+    private var currentURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("lantern-story.json")
     }
 
     init() {
-        loadOrSeed()
-    }
-
-    private func loadOrSeed() {
-        if let data = try? Data(contentsOf: docsURL),
+        if let data = try? Data(contentsOf: currentURL),
            let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            (d["system_prompt"] as? String)?.isEmpty == false {
             story = d
-        } else if let url = Bundle.main.url(forResource: "SeedStory", withExtension: "json"),
-                  let data = try? Data(contentsOf: url),
-                  var d = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            d["turns"] = []          // fresh opening on the phone
-            d["saves"] = []
-            story = d
-            save()
-        } else {
-            error = "SeedStory.json is missing from the app bundle."
         }
         if let turns = story["turns"] as? [[String: Any]], let last = turns.last {
             beat = last
         }
     }
 
+    var hasStory: Bool { !story.isEmpty }
+    var storyID: String { story["id"] as? String ?? "story" }
+
+    /// Switch to a story dict (loaded from Documents/Stories/<id>.json).
+    func open(_ d: [String: Any]) {
+        guard !busy, !d.isEmpty else { return }
+        story = d
+        beat = ((d["turns"] as? [[String: Any]]) ?? []).last
+        error = nil
+        rawOutput = nil
+        lastStats = ""
+        save()
+    }
+
     private func save() {
+        guard !story.isEmpty else { return }
         if let data = try? JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted, .sortedKeys]) {
-            try? data.write(to: docsURL, options: .atomic)
+            try? data.write(to: currentURL, options: .atomic)
+            let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Stories", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? data.write(to: dir.appendingPathComponent(storyID + ".json"), options: .atomic)
         }
     }
 

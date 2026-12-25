@@ -8,9 +8,27 @@ on:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cache llama.cpp xcframework
+        id: cache-llama
+        uses: actions/cache@v4
+        with:
+          path: vendor/llama.xcframework
+          key: llama-xcframework-v1.2.0-ios-device-v1
+
+      - name: Build llama.cpp xcframework (iOS device arm64)
+        if: steps.cache-llama.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.2.0 https://github.com/ggml-org/llama.cpp ll
+          chmod +x ll/build-xcframework.sh
+          (cd ll && ./build-xcframework.sh ios-device)
+          mkdir -p vendor
+          cp -R ll/build-apple/llama.xcframework vendor/
+          ls -la vendor/llama.xcframework
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -30,7 +48,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tail -60
+            build 2>&1 | tail -80
 
       - name: Package unsigned .ipa
         run: |

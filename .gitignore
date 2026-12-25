@@ -8,5 +8,6 @@ xcuserdata/
 Payload/
 out/
 *.ipa
+vendor/
 # XcodeGen output (project.yml is the source of truth)
 LanternLite.xcodeproj/

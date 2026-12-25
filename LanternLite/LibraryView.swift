@@ -55,6 +55,9 @@ struct LibraryView: View {
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
             importPicked(result)
         }
+        .onAppear {
+            if library.savedToken.isEmpty { showSyncCard = true }
+        }
     }
 
     // MARK: Hero
@@ -133,11 +136,12 @@ struct LibraryView: View {
     // MARK: Saved stories
 
     private var savedSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let latest = library.stories.first {
+        let rows: [StorySummary] = q.isEmpty ? Array(filteredStories.dropFirst()) : filteredStories
+        return VStack(alignment: .leading, spacing: 8) {
+            if q.isEmpty, let latest = library.stories.first {
                 continueCard(latest)
             }
-            ForEach(filteredStories) { s in
+            ForEach(rows) { s in
                 storyRow(s)
             }
         }

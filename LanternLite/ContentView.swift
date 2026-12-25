@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 extension Color {
-    init(hex: String, fallback: Color = Color(red: 0.94, green: 0.65, blue: 0.35)) {
+    init(hex: String, fallback: Color = Color(red: 0.50, green: 0.36, blue: 0.95)) {
         var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.hasPrefix("#") { s.removeFirst() }
         guard s.count == 6, let v = UInt64(s, radix: 16) else {
@@ -13,14 +13,30 @@ extension Color {
     }
 }
 
-let lanternBg = Color(red: 0.06, green: 0.06, blue: 0.09)
-let lanternAccent = Color(red: 0.94, green: 0.65, blue: 0.35)
+let lanternBg = Color(red: 0.06, green: 0.05, blue: 0.13)
+let lanternAccent = Color(red: 0.50, green: 0.36, blue: 0.95)
 let lanternRed = Color(red: 0.95, green: 0.5, blue: 0.5)
 
 func storyString(_ v: Any?) -> String {
     if let s = v as? String { return s }
     if let v, !(v is NSNull) { return "\(v)" }
     return ""
+}
+
+/// Dusk backdrop like the site: deep navy with purple + warm coral glows.
+struct LanternBackdrop: View {
+    var body: some View {
+        ZStack {
+            Color(red: 0.06, green: 0.05, blue: 0.13)
+            RadialGradient(colors: [Color(red: 0.32, green: 0.2, blue: 0.64).opacity(0.55), .clear],
+                           center: .topLeading, startRadius: 10, endRadius: 560)
+            RadialGradient(colors: [Color(red: 0.82, green: 0.36, blue: 0.28).opacity(0.30), .clear],
+                           center: .bottomLeading, startRadius: 20, endRadius: 520)
+            RadialGradient(colors: [Color(red: 0.34, green: 0.2, blue: 0.68).opacity(0.32), .clear],
+                           center: .topTrailing, startRadius: 10, endRadius: 480)
+        }
+        .ignoresSafeArea()
+    }
 }
 
 struct ContentView: View {
@@ -30,39 +46,45 @@ struct ContentView: View {
     @StateObject private var library = LibraryStore()
 
     @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
+    @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
     @State private var passcode = ""
     @State private var showDeleteConfirm = false
     @State private var inStory = false
     @State private var showNewStory = false
     @State private var showProfile = false
 
+    private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var storyActive: Bool {
         store.modelURL != nil && runner.loaded && inStory && player.hasStory
     }
 
     var body: some View {
         ZStack {
-            lanternBg.ignoresSafeArea()
             if storyActive {
                 StoryScreenView(player: player, runner: runner, inStory: $inStory)
                     .transition(.opacity)
             } else {
+                LanternBackdrop()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        header
+                        topBar
                         if store.modelURL == nil {
                             setupView
                         } else {
                             modelView
                         }
                     }
-                    .padding(20)
-                    .padding(.bottom, 40)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 10)
+                    .padding(.bottom, 44)
                 }
                 .scrollDismissesKeyboard(.interactively)
             }
         }
         .preferredColorScheme(.dark)
+        .task {
+            if !library.savedToken.isEmpty { await library.fetchProfile() }
+        }
         .sheet(isPresented: $showNewStory) {
             NewStoryView(library: library) { story in
                 player.open(story)
@@ -78,37 +100,51 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Header
+    // MARK: Top bar (profile pill like the site)
 
-    private var header: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles").font(.title2.weight(.semibold)).foregroundStyle(lanternAccent)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Lantern Lite").font(.title2.weight(.bold)).foregroundStyle(.white)
-                Text("On-device local AI \u{00B7} v0.7").font(.caption).foregroundStyle(.white.opacity(0.45))
+    private var topBar: some View {
+        HStack {
+            if store.modelURL == nil {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles").font(.title3.weight(.semibold)).foregroundStyle(accent)
+                    Text("Lantern Lite").font(.headline.weight(.bold)).foregroundStyle(.white)
+                }
             }
             Spacer()
             Button {
                 showProfile = true
             } label: {
-                Image(systemName: "person.crop.circle").font(.title2)
-                    .foregroundStyle(.white.opacity(0.8))
+                HStack(spacing: 6) {
+                    Text(avatarEmoji)
+                        .font(.footnote)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(accent.opacity(0.55)))
+                    Text("Profile").font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                }
+                .padding(.leading, 5).padding(.trailing, 12).padding(.vertical, 5)
+                .background(Capsule().fill(.white.opacity(0.06)))
+                .overlay(Capsule().stroke(accent.opacity(0.55), lineWidth: 1))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Profile and appearance")
         }
-        .padding(.top, 8)
+        .padding(.top, 6)
     }
 
-    // MARK: - Step 1: get the model from the PC
+    private var avatarEmoji: String {
+        let a = UserDefaults.standard.string(forKey: "lantern.avatar") ?? ""
+        return a.isEmpty ? "\u{1F98A}" : a
+    }
+
+    // MARK: Step 1: get the model from the PC
 
     private var setupView: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("First, bring the model over from your PC")
-                .font(.headline).foregroundStyle(.white)
-            Text("Your PC's Lantern server sends the exact qwen35rp:q4 GGUF (about 5.4 GB) over Wi-Fi once. It is saved inside this app; after that Lantern Lite runs fully offline.")
-                .font(.footnote).foregroundStyle(.white.opacity(0.6))
-
+            Text("LOCAL \u{00B7} VISUAL NOVEL").font(.caption2.weight(.bold)).tracking(1.6).foregroundStyle(accent)
+            Text("Stories painted on your own machine.").font(.system(size: 34, weight: .heavy)).foregroundStyle(.white)
+            Text("First, bring the model over from your PC. Lantern Lite needs the same qwen35rp:q4 GGUF (about 5.4 GB) once over Wi-Fi; after that it runs fully offline.")
+                .font(.footnote).foregroundStyle(.white.opacity(0.65))
+        }
+        VStack(alignment: .leading, spacing: 14) {
             field("Lantern server on your Wi-Fi") {
                 TextField("http://192.168.1.186:7777", text: $serverURL)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -117,76 +153,65 @@ struct ContentView: View {
                 SecureField("Your Lantern passcode", text: $passcode)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
             }
-
             Button {
                 Task { await store.download(baseURL: serverURL, passcode: passcode) }
             } label: {
                 HStack {
-                    if store.busy { ProgressView().tint(.black) }
+                    if store.busy { ProgressView().tint(.white) }
                     Text(store.busy ? "Working…" : "Download qwen35rp:q4 (5.4 GB)").fontWeight(.semibold)
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                .frame(maxWidth: .infinity).padding(.vertical, 13)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(lanternAccent)
-            .foregroundStyle(.black)
+            .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.white)
             .disabled(store.busy || passcode.isEmpty)
-
             if let p = store.progress {
-                ProgressView(value: p).tint(lanternAccent)
+                ProgressView(value: p).tint(accent)
                 HStack {
                     Text(String(format: "%.0f%%", p * 100)).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                     Spacer()
                     Text(String(format: "%.1f / 5.4 GB", p * 5.4)).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.45))
                 }
             }
-            if !store.status.isEmpty {
-                Text(store.status).font(.caption).foregroundStyle(.white.opacity(0.6))
-            }
-            if let err = store.error {
-                Text(err).font(.caption).foregroundStyle(lanternRed)
-            }
+            if !store.status.isEmpty { Text(store.status).font(.caption).foregroundStyle(.white.opacity(0.6)) }
+            if let err = store.error { Text(err).font(.caption).foregroundStyle(lanternRed) }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.05)))
+        .background(RoundedRectangle(cornerRadius: 20).fill(.white.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.08), lineWidth: 1))
     }
 
-    // MARK: - Step 2: model controls + library
+    // MARK: Step 2: model controls + library
 
     private var modelView: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                Text(store.modelURL?.lastPathComponent ?? "model").font(.subheadline.monospaced()).foregroundStyle(.white).lineLimit(1)
-                Spacer()
-                Button("Remove") { showDeleteConfirm = true }
-                    .font(.caption).foregroundStyle(.red.opacity(0.85))
-            }
-            .confirmationDialog("Delete the downloaded model from the phone?", isPresented: $showDeleteConfirm) {
-                Button("Delete model", role: .destructive) { runner.loaded = false; store.deleteModel() }
-                Button("Cancel", role: .cancel) {}
-            }
-
             if !runner.loaded {
+                HStack {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    Text(store.modelURL?.lastPathComponent ?? "model").font(.caption.monospaced()).foregroundStyle(.white).lineLimit(1)
+                    Spacer()
+                    Button("Remove") { showDeleteConfirm = true }.font(.caption).foregroundStyle(.red.opacity(0.85))
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.05)))
+                .confirmationDialog("Delete the downloaded model from the phone?", isPresented: $showDeleteConfirm) {
+                    Button("Delete model", role: .destructive) { runner.loaded = false; store.deleteModel() }
+                    Button("Cancel", role: .cancel) {}
+                }
                 Button {
                     if let url = store.modelURL { runner.load(path: url.path) }
                 } label: {
                     HStack {
-                        if runner.loading { ProgressView().tint(.black) }
-                        Text(runner.loading ? "Loading model…" : "Load qwen35rp:q4").fontWeight(.semibold)
+                        if runner.loading { ProgressView().tint(.white) }
+                        Text(runner.loading ? "Loading model…" : "Load qwen35rp:q4").font(.headline.weight(.bold))
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
                 }
-                .buttonStyle(.borderedProminent).tint(lanternAccent).foregroundStyle(.black)
+                .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.white)
                 .disabled(runner.loading)
-                if !runner.stats.isEmpty {
-                    Text(runner.stats).font(.caption).foregroundStyle(.white.opacity(0.55))
-                }
-                if let err = runner.error {
-                    Text(err).font(.caption).foregroundStyle(lanternRed)
-                }
+                if !runner.stats.isEmpty { Text(runner.stats).font(.caption).foregroundStyle(.white.opacity(0.55)) }
+                if let err = runner.error { Text(err).font(.caption).foregroundStyle(lanternRed) }
             } else {
-                LibraryView(library: library, showNewStory: $showNewStory) { story in
+                LibraryView(library: library, showProfile: $showProfile, showNewStory: $showNewStory) { story in
                     player.open(story)
                     inStory = true
                     library.storeStory(story)
@@ -196,16 +221,14 @@ struct ContentView: View {
                 }
             }
         }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.05)))
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(label.uppercased()).font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
             content()
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
+                .padding(11)
+                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.07)))
                 .foregroundStyle(.white)
         }
     }

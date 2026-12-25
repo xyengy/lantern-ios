@@ -26,6 +26,8 @@ final class LibraryStore: ObservableObject {
     @Published var artStyles: [[String: Any]] = []
     @Published var coverURLs: [String: String] = [:]
     @Published var introsRaw: [String: Any] = [:]
+    @Published var profile: [String: Any] = [:]
+    static var profileURL: URL { docs.appendingPathComponent("profile.json") }
     @Published var busy = false
     @Published var status = ""
     @Published var error: String?
@@ -56,7 +58,67 @@ final class LibraryStore: ObservableObject {
     init() {
         seedIfNeeded()
         loadLibraryMeta()
+        loadProfileCache()
         reload()
+    }
+
+    // MARK: - PC profile (name, pronouns, avatar, accent, theme, font, opacity…)
+
+    private func loadProfileCache() {
+        if let data = try? Data(contentsOf: Self.profileURL),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let p = obj["profile"] as? [String: Any] {
+            profile = p
+            applyProfileDefaults(p)
+        }
+    }
+
+    func applyProfileDefaults(_ p: [String: Any]? = nil) {
+        let prof = p ?? profile
+        guard !prof.isEmpty else { return }
+        let d = UserDefaults.standard
+        if let n = prof["name"] as? String, !n.isEmpty { d.set(n, forKey: "lantern.playerName") }
+        if let pr = prof["pronouns"] as? String { d.set(pr, forKey: "lantern.pronouns") }
+        if let acc = prof["accent"] as? String, !acc.isEmpty { d.set(acc, forKey: "lantern.accentHex") }
+        if let av = prof["avatar"] as? String, !av.isEmpty { d.set(av, forKey: "lantern.avatar") }
+        if let f = prof["font"] as? String {
+            d.set(["serif", "rounded"].contains(f) ? f : "default", forKey: "lantern.fontDesign")
+        }
+        if let ts = prof["textSize"] as? String {
+            let size: Double
+            switch ts {
+            case "sm": size = 14
+            case "lg": size = 19
+            case "xl": size = 22
+            default: size = 16
+            }
+            d.set(size, forKey: "lantern.fontSize")
+        }
+        if let op = prof["boxOpacity"] as? NSNumber {
+            // PC stores a percentage (35 = 35%); the phone box uses a 0.35…0.95 range.
+            d.set(min(0.95, max(0.35, Double(op.doubleValue) / 100.0 + 0.12)), forKey: "lantern.boxOpacity")
+        }
+        for (pk, lk) in [("inputAssist", "lantern.inputAssist"), ("autoBackgrounds", "lantern.autoBackgrounds"),
+                         ("autoAdvancedBg", "lantern.autoAdvancedBg"), ("autoCharacter", "lantern.autoCharacters"),
+                         ("showChoices", "lantern.showChoices")] {
+            if let v = prof[pk] as? Bool { d.set(v, forKey: lk) }
+        }
+        if let th = prof["theme"] as? String {
+            d.set(th == "gray" ? "gray" : (th == "black" ? "black" : "glass"), forKey: "lantern.theme")
+        }
+    }
+
+    func fetchProfile() async {
+        let base = normalize(savedBase.isEmpty ? "http://192.168.1.186:7777" : savedBase)
+        guard !savedToken.isEmpty, let baseURL = URL(string: base) else { return }
+        guard let data = try? await pcGet(base: baseURL, path: "api/profile", token: savedToken),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let p = obj["profile"] as? [String: Any] else { return }
+        profile = p
+        if let raw = try? JSONSerialization.data(withJSONObject: ["profile": p], options: [.prettyPrinted]) {
+            try? raw.write(to: Self.profileURL, options: .atomic)
+        }
+        applyProfileDefaults(p)
     }
 
     private func seedIfNeeded() {
@@ -207,6 +269,7 @@ final class LibraryStore: ObservableObject {
         }
         defaults.set(base, forKey: "lantern.base")
         defaults.set(token, forKey: "lantern.token")
+        await fetchProfile()
 
         do {
             status = "Loading your library…"

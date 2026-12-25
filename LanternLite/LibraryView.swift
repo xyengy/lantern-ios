@@ -2,18 +2,26 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+/// Start screen — visual port of the PC site's start page (hero, status pills, search,
+/// "Choose a story" panel with painted cover cards, saved stories, sync).
 struct LibraryView: View {
     @ObservedObject var library: LibraryStore
+    @Binding var showProfile: Bool
     @Binding var showNewStory: Bool
     let onOpenStory: ([String: Any]) -> Void
 
     @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
+    @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
+    @ObservedObject private var images = ImageStore.shared
     @State private var passcode = ""
     @State private var search = ""
     @State private var showImporter = false
     @State private var importMsg = ""
+    @State private var startersOpen = true
+    @State private var showSyncCard = false
 
+    private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var q: String { search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
     private var filteredStories: [StorySummary] {
@@ -32,58 +40,78 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let latest = library.stories.first {
-                continueCard(latest)
-            }
+        VStack(alignment: .leading, spacing: 14) {
+            hero
+            pillsRow
             searchBar
             if !filteredStories.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("SAVED ON THIS PHONE").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
-                    ForEach(filteredStories) { s in
-                        storyRow(s)
-                    }
-                }
-            } else if !q.isEmpty {
-                Text("No saved stories match \u{201C}\(search)\u{201D}.").font(.footnote).foregroundStyle(.white.opacity(0.5))
+                savedSection
             }
-            starterSection
+            starterPanel
+            syncToggle
+            if showSyncCard { syncCard }
             importRow
-            syncCard
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
             importPicked(result)
         }
     }
 
-    // MARK: Continue chip
+    // MARK: Hero
 
-    private func continueCard(_ s: StorySummary) -> some View {
-        Button {
-            if let d = library.storyDict(id: s.id) { onOpenStory(d) }
-        } label: {
-            HStack(spacing: 12) {
-                storyThumb(presetID: s.preset_id, accent: Color(hex: s.accent ?? ""), size: 64, radius: 14)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("CONTINUE").font(.caption2.weight(.bold)).tracking(1.0).foregroundStyle(lanternAccent)
-                    Text(s.title).font(.headline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
-                    Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                        .font(.caption).foregroundStyle(.white.opacity(0.55))
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(lanternAccent)
-            }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 18).fill(Color(hex: s.accent ?? "", fallback: lanternAccent).opacity(0.14)))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(hex: s.accent ?? "", fallback: lanternAccent).opacity(0.3), lineWidth: 1))
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("LOCAL \u{00B7} VISUAL NOVEL")
+                .font(.caption2.weight(.bold)).tracking(1.8).foregroundStyle(accent.opacity(0.9))
+            Text("Stories painted on your\nown machine.")
+                .font(.system(size: 34, weight: .heavy))
+                .foregroundStyle(.white)
+                .lineSpacing(-2)
+                .minimumScaleFactor(0.8)
+                .lineLimit(2)
+            Text("A local model writes every beat. A local image model paints the scene. Nothing leaves your PC.")
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.66))
+                .lineSpacing(2)
         }
-        .buttonStyle(.plain)
+        .padding(.top, 4)
     }
+
+    private var pillsRow: some View {
+        HStack(spacing: 8) {
+            statusPill(dot: .green, text: "On-device model ready")
+            statusPill(dot: images.canPaint ? .green : .orange, text: images.canPaint ? "PC art ready \u{00B7} Anima" : "PC art: sync first")
+            Button {
+                library.reload()
+                Task { await library.fetchProfile() }
+            } label: {
+                Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(.white.opacity(0.06)))
+                    .overlay(Circle().stroke(.white.opacity(0.09), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Refresh")
+        }
+    }
+
+    private func statusPill(dot: Color, text: String) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(dot).frame(width: 7, height: 7)
+            Text(text).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+        }
+        .padding(.horizontal, 11).padding(.vertical, 7)
+        .background(Capsule().fill(.white.opacity(0.06)))
+        .overlay(Capsule().stroke(.white.opacity(0.09), lineWidth: 1))
+    }
+
+    // MARK: Search
 
     private var searchBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.footnote).foregroundStyle(.white.opacity(0.4))
-            TextField("Search stories and characters", text: $search)
+            Image(systemName: "magnifyingglass").font(.footnote).foregroundStyle(.white.opacity(0.45))
+            TextField("Search stories \u{2014} title, character, setting\u{2026}", text: $search)
                 .font(.footnote)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -92,88 +120,183 @@ struct LibraryView: View {
                 Button {
                     search = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill").font(.footnote).foregroundStyle(.white.opacity(0.35))
+                    Image(systemName: "xmark.circle.fill").font(.footnote).foregroundStyle(.white.opacity(0.4))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
+        .padding(.horizontal, 13).padding(.vertical, 11)
+        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.09), lineWidth: 1))
     }
 
-    // MARK: Starter presets
+    // MARK: Saved stories
 
-    private var starterSection: some View {
+    private var savedSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("STARTER STORIES").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
-                Spacer()
-                Button {
-                    showNewStory = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "plus").font(.caption2.weight(.bold))
-                        Text("Custom story").font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(lanternAccent)
-                }
-                .buttonStyle(.plain)
+            if let latest = library.stories.first {
+                continueCard(latest)
             }
-            if filteredPresets.isEmpty {
-                Text("Sync from your PC to load the 25 starter stories, or create a custom story.")
-                    .font(.footnote).foregroundStyle(.white.opacity(0.5))
-            } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    ForEach(Array(filteredPresets.enumerated()), id: \.offset) { item in
-                        starterCard(item.element)
+            ForEach(filteredStories) { s in
+                storyRow(s)
+            }
+        }
+    }
+
+    private func continueCard(_ s: StorySummary) -> some View {
+        let tint = Color(hex: s.accent ?? "", fallback: accent)
+        return Button {
+            if let d = library.storyDict(id: s.id) { onOpenStory(d) }
+        } label: {
+            HStack(spacing: 12) {
+                storyThumb(presetID: s.preset_id, accent: tint, size: 58, radius: 13)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("CONTINUE").font(.caption2.weight(.bold)).tracking(1.2).foregroundStyle(accent)
+                    Text(s.title).font(.headline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                    Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                        .font(.caption).foregroundStyle(.white.opacity(0.55))
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(tint)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 18).fill(tint.opacity(0.16)))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(tint.opacity(0.35), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func storyRow(_ s: StorySummary) -> some View {
+        let fileURL = LibraryStore.storiesDir.appendingPathComponent(s.id + ".json")
+        let tint = Color(hex: s.accent ?? "", fallback: accent)
+        return HStack(spacing: 10) {
+            Button {
+                if let d = library.storyDict(id: s.id) { onOpenStory(d) }
+            } label: {
+                HStack(spacing: 10) {
+                    storyThumb(presetID: s.preset_id, accent: tint, size: 44, radius: 9)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                        Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                            .font(.caption).foregroundStyle(.white.opacity(0.5))
                     }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            ShareLink(item: fileURL) {
+                Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.white.opacity(0.6))
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(.white.opacity(0.07)))
+            }
+            .accessibilityLabel("Export story JSON")
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.07), lineWidth: 1))
+    }
+
+    // MARK: Choose a story (starter panel)
+
+    private var starterPanel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { startersOpen.toggle() }
+            } label: {
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Choose a story").font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                        Text(q.isEmpty ? "All \(library.presets.count) starter stories" : "\(filteredPresets.count) match \u{201C}\(search)\u{201D}")
+                            .font(.caption).foregroundStyle(.white.opacity(0.5))
+                    }
+                    Spacer()
+                    Image(systemName: startersOpen ? "chevron.up" : "chevron.down")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(accent.opacity(0.9))
+                }
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if startersOpen {
+                if filteredPresets.isEmpty {
+                    Text("Sync from your PC to bring the 25 painted starter cards over, or create a custom story.")
+                        .font(.footnote).foregroundStyle(.white.opacity(0.55))
+                        .padding(.horizontal, 14).padding(.bottom, 14)
+                } else {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                        ForEach(Array(filteredPresets.enumerated()), id: \.offset) { item in
+                            starterCard(item.element)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 12)
                 }
             }
         }
+        .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.20, green: 0.16, blue: 0.42).opacity(0.55)))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(accent.opacity(0.22), lineWidth: 1))
     }
 
     private func starterCard(_ p: [String: Any]) -> some View {
         let pid = storyString(p["id"])
         let title = storyString(p["title"])
-        let char = storyString((p["character"] as? [String: Any])?["name"])
-        let accent = Color(hex: storyString(p["accent"]))
+        let tagline = storyString(p["tagline"])
+        let tint = Color(hex: storyString(p["accent"]), fallback: accent)
+        let coverPath = library.coverFile(pid)?.path
         return Button {
             openPreset(p)
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                storyThumb(presetID: pid, accent: accent, size: 120, radius: 12, fullWidth: true)
-                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                if !char.isEmpty {
-                    Text("with \(char)").font(.caption2).foregroundStyle(accent.opacity(0.95)).lineLimit(1)
+            ZStack(alignment: .bottomLeading) {
+                if let coverPath, let img = UIImage(contentsOfFile: coverPath) {
+                    Color.clear.overlay(
+                        Image(uiImage: img).resizable().scaledToFill()
+                    ).clipped()
+                } else {
+                    LinearGradient(colors: [tint.opacity(0.45), Color(red: 0.10, green: 0.09, blue: 0.20)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Image(systemName: "sparkles").font(.title2).foregroundStyle(tint.opacity(0.55))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.82)], startPoint: .center, endPoint: .bottom)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.footnote.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                    if !tagline.isEmpty {
+                        Text(tagline).font(.caption2).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                .padding(10)
             }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.05)))
+            .frame(height: 118)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.08), lineWidth: 1))
+            .overlay(alignment: .topLeading) {
+                HStack(spacing: 4) {
+                    Image(systemName: "bubble.left").font(.system(size: 8, weight: .semibold))
+                    Text("0").font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 7).padding(.vertical, 4)
+                .background(Capsule().fill(.black.opacity(0.42)))
+                .padding(8)
+            }
         }
         .buttonStyle(.plain)
     }
 
     @ViewBuilder
-    private func storyThumb(presetID: String?, accent: Color, size: CGFloat, radius: CGFloat, fullWidth: Bool = false) -> some View {
+    private func storyThumb(presetID: String?, accent tint: Color, size: CGFloat, radius: CGFloat) -> some View {
         let path = presetID.flatMap { library.coverFile($0)?.path }
         if let path, let img = UIImage(contentsOfFile: path) {
-            if fullWidth {
-                Image(uiImage: img).resizable().scaledToFill().frame(maxWidth: .infinity).frame(height: size * 0.62)
-                    .clipShape(RoundedRectangle(cornerRadius: radius))
-            } else {
-                Image(uiImage: img).resizable().scaledToFill().frame(width: size, height: size)
-                    .clipShape(RoundedRectangle(cornerRadius: radius))
-            }
+            Image(uiImage: img).resizable().scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: radius))
         } else {
-            if fullWidth {
-                RoundedRectangle(cornerRadius: radius).fill(accent.opacity(0.22))
-                    .frame(maxWidth: .infinity).frame(height: size * 0.62)
-                    .overlay(Image(systemName: "sparkles").foregroundStyle(accent))
-            } else {
-                RoundedRectangle(cornerRadius: radius).fill(accent.opacity(0.22))
-                    .frame(width: size, height: size)
-                    .overlay(Image(systemName: "sparkles").foregroundStyle(accent))
-            }
+            RoundedRectangle(cornerRadius: radius).fill(tint.opacity(0.25))
+                .frame(width: size, height: size)
+                .overlay(Image(systemName: "sparkles").foregroundStyle(tint))
         }
     }
 
@@ -199,54 +322,38 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: Saved story rows (open + export)
-
-    private func storyRow(_ s: StorySummary) -> some View {
-        let fileURL = LibraryStore.storiesDir.appendingPathComponent(s.id + ".json")
-        let accent = Color(hex: s.accent ?? "")
-        return HStack(spacing: 10) {
-            Button {
-                if let d = library.storyDict(id: s.id) { onOpenStory(d) }
-            } label: {
-                HStack(spacing: 10) {
-                    storyThumb(presetID: s.preset_id, accent: accent, size: 46, radius: 9)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(s.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                        Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                            .font(.caption).foregroundStyle(.white.opacity(0.5))
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            ShareLink(item: fileURL) {
-                Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.white.opacity(0.6))
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(.white.opacity(0.07)))
-            }
-            .accessibilityLabel("Export story JSON")
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06)))
-    }
-
     // MARK: Import / export (P10)
 
     private var importRow: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button {
-                showImporter = true
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.and.arrow.down").font(.footnote)
-                    Text("Import story JSON (from PC or Files)").font(.footnote.weight(.medium))
+            HStack(spacing: 8) {
+                Button {
+                    showImporter = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.and.arrow.down").font(.footnote)
+                        Text("Import story JSON").font(.footnote.weight(.medium))
+                    }
+                    .foregroundStyle(.white.opacity(0.78))
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Capsule().fill(.white.opacity(0.06)))
+                    .overlay(Capsule().stroke(.white.opacity(0.08), lineWidth: 1))
                 }
-                .foregroundStyle(.white.opacity(0.75))
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(Capsule().fill(.white.opacity(0.07)))
+                .buttonStyle(.plain)
+                Button {
+                    showNewStory = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "plus").font(.footnote.weight(.bold))
+                        Text("Custom story").font(.footnote.weight(.semibold))
+                    }
+                    .foregroundStyle(accent)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Capsule().fill(accent.opacity(0.16)))
+                    .overlay(Capsule().stroke(accent.opacity(0.35), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
             if !importMsg.isEmpty {
                 Text(importMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
             }
@@ -280,11 +387,30 @@ struct LibraryView: View {
 
     // MARK: Sync from PC
 
+    private var syncToggle: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { showSyncCard.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: library.savedToken.isEmpty ? "wifi" : "checkmark.circle.fill")
+                    .font(.caption)
+                Text(library.savedToken.isEmpty ? "Connect to your PC (sync stories, covers, profile)" : "Sync from PC")
+                    .font(.footnote.weight(.medium))
+                Spacer()
+                Image(systemName: showSyncCard ? "chevron.up" : "chevron.down").font(.caption2)
+            }
+            .foregroundStyle(.white.opacity(0.75))
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.08), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
     private var syncCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("SYNC FROM YOUR PC").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
-            Text("Pulls your saved stories, presets and painted covers over Wi-Fi. Passcode = your Lantern passcode.")
-                .font(.caption).foregroundStyle(.white.opacity(0.5))
+            Text("Pulls your saved stories, presets, painted covers and profile (name, accent, fonts) over Wi-Fi. Passcode = your Lantern passcode.")
+                .font(.caption).foregroundStyle(.white.opacity(0.55))
             field("PC address") {
                 TextField("http://192.168.1.186:7777", text: $serverURL)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -297,12 +423,12 @@ struct LibraryView: View {
                 Task { await library.sync(baseURL: serverURL, passcode: passcode) }
             } label: {
                 HStack {
-                    if library.busy { ProgressView().tint(.black) }
+                    if library.busy { ProgressView().tint(.white) }
                     Text(library.busy ? "Syncing…" : "Sync from PC").fontWeight(.semibold)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 11)
             }
-            .buttonStyle(.borderedProminent).tint(lanternAccent).foregroundStyle(.black)
+            .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.white)
             .disabled(library.busy || passcode.isEmpty)
             if !library.status.isEmpty {
                 Text(library.status).font(.caption).foregroundStyle(.white.opacity(0.6))
@@ -312,7 +438,8 @@ struct LibraryView: View {
             }
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.04)))
+        .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.08), lineWidth: 1))
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {

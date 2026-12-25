@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// Visual port of the PC "Your profile" dialog: identity card + 2-column accordion of cards.
 struct ProfileView: View {
     @ObservedObject var library: LibraryStore
     @ObservedObject private var images = ImageStore.shared
@@ -7,66 +8,247 @@ struct ProfileView: View {
     @Environment(\.dismiss) private var dismiss
 
     @AppStorage("lantern.theme") private var theme = "glass"
-    @AppStorage("lantern.accentHex") private var accentHex = ""
+    @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
     @AppStorage("lantern.fontSize") private var fontSize = 16.0
     @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.72
     @AppStorage("lantern.fontDesign") private var fontDesign = "default"
     @AppStorage("lantern.inputAssist") private var inputAssist = false
     @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
-    @AppStorage("lantern.autoCharacters") private var autoCharacters = true
     @AppStorage("lantern.autoAdvancedBg") private var autoAdvancedBg = true
+    @AppStorage("lantern.autoCharacters") private var autoCharacters = true
+    @AppStorage("lantern.showChoices") private var showChoices = true
+    @AppStorage("lantern.playerName") private var playerName = "Traveler"
+    @AppStorage("lantern.pronouns") private var pronouns = ""
+    @AppStorage("lantern.avatar") private var avatar = "\u{1F98A}"
 
+    @State private var openTile = ""
     @State private var engineMsg = ""
     @State private var showClearConfirm = false
 
-    private let swatches = ["#f0a75a", "#ff7a9c", "#9fd67a", "#a99bff", "#6fc3ff", "#ffd166"]
+    private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
+    private let swatches = ["#805bf1", "#f0a75a", "#ff7a9c", "#9fd67a", "#a99bff", "#6fc3ff", "#ffd166"]
+    private let avatars = ["\u{1F98A}", "\u{1F431}", "\u{1F9D1}\u{200D}\u{1F3A4}", "\u{1F409}", "\u{1F319}", "\u{2B50}", "\u{1F3EE}", "\u{1F525}", "\u{1F43A}", "\u{1F3AD}", "\u{1F989}", "\u{1F9D9}"]
+
+    private let tiles: [(id: String, title: String, sub: String)] = [
+        ("character", "My character", "Your personal roster \u{2014} save several characters, each with pronouns and a portrait"),
+        ("ai", "AI Settings", "Model, speed, scenes & characters"),
+        ("interface", "Interface", "Colours, mood, fonts, box opacity & live preview"),
+        ("image", "Image engine", "ComfyUI diffusion model, text encoder & VAE"),
+        ("data", "Data & stats", "Saved stories, cached images & export"),
+        ("about", "About & updates", "Version, components & check for updates"),
+    ]
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                lanternBg.ignoresSafeArea()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        appearanceCard
-                        readingCard
-                        imageCard
-                        dataCard
-                        aboutCard
-                    }
-                    .padding(16)
-                    .padding(.bottom, 30)
+        ZStack {
+            LanternBackdrop()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                    identityCard
+                    tileGrid
+                    if !openTile.isEmpty { expandedCard }
+                    footer
                 }
-            }
-            .navigationTitle("Profile")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+                .padding(16)
+                .padding(.bottom, 30)
             }
         }
         .preferredColorScheme(.dark)
     }
 
-    // MARK: Appearance
+    private var header: some View {
+        HStack {
+            Text("Your profile").font(.title3.weight(.bold)).foregroundStyle(.white)
+            Spacer()
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.8))
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(.white.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close profile")
+        }
+        .padding(.top, 6)
+    }
 
-    private var previewAccent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
+    // MARK: Identity
 
-    private var appearanceCard: some View {
-        card("APPEARANCE") {
+    private var identityCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Text(displayAvatar)
+                    .font(.system(size: 30))
+                    .frame(width: 64, height: 64)
+                    .background(Circle().fill(accent))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Name stories call you by default")
+                        .font(.caption2).foregroundStyle(.white.opacity(0.5))
+                    TextField("Your name", text: $playerName)
+                        .textInputAutocapitalization(.words)
+                        .padding(.horizontal, 11).padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
+                        .foregroundStyle(.white)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Your pronouns")
+                        .font(.caption2).foregroundStyle(.white.opacity(0.5))
+                    TextField("e.g. he/him", text: $pronouns)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(.horizontal, 11).padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 108)
+            }
+            Rectangle().fill(.white.opacity(0.07)).frame(height: 1)
+            HStack(spacing: 8) {
+                Text("PROFILE PICTURE").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
+                Spacer()
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(avatars, id: \.self) { a in
+                        Button {
+                            avatar = a
+                        } label: {
+                            Text(a).font(.body)
+                                .frame(width: 34, height: 34)
+                                .background(Circle().fill(.white.opacity(0.06)))
+                                .overlay(Circle().stroke(avatar == a ? accent : .clear, lineWidth: 2))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 20).fill(.white.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.08), lineWidth: 1))
+    }
+
+    private var displayAvatar: String {
+        let a = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
+        return a.isEmpty ? "\u{1F98A}" : a
+    }
+
+    // MARK: Tile grid
+
+    private var tileGrid: some View {
+        let cols = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+        return LazyVGrid(columns: cols, spacing: 10) {
+            ForEach(Array(tiles.enumerated()), id: \.offset) { item in
+                tileButton(id: item.element.id, title: item.element.title, sub: item.element.sub)
+            }
+        }
+    }
+
+    private func tileButton(id: String, title: String, sub: String) -> some View {
+        let active = openTile == id
+        return Button {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                openTile = active ? "" : id
+            }
+        } label: {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                    Text(sub).font(.caption2).foregroundStyle(.white.opacity(0.5)).lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: active ? "chevron.down" : "chevron.right")
+                    .font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.5))
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 16).fill(active ? accent.opacity(0.14) : .white.opacity(0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(active ? accent.opacity(0.45) : .white.opacity(0.08), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Expanded card content
+
+    @ViewBuilder
+    private var expandedCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            switch openTile {
+            case "character": characterPanel
+            case "ai": aiPanel
+            case "interface": interfacePanel
+            case "image": imagePanel
+            case "data": dataPanel
+            default: aboutPanel
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(accent.opacity(0.3), lineWidth: 1))
+    }
+
+    private var characterPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("MY CHARACTER").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
+            Text("Active persona: \(playerName.isEmpty ? "Traveler" : playerName) (\(pronouns.isEmpty ? "no pronouns" : pronouns)), avatar \(displayAvatar). These are sent with new stories as the player name.")
+                .font(.footnote).foregroundStyle(.white.opacity(0.75))
+            Toggle(isOn: $showChoices) {
+                Text("Show multiple-choice buttons").font(.footnote).foregroundStyle(.white.opacity(0.85))
+            }
+            .tint(accent)
+            Text("Full multi-persona roster editing lives on the PC (Profile \u{2192} My character); the phone uses your synced active persona.")
+                .font(.caption).foregroundStyle(.white.opacity(0.45))
+        }
+    }
+
+    private var aiPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("AI SETTINGS").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
+            Toggle(isOn: $inputAssist) {
+                Text("AI input assist (model rephrases your typed line)").font(.footnote).foregroundStyle(.white.opacity(0.85))
+            }.tint(accent)
+            Toggle(isOn: $autoBackgrounds) {
+                Text("Paint scene backgrounds").font(.footnote).foregroundStyle(.white.opacity(0.85))
+            }.tint(accent)
+            Toggle(isOn: $autoAdvancedBg) {
+                Text("Auto high-detail backgrounds (PC)").font(.footnote).foregroundStyle(.white.opacity(0.85))
+            }.tint(accent)
+            Toggle(isOn: $autoCharacters) {
+                Text("Show full-body character sprites").font(.footnote).foregroundStyle(.white.opacity(0.85))
+            }.tint(accent)
+            Text("Chat model: on-device qwen35rp:q4 GGUF (same prompts as the PC).")
+                .font(.caption).foregroundStyle(.white.opacity(0.45))
+        }
+    }
+
+    private var interfacePanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("INTERFACE").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
+            Text("THEME").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.4))
             Picker("Theme", selection: $theme) {
                 Text("Glass").tag("glass")
                 Text("Gray flat").tag("gray")
                 Text("Black flat").tag("black")
             }
             .pickerStyle(.segmented)
-
             Text("ACCENT").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.4))
-            HStack(spacing: 8) {
-                swatchButton("", color: lanternAccent, label: "Story")
-                ForEach(swatches, id: \.self) { hex in
-                    swatchButton(hex, color: Color(hex: hex), label: hex)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(swatches, id: \.self) { hex in
+                        Button {
+                            accentHex = hex
+                        } label: {
+                            Circle().fill(Color(hex: hex))
+                                .frame(width: 28, height: 28)
+                                .overlay(Circle().stroke(.white.opacity(accentHex == hex ? 0.95 : 0.15), lineWidth: accentHex == hex ? 2 : 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
-
             Text("READING FONT").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.4))
             Picker("Font", selection: $fontDesign) {
                 Text("Default").tag("default")
@@ -74,18 +256,16 @@ struct ProfileView: View {
                 Text("Rounded").tag("rounded")
             }
             .pickerStyle(.segmented)
-
             sliderRow("Text size", value: $fontSize, range: 13...21, label: "\(Int(fontSize)) pt")
             sliderRow("Box opacity", value: $boxOpacity, range: 0.35...0.95, label: "\(Int(boxOpacity * 100))%")
-
             Text("Preview: the rain drums on the tavern roof while Maren slides a chipped cup across the bar.")
                 .font(previewFont)
                 .foregroundStyle(.white)
                 .lineSpacing(4)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14).fill(cardColor))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(previewAccent.opacity(0.35), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(boxOpacity * (theme == "gray" ? 0.35 : 0.12))))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.35), lineWidth: 1))
         }
     }
 
@@ -98,24 +278,6 @@ struct ProfileView: View {
         }
     }
 
-    private var cardColor: Color {
-        if theme == "gray" { return Color(white: 0.2).opacity(0.9) }
-        if theme == "black" { return Color.black.opacity(0.85) }
-        return Color.white.opacity(boxOpacity * 0.12)
-    }
-
-    private func swatchButton(_ hex: String, color: Color, label: String) -> some View {
-        Button {
-            accentHex = hex
-        } label: {
-            Circle().fill(color)
-                .frame(width: 26, height: 26)
-                .overlay(Circle().stroke(.white.opacity(accentHex == hex ? 0.95 : 0.15), lineWidth: accentHex == hex ? 2 : 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Accent \(label)")
-    }
-
     private func sliderRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
@@ -123,27 +285,13 @@ struct ProfileView: View {
                 Spacer()
                 Text(label).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
             }
-            Slider(value: value, in: range).tint(previewAccent)
+            Slider(value: value, in: range).tint(accent)
         }
     }
 
-    // MARK: Reading behaviour
-
-    private var readingCard: some View {
-        card("READING & IMAGES") {
-            toggle("AI input assist (model rephrases your typed line)", isOn: $inputAssist)
-            toggle("Paint scene backgrounds", isOn: $autoBackgrounds)
-            toggle("Auto high-detail backgrounds (PC)", isOn: $autoAdvancedBg)
-            toggle("Show full-body character sprites", isOn: $autoCharacters)
-            Text("Images use your PC's ComfyUI when it is reachable on Wi-Fi, then the on-device model, then a plain backdrop.")
-                .font(.caption).foregroundStyle(.white.opacity(0.45))
-        }
-    }
-
-    // MARK: Image engine
-
-    private var imageCard: some View {
-        card("IMAGE ENGINE") {
+    private var imagePanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("IMAGE ENGINE").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
             HStack(spacing: 8) {
                 Circle().fill(images.canPaint ? Color.green : Color.gray).frame(width: 8, height: 8)
                 Text(images.canPaint ? "PC painting ready (\(images.base))" : "PC painting: sync from your PC first")
@@ -155,20 +303,18 @@ struct ProfileView: View {
                     .font(.footnote).foregroundStyle(.white.opacity(0.8))
             }
             Button {
-                Task {
-                    engineMsg = await onDevice.downloadFromPC()
-                }
+                Task { engineMsg = await onDevice.downloadFromPC() }
             } label: {
                 HStack {
-                    if onDevice.busy { ProgressView().tint(.black) }
+                    if onDevice.busy { ProgressView().tint(.white) }
                     Text(onDevice.busy ? "Downloading…" : "Download image model from PC").font(.footnote.weight(.semibold))
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 9)
+                .frame(maxWidth: .infinity).padding(.vertical, 10)
             }
-            .buttonStyle(.borderedProminent).tint(lanternAccent).foregroundStyle(.black)
+            .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.white)
             .disabled(onDevice.busy || !images.canPaint)
             if onDevice.busy {
-                ProgressView(value: onDevice.progress).tint(lanternAccent)
+                ProgressView(value: onDevice.progress).tint(accent)
             }
             if !onDevice.status.isEmpty {
                 Text(onDevice.status).font(.caption).foregroundStyle(.white.opacity(0.55))
@@ -176,27 +322,30 @@ struct ProfileView: View {
             if !engineMsg.isEmpty {
                 Text(engineMsg).font(.caption).foregroundStyle(.white.opacity(0.55))
             }
-            Text("Core ML Stable Diffusion (512 px). Put the Core ML resources in the PC's data/ios_imgmodel folder once; the phone copies them over Wi-Fi for offline fallback art.")
-                .font(.caption).foregroundStyle(.white.opacity(0.4))
+            Text("Images use your PC's ComfyUI + Anima (same art as the exe) when reachable, then the on-device Core ML Stable Diffusion model (512 px), then a plain backdrop.")
+                .font(.caption).foregroundStyle(.white.opacity(0.45))
         }
     }
 
-    // MARK: Data
-
-    private var dataCard: some View {
-        card("DATA") {
-            Text("\(library.stories.count) stories on this phone \u{00B7} \(library.presets.count) starter presets")
+    private var dataPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("DATA & STATS").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
+            Text("\(library.stories.count) stories on this phone \u{00B7} \(library.presets.count) starter presets \u{00B7} \(library.coverURLs.count) covers cached")
                 .font(.footnote).foregroundStyle(.white.opacity(0.8))
             Button(role: .destructive) {
                 showClearConfirm = true
             } label: {
                 Text("Clear cached images").font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Capsule().fill(Color.red.opacity(0.15)))
+                    .foregroundStyle(lanternRed)
             }
+            .buttonStyle(.plain)
             .confirmationDialog("Delete cached background/character images on the phone?", isPresented: $showClearConfirm) {
                 Button("Clear images", role: .destructive) { clearMediaCache() }
                 Button("Cancel", role: .cancel) {}
             }
-            Text("Export any story as JSON from its share button in the library. Stories sync back to the PC by copying the JSON into data/stories.")
+            Text("Export a story as JSON from its share button in the library; import JSON from PC or Files. Cached images live in Documents/media.")
                 .font(.caption).foregroundStyle(.white.opacity(0.45))
         }
     }
@@ -213,32 +362,57 @@ struct ProfileView: View {
         images.version += 1
     }
 
-    // MARK: About
-
-    private var aboutCard: some View {
-        card("ABOUT") {
-            Text("Lantern Lite \u{00B7} v0.7").font(.footnote.weight(.semibold)).foregroundStyle(.white)
-            Text("100% local AI visual novel on your iPhone \u{2014} no accounts, no ads, no subscriptions. Stories are written by the GGUF model on-device; painted art comes from your own PC's Lantern + ComfyUI or the on-device Core ML fallback.")
-                .font(.caption).foregroundStyle(.white.opacity(0.55))
-        }
-    }
-
-    // MARK: Helpers
-
-    private func card<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+    private var aboutPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(label).font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
-            content()
+            Text("ABOUT & UPDATES").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
+            Text("Lantern Lite \u{00B7} v0.8 (0.8)").font(.footnote.weight(.semibold)).foregroundStyle(.white)
+            Text("100% local AI visual novel on your iPhone \u{2014} no accounts, no ads, no subscriptions. Stories are written by the same GGUF model on-device; painted art comes from your own PC's Lantern + ComfyUI (identical art), or the on-device Core ML fallback.")
+                .font(.caption).foregroundStyle(.white.opacity(0.55))
+            Text("Profile, accent, fonts and story files are synced from the PC; updates are installed by sideloading the new LanternLite.ipa (stories stay).")
+                .font(.caption).foregroundStyle(.white.opacity(0.45))
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.05)))
     }
 
-    private func toggle(_ label: String, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            Text(label).font(.footnote).foregroundStyle(.white.opacity(0.85))
+    // MARK: Footer
+
+    private var footer: some View {
+        HStack {
+            Button {
+                resetDefaults()
+            } label: {
+                Text("Reset to defaults")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    .background(Capsule().fill(.white.opacity(0.07)))
+                    .overlay(Capsule().stroke(.white.opacity(0.1), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            Spacer()
+            Button {
+                dismiss()
+            } label: {
+                Text("Done")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22).padding(.vertical, 11)
+                    .background(Capsule().fill(accent))
+            }
+            .buttonStyle(.plain)
         }
-        .tint(lanternAccent)
+        .padding(.top, 4)
+    }
+
+    private func resetDefaults() {
+        theme = "glass"
+        accentHex = "#805bf1"
+        fontDesign = "default"
+        fontSize = 16
+        boxOpacity = 0.72
+        inputAssist = false
+        autoBackgrounds = true
+        autoAdvancedBg = true
+        autoCharacters = true
+        showChoices = true
     }
 }

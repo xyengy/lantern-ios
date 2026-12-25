@@ -21,7 +21,8 @@ struct StoryScreenView: View {
     @State private var photoItem: PhotosPickerItem?
 
     @AppStorage("lantern.theme") private var theme = "glass"
-    @AppStorage("lantern.accentHex") private var accentHex = ""
+    @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
+    @AppStorage("lantern.showChoices") private var showChoices = true
     @AppStorage("lantern.fontSize") private var fontSize = 16.0
     @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.72
     @AppStorage("lantern.fontDesign") private var fontDesign = "default"
@@ -133,7 +134,11 @@ struct StoryScreenView: View {
     private var backdrop: some View {
         GeometryReader { geo in
             ZStack {
-                themeBg
+                if theme == "glass" {
+                    LanternBackdrop()
+                } else {
+                    themeBg
+                }
                 if let ui = bgImage {
                     Image(uiImage: ui)
                         .resizable()
@@ -315,7 +320,7 @@ struct StoryScreenView: View {
                 .padding(.horizontal, 9).padding(.vertical, 5)
                 .background(Capsule().fill(Color.black.opacity(0.4)))
             }
-            if let choices = beat["choices"] as? [String], !choices.isEmpty, !busyNow, !hasPending {
+            if showChoices, let choices = beat["choices"] as? [String], !choices.isEmpty, !busyNow, !hasPending {
                 choicesView(choices)
             }
         }

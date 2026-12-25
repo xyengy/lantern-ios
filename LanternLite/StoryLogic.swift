@@ -129,6 +129,95 @@ enum StoryLogic {
         return (sys, user)
     }
 
+    static let verbatimInputNote = "PLAYER INPUT \u{2014} VERBATIM (input assist is OFF for this beat)\n"
+        + "- The player types their own lines and actions, and the app shows that message exactly as written. "
+        + "Never rewrite, correct, translate, expand, soften or paraphrase the player's words, and never guess what "
+        + "they \"meant to say\".\n"
+        + "- Set \"player_say\" to \"\" - the app fills in the player's exact typed message itself.\n"
+        + "- Treat the player's message literally as what they say or do, and write \"narration\" and \"dialogue\" as the "
+        + "reaction to it. If they ask or say something, answer it in \"dialogue\" with \"speaker\" set."
+
+    // MARK: - ChatML prompt (Qwen template from the GGUF, thinking off)
+
+    static func renderChatML(messages: [(role: String, content: String)]) -> String {
+        var out = ""
+        for m in messages {
+            out += "<|im_start|>" + m.role + "\n" + m.content + "<|im_end|>\n"
+        }
+        out += "<|im_start|>assistant\n\n\n\n"   // empty think block = thinking off
+        return out
+    }
+
+    static func openingPrompt(_ story: [String: Any]) -> String {
+        let msgs = openingMessages(story)
+        return renderChatML(messages: [("system", msgs.system.trimmingCharacters(in: .whitespacesAndNewlines)),
+                                       ("user", msgs.user)])
+    }
+
+    /// server.py run_turn: full message list for an action beat (history + action).
+    static func actionMessages(_ story: [String: Any], action: String) -> (system: String, messages: [(role: String, content: String)]) {
+        let cal = story["calendar"] as? [String: Any]
+        let calNote = calendarContext(cal, opening: false)
+        var sys = story["system_prompt"] as? String ?? ""
+        sys = sys.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        sys += "\n\n" + verbatimInputNote
+        if !calNote.isEmpty { sys += "\n\n" + calNote }
+        var messages: [(String, String)] = [("system", sys)]
+        let history = (story["turns"] as? [[String: Any]]) ?? []
+        let keep = 24
+        let recent = history.count > keep ? Array(history.suffix(keep)) : history
+        for (i, t) in recent.enumerated() {
+            var turn = t
+            if i == recent.count - 1 { turn.removeValue(forKey: "next_action") }
+            messages.append(("assistant", turnToText(turn)))
+            if let na = turn["next_action"] as? String, !na.isEmpty {
+                messages.append(("user", na))
+            }
+        }
+        messages.append(("user", calNote + "\n" + action))
+        return (sys, messages)
+    }
+
+    static func actionPrompt(_ story: [String: Any], action: String) -> String {
+        let m = actionMessages(story, action: action)
+        return renderChatML(messages: m.messages)
+    }
+
+    /// server.py turn_to_text — how past beats are shown to the model as its own earlier replies.
+    static func turnToText(_ t: [String: Any]) -> String {
+        var lines: [String] = []
+        let scene = (t["scene_name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (t["scene_tag"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "unknown"
+        lines.append("[scene: \(scene)]")
+        let calText = calendarPhrase(t["calendar"] as? [String: Any])
+        if !calText.isEmpty { lines.append("[date & time: \(calText)]") }
+        if let arr = t["arrive"] as? [String: Any], let name = arr["name"] as? String, !name.isEmpty {
+            let role = (arr["role"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "a new face"
+            lines.append("[\(name) enters the scene: \(role)]")
+        }
+        if let n = t["narration"] as? String, !n.isEmpty { lines.append(n) }
+        if let ps = t["player_say"] as? String, !ps.isEmpty { lines.append("Player: \"\(ps)\"") }
+        if let d = t["dialogue"] as? String, !d.isEmpty {
+            let sp = (t["speaker"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "???"
+            lines.append("\(sp): \"\(d)\"")
+        }
+        if let chk = t["check"] as? [String: Any], let reason = chk["reason"] as? String, !reason.isEmpty {
+            let trait = (chk["trait"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Luck"
+            lines.append("[Luck check: \(reason) (\(trait) \(chk["target"] ?? 0)+)]")
+        }
+        if let texts = t["texts"] as? [String] {
+            for tx in texts where !tx.isEmpty { lines.append("[phone text sent by the lead character: \"\(tx)\"]") }
+        }
+        if let st = t["status"] as? [String: Any] {
+            let bits = statusKeys.compactMap { k -> String? in
+                let v = (st[k] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return v.isEmpty ? nil : "\(k)=\(v)"
+            }
+            if !bits.isEmpty { lines.append("[status: " + bits.joined(separator: ", ") + "]") }
+        }
+        return lines.joined(separator: "\n")
+    }
+
     // MARK: - parse_turn (server.py subset)
 
     private static let moodValues = ["calm", "happy", "angry", "surprised", "sad"]
@@ -209,6 +298,29 @@ enum StoryLogic {
             .trimmingCharacters(in: CharacterSet(charactersIn: "-")).prefix(48))
         let finalTag = tag.isEmpty ? "scene" : tag
 
+        // Same-scene freeze on later beats (server.py _same_scene, compact port): keep the previous
+        // scene tag/name/bg recipe so a beat in the same place reuses it.
+        var outTag = finalTag
+        var outSceneName = sceneName.isEmpty ? finalTag.replacingOccurrences(of: "-", with: " ").capitalized : sceneName
+        var outBgPrompt = newBgPrompt.isEmpty ? sceneName : newBgPrompt
+        var outBgTier = bgTier
+        var outBgImage = ""
+        if let prev {
+            if rawTag.isEmpty && sceneName.isEmpty {
+                outTag = prev["scene_tag"] as? String ?? "scene"
+                outSceneName = prev["scene_name"] as? String ?? "Unknown scene"
+                outBgPrompt = prev["bg_prompt"] as? String ?? ""
+                outBgTier = prev["bg_tier"] as? String ?? "standard"
+                outBgImage = prev["bg_image"] as? String ?? ""
+            } else if sameScene(prev, tag: finalTag, name: sceneName) {
+                if let pt = prev["scene_tag"] as? String, !pt.isEmpty { outTag = pt }
+                if let pn = prev["scene_name"] as? String, !pn.isEmpty { outSceneName = pn }
+                if let pb = prev["bg_prompt"] as? String, !pb.isEmpty { outBgPrompt = pb }
+                if let pti = prev["bg_tier"] as? String, !pti.isEmpty { outBgTier = pti }
+                outBgImage = prev["bg_image"] as? String ?? ""
+            }
+        }
+
         // arrive
         var arrive: [String: Any] = [:]
         if let rawArr = obj["arrive"] as? [String: Any] {
@@ -269,11 +381,11 @@ enum StoryLogic {
             "speaker": speaker,
             "dialogue": dialogue,
             "choices": choices,
-            "scene_tag": finalTag,
-            "scene_name": sceneName.isEmpty ? finalTag.replacingOccurrences(of: "-", with: " ").capitalized : sceneName,
-            "bg_prompt": newBgPrompt.isEmpty ? sceneName : newBgPrompt,
-            "bg_tier": bgTier,
-            "bg_image": "",
+            "scene_tag": outTag,
+            "scene_name": outSceneName,
+            "bg_prompt": outBgPrompt,
+            "bg_tier": outBgTier,
+            "bg_image": outBgImage,
             "mood": mood,
             "arrive": arrive,
             "check": check,
@@ -283,6 +395,43 @@ enum StoryLogic {
             "player_action": NSNull(),
             "ts": Int(Date().timeIntervalSince1970),
         ]
+    }
+
+    // MARK: - Same-scene detection (compact port of server.py _same_scene)
+
+    private static let sceneStopwords: Set<String> = [
+        "the", "a", "an", "of", "at", "in", "on", "to", "and", "or", "by", "with", "near", "into",
+        "interior", "exterior", "inside", "outside", "night", "day", "morning", "evening", "afternoon",
+        "dusk", "dawn", "noon", "midnight", "late", "early", "sunrise", "sunset", "twilight", "time", "scene",
+    ]
+
+    private static func sceneCore(_ text: String?) -> Set<String> {
+        guard let text, !text.isEmpty else { return [] }
+        var words = text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { $0.count > 1 }
+        words = words.map { w in
+            if w.count > 3 && w.hasSuffix("s") && !w.hasSuffix("ss") { return String(w.dropLast()) }
+            return w
+        }
+        return Set(words.filter { !sceneStopwords.contains($0) })
+    }
+
+    private static func sameScene(_ prev: [String: Any], tag: String, name: String) -> Bool {
+        let prevTag = prev["scene_tag"] as? String ?? ""
+        let prevName = prev["scene_name"] as? String ?? ""
+        if !tag.isEmpty, tag == prevTag { return true }
+        let prevSets = [sceneCore(prevTag), sceneCore(prevName)].filter { !$0.isEmpty }
+        let newSets = [sceneCore(tag), sceneCore(name)].filter { !$0.isEmpty }
+        for a in prevSets {
+            for b in newSets {
+                if a == b { return true }
+                let inter = a.intersection(b)
+                if inter.isEmpty { continue }
+                if (inter == a || inter == b) && min(a.count, b.count) >= 2 { return true }
+                if 2.0 * Double(inter.count) / Double(a.count + b.count) >= 0.7 { return true }
+            }
+        }
+        return false
     }
 
     // MARK: - Regex helper

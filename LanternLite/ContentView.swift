@@ -8,6 +8,7 @@ struct ContentView: View {
     @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
     @State private var passcode = ""
     @State private var showDeleteConfirm = false
+    @State private var actionText = ""
 
     private let bg = Color(red: 0.06, green: 0.06, blue: 0.09)
     private let accent = Color(red: 0.94, green: 0.65, blue: 0.35)
@@ -38,7 +39,7 @@ struct ContentView: View {
             Image(systemName: "sparkles").font(.title2.weight(.semibold)).foregroundStyle(accent)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Lantern Lite").font(.title2.weight(.bold)).foregroundStyle(.white)
-                Text("On-device local AI · v0.3").font(.caption).foregroundStyle(.white.opacity(0.45))
+                Text("On-device local AI · v0.4").font(.caption).foregroundStyle(.white.opacity(0.45))
             }
         }
         .padding(.top, 8)
@@ -153,10 +154,21 @@ struct ContentView: View {
 
             if let beat = player.beat {
                 beatView(beat)
+                if !player.busy {
+                    actionComposer
+                }
+                if player.busy {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Writing the next beat on your phone… (~20–40 s)")
+                            .font(.caption).foregroundStyle(.white.opacity(0.55))
+                    }
+                }
                 Button {
+                    actionText = ""
                     player.writeOpening(using: runner, rewrite: true)
                 } label: {
-                    Text(player.busy ? "Writing…" : "Rewrite opening")
+                    Text("Start over (rewrite opening)")
                         .font(.footnote.weight(.medium))
                 }
                 .buttonStyle(.bordered)
@@ -198,6 +210,34 @@ struct ContentView: View {
         }
     }
 
+    private func sendCurrentAction() {
+        let a = actionText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !a.isEmpty, !player.busy, !runner.generating else { return }
+        actionText = ""
+        player.sendAction(a, using: runner)
+    }
+
+    private var actionComposer: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField("What do you do or say?", text: $actionText, axis: .vertical)
+                .lineLimit(1...4)
+                .textInputAutocapitalization(.sentences)
+                .padding(11)
+                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+                .foregroundStyle(.white)
+                .onSubmit { sendCurrentAction() }
+            Button {
+                sendCurrentAction()
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 34))
+                    .foregroundStyle(actionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .white.opacity(0.2) : accent)
+            }
+            .disabled(actionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || player.busy || runner.generating)
+            .accessibilityLabel("Send action")
+        }
+    }
+
     private func beatView(_ beat: [String: Any]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let scene = beat["scene_name"] as? String, !scene.isEmpty {
@@ -210,17 +250,24 @@ struct ContentView: View {
                 }
                 .foregroundStyle(accent.opacity(0.95))
             }
+            // The player's own line (verbatim) in its own bubble.
+            if let say = beat["player_say"] as? String, !say.isEmpty {
+                HStack {
+                    Spacer(minLength: 28)
+                    Text(say)
+                        .font(.body)
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineSpacing(3)
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.16)))
+                        .textSelection(.enabled)
+                }
+            }
             if let narration = beat["narration"] as? String, !narration.isEmpty {
                 Text(attributed(narration))
                     .font(.body)
                     .foregroundStyle(.white.opacity(0.74))
                     .lineSpacing(4)
-                    .textSelection(.enabled)
-            }
-            if let say = beat["player_say"] as? String, !say.isEmpty {
-                Text(say)
-                    .font(.body.italic())
-                    .foregroundStyle(.white.opacity(0.85))
                     .textSelection(.enabled)
             }
             if let dialogue = beat["dialogue"] as? String, !dialogue.isEmpty {
@@ -238,19 +285,30 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.07)))
             }
-            if let choices = beat["choices"] as? [String], !choices.isEmpty {
+            if let choices = beat["choices"] as? [String], !choices.isEmpty, !player.busy {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("SUGGESTED ACTIONS").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.4))
                     ForEach(choices, id: \.self) { c in
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "chevron.right.2").font(.caption2).foregroundStyle(accent.opacity(0.8)).padding(.top, 3)
-                            Text(c).font(.subheadline).foregroundStyle(.white.opacity(0.82))
-                            Spacer(minLength: 0)
+                        Button {
+                            actionText = ""
+                            player.sendAction(c, using: runner)
+                        } label: {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "chevron.right.2").font(.caption2).foregroundStyle(accent.opacity(0.8)).padding(.top, 3)
+                                Text(c).font(.subheadline).foregroundStyle(.white.opacity(0.82)).multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.vertical, 8).padding(.horizontal, 10)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
                         }
-                        .padding(.vertical, 8).padding(.horizontal, 10)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
+                        .buttonStyle(.plain)
+                        .disabled(player.busy || runner.generating)
                     }
                 }
+            }
+            if let arr = beat["arrive"] as? [String: Any], let name = arr["name"] as? String, !name.isEmpty {
+                Text("\(name) enters the scene" + ((arr["role"] as? String).flatMap { $0.isEmpty ? nil : $0 }.map { " — \($0)" } ?? ""))
+                    .font(.caption).foregroundStyle(accent.opacity(0.85))
             }
         }
         .padding(14)

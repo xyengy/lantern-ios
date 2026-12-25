@@ -119,10 +119,9 @@ actor LlamaEngine {
 
     // MARK: - Generation
 
-    func generate(system: String, user: String, maxTokens: Int,
+    func generate(prompt: String, maxTokens: Int,
                   onToken: @escaping @Sendable (String) -> Void) -> (text: String, tokens: Int, seconds: Double) {
         clearMemory()
-        let prompt = chatPrompt(system: system, user: user)
         let promptTokens = tokenize(text: prompt, addBOS: true)
         guard !promptTokens.isEmpty else { return ("", 0, 0) }
 
@@ -223,7 +222,7 @@ final class LlamaRunner: ObservableObject {
         }
     }
 
-    func generate(system: String, user: String, maxTokens: Int = 120,
+    func generate(prompt: String, maxTokens: Int = 900,
                   completion: (@MainActor (String, Int, Double) -> Void)? = nil) {
         guard let engine, !generating else { return }
         generating = true
@@ -231,7 +230,7 @@ final class LlamaRunner: ObservableObject {
         stats = "Generating…"
         let started = Date()
         Task.detached(priority: .userInitiated) {
-            let result = await engine.generate(system: system, user: user, maxTokens: maxTokens) { piece in
+            let result = await engine.generate(prompt: prompt, maxTokens: maxTokens) { piece in
                 Task { @MainActor in self.output += piece }
             }
             let wall = Date().timeIntervalSince(started)

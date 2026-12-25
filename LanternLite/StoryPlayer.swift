@@ -91,6 +91,8 @@ final class StoryPlayer: ObservableObject {
             self.busy = false
             _ = tokens
         }
+    }
+
     /// Send one player action: full history + action -> next beat (server.py run_turn verbatim mode).
     func sendAction(_ raw: String, using runner: LlamaRunner) {
         let action = raw.trimmingCharacters(in: .whitespacesAndNewlines)

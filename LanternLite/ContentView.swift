@@ -240,80 +240,124 @@ struct ContentView: View {
 
     private func beatView(_ beat: [String: Any]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let scene = beat["scene_name"] as? String, !scene.isEmpty {
-                HStack(spacing: 6) {
-                    Image(systemName: "mappin.and.ellipse").font(.caption2)
-                    Text(scene).font(.caption.weight(.medium))
-                    if let mood = beat["mood"] as? String, !mood.isEmpty {
-                        Text("· \(mood)").font(.caption).foregroundStyle(.white.opacity(0.4))
-                    }
-                }
-                .foregroundStyle(accent.opacity(0.95))
+            if let scene = stringOf(beat["scene_name"]), !scene.isEmpty {
+                sceneChip(scene: scene, mood: stringOf(beat["mood"]))
             }
-            // The player's own line (verbatim) in its own bubble.
-            if let say = beat["player_say"] as? String, !say.isEmpty {
-                HStack {
-                    Spacer(minLength: 28)
-                    Text(say)
-                        .font(.body)
-                        .foregroundStyle(.white.opacity(0.92))
-                        .lineSpacing(3)
-                        .padding(12)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.16)))
-                        .textSelection(.enabled)
-                }
+            if let say = stringOf(beat["player_say"]), !say.isEmpty {
+                playerBubble(say)
             }
-            if let narration = beat["narration"] as? String, !narration.isEmpty {
-                Text(attributed(narration))
-                    .font(.body)
-                    .foregroundStyle(.white.opacity(0.74))
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
+            if let narration = stringOf(beat["narration"]), !narration.isEmpty {
+                narrationView(narration)
             }
-            if let dialogue = beat["dialogue"] as? String, !dialogue.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    if let sp = beat["speaker"] as? String, !sp.isEmpty {
-                        Text(sp).font(.footnote.weight(.semibold)).foregroundStyle(accent)
-                    }
-                    Text(dialogue)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineSpacing(3)
-                        .textSelection(.enabled)
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.07)))
+            if let dialogue = stringOf(beat["dialogue"]), !dialogue.isEmpty {
+                dialogueBubble(speaker: stringOf(beat["speaker"]) ?? "", dialogue: dialogue)
             }
             if let choices = beat["choices"] as? [String], !choices.isEmpty, !player.busy {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("SUGGESTED ACTIONS").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.4))
-                    ForEach(choices, id: \.self) { c in
-                        Button {
-                            actionText = ""
-                            player.sendAction(c, using: runner)
-                        } label: {
-                            HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: "chevron.right.2").font(.caption2).foregroundStyle(accent.opacity(0.8)).padding(.top, 3)
-                                Text(c).font(.subheadline).foregroundStyle(.white.opacity(0.82)).multilineTextAlignment(.leading)
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.vertical, 8).padding(.horizontal, 10)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(player.busy || runner.generating)
-                    }
-                }
+                choicesView(choices)
             }
-            if let arr = beat["arrive"] as? [String: Any], let name = arr["name"] as? String, !name.isEmpty {
-                Text("\(name) enters the scene" + ((arr["role"] as? String).flatMap { $0.isEmpty ? nil : $0 }.map { " — \($0)" } ?? ""))
-                    .font(.caption).foregroundStyle(accent.opacity(0.85))
+            if let arr = beat["arrive"] as? [String: Any], let name = stringOf(arr["name"]), !name.isEmpty {
+                arrivalLine(name: name, role: stringOf(arr["role"]))
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.04)))
+    }
+
+    private func stringOf(_ v: Any?) -> String? {
+        v as? String
+    }
+
+    private func sceneChip(scene: String, mood: String?) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "mappin.and.ellipse").font(.caption2)
+            Text(scene).font(.caption.weight(.medium))
+            if let mood, !mood.isEmpty {
+                Text("· \(mood)").font(.caption).foregroundStyle(.white.opacity(0.4))
+            }
+        }
+        .foregroundStyle(accent.opacity(0.95))
+    }
+
+    private func playerBubble(_ say: String) -> some View {
+        HStack {
+            Spacer(minLength: 28)
+            Text(say)
+                .font(.body)
+                .foregroundStyle(.white.opacity(0.92))
+                .lineSpacing(3)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.16)))
+                .textSelection(.enabled)
+        }
+    }
+
+    private func narrationView(_ narration: String) -> some View {
+        Text(attributed(narration))
+            .font(.body)
+            .foregroundStyle(.white.opacity(0.74))
+            .lineSpacing(4)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func dialogueBubble(speaker: String, dialogue: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !speaker.isEmpty {
+                Text(speaker).font(.footnote.weight(.semibold)).foregroundStyle(accent)
+            }
+            Text(dialogue)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineSpacing(3)
+                .textSelection(.enabled)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.07)))
+    }
+
+    private func choicesView(_ choices: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("SUGGESTED ACTIONS")
+                .font(.caption2.weight(.semibold))
+                .tracking(0.8)
+                .foregroundStyle(.white.opacity(0.4))
+            ForEach(choices, id: \.self) { c in
+                choiceButton(c)
+            }
+        }
+    }
+
+    private func choiceButton(_ c: String) -> some View {
+        Button {
+            actionText = ""
+            player.sendAction(c, using: runner)
+        } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "chevron.right.2")
+                    .font(.caption2)
+                    .foregroundStyle(accent.opacity(0.8))
+                    .padding(.top, 3)
+                Text(c)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.82))
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
+        }
+        .buttonStyle(.plain)
+        .disabled(player.busy || runner.generating)
+    }
+
+    private func arrivalLine(name: String, role: String?) -> some View {
+        let extra = (role?.isEmpty == false) ? " — \(role ?? "")" : ""
+        return Text("\(name) enters the scene\(extra)")
+            .font(.caption)
+            .foregroundStyle(accent.opacity(0.85))
     }
 
     /// Renders *italic* / **bold** like the site (minimal markdown).

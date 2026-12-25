@@ -1,0 +1,12 @@
+# macOS / Xcode junk
+.DS_Store
+build/
+DerivedData/
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+Payload/
+out/
+*.ipa
+# XcodeGen output (project.yml is the source of truth)
+LanternLite.xcodeproj/

@@ -14,7 +14,7 @@ struct ContentView: View {
                 Text("Build pipeline works.\nThis is the iOS proof of concept.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.7))
-                Text("v0.1 \u00b7 \(ProcessInfo.processInfo.operatingSystemVersionString)")
+                Text("v0.1 \u{00B7} \(ProcessInfo.processInfo.operatingSystemVersionString)")
                     .font(.footnote.monospaced())
                     .foregroundStyle(.white.opacity(0.4))
                     .padding(.top, 8)

@@ -1,0 +1,444 @@
+import Foundation
+import SwiftUI
+import UIKit
+import CoreML
+import StableDiffusion
+
+// MARK: - Local media cache + PC painting bridge (P7/P8)
+
+@MainActor
+final class ImageStore: ObservableObject {
+    static let shared = ImageStore()
+
+    @Published var version = 0
+    @Published var status = ""
+
+    private let defaults = UserDefaults.standard
+
+    var base: String {
+        var s = (defaults.string(forKey: "lantern.base") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        while s.hasSuffix("/") { s.removeLast() }
+        return s
+    }
+    var token: String { defaults.string(forKey: "lantern.token") ?? "" }
+    var canPaint: Bool { !base.isEmpty && !token.isEmpty && URL(string: base) != nil }
+
+    static var docs: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
+    static var mediaDir: URL {
+        let d = docs.appendingPathComponent("media", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    /// "/media/xxx.png" -> Documents/media/xxx.png ; "/media/characters/y.png" -> Documents/media/characters/y.png
+    static func localURL(for ref: String) -> URL? {
+        guard ref.hasPrefix("/media/") else { return nil }
+        let rel = String(ref.dropFirst("/media/".count))
+        guard !rel.isEmpty, !rel.contains("..") else { return nil }
+        let url = mediaDir.appendingPathComponent(rel)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    static func uiImage(ref: String?) -> UIImage? {
+        guard let ref, let url = localURL(for: ref) else { return nil }
+        return UIImage(contentsOfFile: url.path)
+    }
+
+    static func exists(_ ref: String?) -> Bool { localURL(for: ref ?? "") != nil }
+
+    // MARK: PC requests
+
+    private var session: URLSession {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 700
+        cfg.timeoutIntervalForResource = 720
+        cfg.waitsForConnectivity = false
+        return URLSession(configuration: cfg)
+    }
+
+    private func request(path: String, method: String = "GET", body: [String: Any]? = nil) -> URLRequest? {
+        guard canPaint, let baseURL = URL(string: base) else { return nil }
+        var req = URLRequest(url: baseURL.appendingPathComponent(path))
+        req.httpMethod = method
+        req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
+        req.timeoutInterval = 700
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        }
+        return req
+    }
+
+    func pcPost(_ path: String, _ body: [String: Any], timeout: TimeInterval = 700) async throws -> [String: Any] {
+        guard var req = request(path: path, method: "POST", body: body) else {
+            throw NSError(domain: "Lantern", code: 1, userInfo: [NSLocalizedDescriptionKey: "Not signed in to your PC."])
+        }
+        req.timeoutInterval = timeout
+        let (data, resp) = try await session.data(for: req)
+        if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
+            throw NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "PC returned HTTP \(http.statusCode)."])
+        }
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    /// Download a /media/... file (characters are served pre-cut by the PC) into Documents/media.
+    @discardableResult
+    func downloadRef(_ ref: String, timeout: TimeInterval = 120) async -> Bool {
+        guard ref.hasPrefix("/media/") else { return false }
+        let rel = String(ref.dropFirst("/media/".count))
+        guard !rel.isEmpty, !rel.contains(".."), canPaint else { return false }
+        guard let req = request(path: "media/" + rel) else { return false }
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
+                  data.count > 500, UIImage(data: data) != nil else { return false }
+            let dest = Self.mediaDir.appendingPathComponent(rel)
+            try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: dest, options: .atomic)
+            version += 1
+            return true
+        } catch { return false }
+    }
+
+    private func uniqueName(_ ext: String) -> String {
+        String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(12)) + "." + ext
+    }
+
+    func saveImageData(_ data: Data, ext: String, subdir: String = "") -> String? {
+        let sub = subdir.isEmpty ? Self.mediaDir : Self.mediaDir.appendingPathComponent(subdir, isDirectory: true)
+        try? FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        let name = uniqueName(ext)
+        let dest = sub.appendingPathComponent(name)
+        guard (try? data.write(to: dest, options: .atomic)) != nil else { return nil }
+        version += 1
+        return subdir.isEmpty ? "/media/\(name)" : "/media/\(subdir)/\(name)"
+    }
+
+    func saveImage(_ image: UIImage, subdir: String = "", jpegQuality: CGFloat = 0.9) -> String? {
+        guard let data = image.jpegData(compressionQuality: jpegQuality) else { return nil }
+        return saveImageData(data, ext: "jpg", subdir: subdir)
+    }
+
+    // MARK: PC painting (B)
+
+    func paintBackground(storyID: String, turnTS: Int, bgPrompt: String, sceneTag: String, force: Bool = false) async -> String? {
+        guard canPaint, !bgPrompt.isEmpty else { return nil }
+        var body: [String: Any] = [
+            "story_id": storyID, "turn_ts": turnTS, "bg_prompt": bgPrompt, "scene_tag": sceneTag,
+            "force": force, "save_prompt": false, "tier": "auto", "auto_advanced": true,
+        ]
+        if let auto = defaults.object(forKey: "lantern.autoAdvancedBg") as? Bool { body["auto_advanced"] = auto }
+        do {
+            let data = try await pcPost("api/background", body)
+            guard StoryLogic.boolVal(data["ok"]), let url = data["url"] as? String, !url.isEmpty else { return nil }
+            _ = await downloadRef(url)
+            return url
+        } catch { return nil }
+    }
+
+    func paintCharacter(storyID: String, mood: String, guestID: String?, force: Bool = false) async -> (url: String, story: [String: Any]?)? {
+        guard canPaint else { return nil }
+        var body: [String: Any] = ["story_id": storyID, "mood": mood, "force": force]
+        if let guestID, !guestID.isEmpty { body["guest_id"] = guestID }
+        do {
+            let data = try await pcPost("api/character", body)
+            guard StoryLogic.boolVal(data["ok"]), let url = data["url"] as? String, !url.isEmpty else { return nil }
+            _ = await downloadRef(url)
+            return (url, data["story"] as? [String: Any])
+        } catch { return nil }
+    }
+
+    func paintPresetCharacter(presetID: String) async -> String? {
+        guard canPaint else { return nil }
+        do {
+            let data = try await pcPost("api/preset-character", ["preset_id": presetID])
+            guard StoryLogic.boolVal(data["ok"]) else { return nil }
+            var url = data["url"] as? String ?? ""
+            if let chars = data["characters"] as? [String: Any], let c = chars["calm"] as? String, !c.isEmpty { url = c }
+            guard !url.isEmpty else { return nil }
+            _ = await downloadRef(url)
+            return url
+        } catch { return nil }
+    }
+
+    func paintCover(presetID: String) async -> String? {
+        guard canPaint else { return nil }
+        do {
+            let data = try await pcPost("api/cover", ["preset_id": presetID])
+            guard StoryLogic.boolVal(data["ok"]), let url = data["url"] as? String, !url.isEmpty else { return nil }
+            _ = await downloadRef(url)
+            return url
+        } catch { return nil }
+    }
+
+    // MARK: Custom background (P8)
+
+    static func downsample(_ image: UIImage, maxW: CGFloat = 1920, maxH: CGFloat = 1080) -> UIImage {
+        let w = image.size.width, h = image.size.height
+        guard w > 0, h > 0 else { return image }
+        let scale = min(1.0, min(maxW / w, maxH / h))
+        let nw = max(1, Int((w * scale).rounded())), nh = max(1, Int((h * scale).rounded()))
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        fmt.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: nw, height: nh), format: fmt).image { _ in
+            image.draw(in: CGRect(x: 0, y: 0, width: nw, height: nh))
+        }
+    }
+
+    /// PhotosPicker / Files image -> downsampled JPEG saved next to PC media; returns the "/media/..." ref.
+    func saveCustomBackground(_ image: UIImage) -> String? {
+        let small = Self.downsample(image)
+        // Keep the file under the same /media/<name> scheme the PC uses for uploaded backgrounds.
+        if let data = small.jpegData(compressionQuality: 0.88) {
+            let name = uniqueName("jpg")
+            let dest = Self.mediaDir.appendingPathComponent(name)
+            if (try? data.write(to: dest, options: .atomic)) != nil {
+                version += 1
+                return "/media/\(name)"
+            }
+        }
+        return nil
+    }
+}
+
+// MARK: - On-device diffusion (A) — Apple ml-stable-diffusion Core ML package
+
+@MainActor
+final class OnDeviceImageEngine: ObservableObject {
+    static let shared = OnDeviceImageEngine()
+
+    @Published var busy = false
+    @Published var progress: Double = 0
+    @Published var status = ""
+
+    static var modelDir: URL {
+        let d = ImageStore.docs.appendingPathComponent("ImageModel", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    var isInstalled: Bool {
+        let fm = FileManager.default
+        let d = Self.modelDir
+        let unet = fm.fileExists(atPath: d.appendingPathComponent("Unet.mlmodelc").path)
+            || fm.fileExists(atPath: d.appendingPathComponent("UnetChunk1.mlmodelc").path)
+        return unet && fm.fileExists(atPath: d.appendingPathComponent("TextEncoder.mlmodelc").path)
+            && fm.fileExists(atPath: d.appendingPathComponent("VAEDecoder.mlmodelc").path)
+            && fm.fileExists(atPath: d.appendingPathComponent("vocab.json").path)
+            && fm.fileExists(atPath: d.appendingPathComponent("merges.txt").path)
+    }
+
+    /// Generate a 512x512 image with the Core ML pipeline installed in Documents/ImageModel.
+    func generate(prompt: String, negative: String, seed: UInt32, steps: Int = 12) async -> UIImage? {
+        guard isInstalled, !busy else { return nil }
+        busy = true
+        progress = 0
+        status = "Loading on-device image model…"
+        let dir = Self.modelDir
+        let setProgress: (Double) -> Void = { v in
+            Task { @MainActor in self.progress = v }
+        }
+        let cg: CGImage? = await Task.detached(priority: .userInitiated) {
+            do {
+                let cfg = MLModelConfiguration()
+                cfg.computeUnits = .cpuAndNeuralEngine
+                let pipeline = try StableDiffusionPipeline(resourcesAt: dir, controlNet: [], configuration: cfg,
+                                                           disableSafety: true, reduceMemory: true)
+                try pipeline.loadResources()
+                var c = StableDiffusionPipeline.Configuration(prompt: prompt)
+                c.negativePrompt = negative
+                c.stepCount = steps
+                c.guidanceScale = 6.5
+                c.seed = seed
+                c.imageCount = 1
+                c.disableSafety = true
+                c.schedulerType = .dpmSolverMultistepScheduler
+                let imgs = try pipeline.generateImages(configuration: c) { p in
+                    setProgress(Double(p.step + 1) / Double(max(1, p.stepCount)))
+                    return true
+                }
+                return imgs.first ?? nil
+            } catch {
+                return nil
+            }
+        }.value
+        busy = false
+        status = ""
+        guard let cg else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    /// Download the Core ML image model from the PC once (LPC: /api/ios/imgmodel files).
+    func downloadFromPC() async -> String {
+        guard ImageStore.shared.canPaint else { return "Sync with your PC first." }
+        guard let baseURL = URL(string: ImageStore.shared.base) else { return "Bad PC address." }
+        busy = true
+        progress = 0
+        defer { busy = false }
+        do {
+            let cfg = URLSessionConfiguration.default
+            cfg.timeoutIntervalForRequest = 120
+            let session = URLSession(configuration: cfg)
+            var req = URLRequest(url: baseURL.appendingPathComponent("api/ios/imgmodel/info"))
+            req.setValue("lantern_session=\(ImageStore.shared.token)", forHTTPHeaderField: "Cookie")
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
+                  let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let files = info["files"] as? [[String: Any]], !files.isEmpty else {
+                return "No on-device image model is hosted on the PC yet (put Core ML Stable Diffusion files in data/ios_imgmodel)."
+            }
+            let root = Self.modelDir
+            let total = max(1, files.reduce(0) { $0 + (StoryLogic.intVal($1["size"]) ?? 0) })
+            var done = 0
+            for f in files {
+                guard let rel = f["path"] as? String, !rel.isEmpty, !rel.contains("..") else { continue }
+                status = "Downloading image model: \(rel)"
+                var fr = URLRequest(url: baseURL.appendingPathComponent("api/ios/imgmodel/file"))
+                fr.setValue("lantern_session=\(ImageStore.shared.token)", forHTTPHeaderField: "Cookie")
+                fr.httpMethod = "POST"
+                fr.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                fr.httpBody = try JSONSerialization.data(withJSONObject: ["path": rel])
+                fr.timeoutInterval = 600
+                let (fd, fresp) = try await session.data(for: fr)
+                guard let fh = fresp as? HTTPURLResponse, fh.statusCode == 200 else { return "Download failed for \(rel)." }
+                let dest = root.appendingPathComponent(rel)
+                try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fd.write(to: dest, options: .atomic)
+                done += StoryLogic.intVal(f["size"]) ?? fd.count
+                progress = Double(done) / Double(total)
+            }
+            return "On-device image model installed (\(files.count) files)."
+        } catch {
+            return "Download failed: \(error.localizedDescription)"
+        }
+    }
+}
+
+// MARK: - Image director: picks PC art (B), then on-device (A), then plain backdrop
+
+@MainActor
+final class ImageDirector: ObservableObject {
+    @Published var status = ""
+    private var attempted: Set<String> = []
+    private var bgBusy = false
+    private var charBusy = false
+
+    private let images = ImageStore.shared
+    private let onDevice = OnDeviceImageEngine.shared
+
+    func refresh(player: StoryPlayer, beat: [String: Any]?, force: Bool = false) {
+        guard let beat else { return }
+        let snapshot = player.story
+        Task { await run(player: player, story: snapshot, beat: beat, force: force) }
+    }
+
+    private func run(player: StoryPlayer, story: [String: Any], beat: [String: Any], force: Bool) async {
+        let ts = StoryLogic.intVal(beat["ts"]) ?? 0
+        // ---- Background ----
+        let sceneBg = StoryLogic.str(beat["bg_image"])
+        let storyBg = StoryLogic.str(story["background_image"])
+        let ref = sceneBg.isEmpty ? storyBg : sceneBg
+        if !ref.isEmpty {
+            if !ImageStore.exists(ref), images.canPaint, !attempted.contains("dl|" + ref) {
+                attempted.insert("dl|" + ref)
+                _ = await images.downloadRef(ref)
+            }
+        } else if !bgBusy {
+            let prompt = StoryLogic.str(beat["bg_prompt"]).isEmpty ? StoryLogic.str(beat["scene_name"]) : StoryLogic.str(beat["bg_prompt"])
+            if !prompt.isEmpty {
+                let key = "bg|\(ts)|\(StoryLogic.str(beat["scene_tag"]))"
+                if force || !attempted.contains(key) {
+                    attempted.insert(key)
+                    await paintBackground(player: player, story: story, beat: beat, ts: ts, prompt: prompt)
+                }
+            }
+        }
+        // ---- Character sprite ----
+        let dialogue = StoryLogic.str(beat["dialogue"])
+        guard !dialogue.isEmpty, !charBusy else { return }
+        let speaker = StoryLogic.str(beat["speaker"])
+        let leadName = StoryLogic.str(story["character_name"])
+        let mood = StoryLogic.str(beat["mood"]).isEmpty ? "calm" : StoryLogic.str(beat["mood"])
+        var guestID: String? = nil
+        var imagesMap: [String: Any] = [:]
+        var targetName = leadName
+        if !speaker.isEmpty && speaker.lowercased() != leadName.lowercased() {
+            if let g = (story["guests"] as? [[String: Any]])?.first(where: { StoryLogic.str($0["name"]).lowercased() == speaker.lowercased() }) {
+                guestID = StoryLogic.str(g["id"])
+                imagesMap = (g["images"] as? [String: Any]) ?? [:]
+                targetName = StoryLogic.str(g["name"])
+            }
+        } else {
+            imagesMap = (story["character_images"] as? [String: Any]) ?? [:]
+        }
+        if let existing = imagesMap[mood] as? String, !existing.isEmpty {
+            if !ImageStore.exists(existing), images.canPaint, !attempted.contains("dl|" + existing) {
+                attempted.insert("dl|" + existing)
+                _ = await images.downloadRef(existing)
+            }
+            return
+        }
+        let hasAny = imagesMap.values.contains { ImageStore.exists($0 as? String) }
+        if hasAny && guestID == nil && !force {
+            // Lead already has a painted sprite (another mood): paint this mood on the PC if reachable.
+        }
+        let key = "char|\(guestID ?? "lead")|\(mood)|\(ts)"
+        if !force && attempted.contains(key) { return }
+        attempted.insert(key)
+        if images.canPaint {
+            charBusy = true
+            status = "Painting \(targetName.isEmpty ? "character" : targetName) on your PC\u{2026}"
+            let sid = StoryLogic.str(story["id"])
+            let res = await images.paintCharacter(storyID: sid, mood: mood, guestID: guestID, force: false)
+            charBusy = false
+            if let res {
+                player.applyCharacterImage(res.url, mood: mood, guestID: guestID, serverStory: res.story)
+                status = ""
+                return
+            }
+        }
+        // Fallback A: on-device small diffusion sprite.
+        if onDevice.isInstalled {
+            let look = StoryLogic.str(story["character_look"])
+            var role = StoryLogic.str(story["character_role"])
+            if let gid = guestID,
+               let g = (story["guests"] as? [[String: Any]])?.first(where: { StoryLogic.str($0["id"]) == gid }) {
+                role = StoryLogic.str(g["look"]).isEmpty ? StoryLogic.str(g["role"]) : StoryLogic.str(g["look"])
+            }
+            let prompt = "anime visual novel character portrait, upper body, plain pure white background, \(mood) expression, \(targetName), \(role), \(look), single person, clean lineart"
+            let negative = "multiple people, scenery, background, text, watermark, blurry"
+            if let img = await onDevice.generate(prompt: prompt, negative: negative, seed: UInt32.random(in: 1...999999), steps: 10),
+               let ref = images.saveImage(img, subdir: "characters") {
+                player.applyCharacterImage(ref, mood: mood, guestID: guestID, serverStory: nil)
+            }
+        }
+        status = ""
+    }
+
+    private func paintBackground(player: StoryPlayer, story: [String: Any], beat: [String: Any], ts: Int, prompt: String) async {
+        bgBusy = true
+        defer { bgBusy = false }
+        let sid = StoryLogic.str(story["id"])
+        let tag = StoryLogic.str(beat["scene_tag"])
+        if images.canPaint {
+            status = "Painting background on your PC\u{2026} (~30\u{2013}100 s)"
+            if let url = await images.paintBackground(storyID: sid, turnTS: ts, bgPrompt: prompt, sceneTag: tag, force: false) {
+                player.setBackgroundImage(url, turnTS: ts)
+                status = ""
+                return
+            }
+        }
+        if onDevice.isInstalled {
+            status = "Painting background on your phone\u{2026}"
+            let style = StoryLogic.str(story["art_style"])
+            let full = [prompt, style, "anime visual novel background, no people, empty scene, detailed"].filter { !$0.isEmpty }.joined(separator: ", ")
+            let negative = "people, characters, figures, text, letters, signs, watermark, blurry"
+            if let img = await onDevice.generate(prompt: full, negative: negative, seed: UInt32.random(in: 1...999999), steps: 12),
+               let ref = images.saveImage(img, subdir: "ondevice") {
+                player.setBackgroundImage(ref, turnTS: ts)
+            }
+        }
+        status = ""
+    }
+}

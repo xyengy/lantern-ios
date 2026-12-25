@@ -481,6 +481,67 @@ final class StoryPlayer: ObservableObject {
         save()
     }
 
+    // MARK: - Image results (P7/P8)
+
+    /// Attach a painted/uploaded background to the beat it was made for (never to a newer beat).
+    func setBackgroundImage(_ url: String, turnTS: Int) {
+        guard !url.isEmpty else { return }
+        var updated = story
+        var ts = (updated["turns"] as? [[String: Any]]) ?? []
+        if let i = ts.firstIndex(where: { StoryLogic.intVal($0["ts"]) == turnTS }) {
+            ts[i]["bg_image"] = url
+            updated["turns"] = ts
+            if i == ts.count - 1 { updated["background_image"] = url }
+        } else if !ts.isEmpty {
+            let i = ts.count - 1
+            ts[i]["bg_image"] = url
+            updated["turns"] = ts
+            updated["background_image"] = url
+        } else {
+            updated["background_image"] = url
+        }
+        story = updated
+        let newTurns = (updated["turns"] as? [[String: Any]]) ?? []
+        if let b = beat, let bts = StoryLogic.intVal(b["ts"]), let nb = newTurns.first(where: { StoryLogic.intVal($0["ts"]) == bts }) {
+            beat = nb
+        } else {
+            beat = newTurns.last
+        }
+        save()
+    }
+
+    /// Merge a painted character/guest sprite result (server "story" fields, or manual update).
+    func applyCharacterImage(_ url: String, mood: String, guestID: String?, serverStory: [String: Any]?) {
+        var updated = story
+        if let s = serverStory {
+            if let imgs = s["character_images"] as? [String: Any] { updated["character_images"] = imgs }
+            if let ci = s["character_image"] as? String { updated["character_image"] = ci }
+            if let cm = s["character_mood"] as? String { updated["character_mood"] = cm }
+            if let cp = s["character_prompt"] as? String { updated["character_prompt"] = cp }
+            if let gs = s["guests"] as? [[String: Any]] { updated["guests"] = gs }
+        } else if let gid = guestID, !gid.isEmpty {
+            var guests = (updated["guests"] as? [[String: Any]]) ?? []
+            if let i = guests.firstIndex(where: { StoryLogic.str($0["id"]) == gid }) {
+                var g = guests[i]
+                var imgs = (g["images"] as? [String: Any]) ?? [:]
+                imgs[mood] = url
+                g["images"] = imgs
+                if StoryLogic.str(g["image"]).isEmpty { g["image"] = url }
+                if StoryLogic.str(g["mood"]).isEmpty { g["mood"] = mood }
+                guests[i] = g
+                updated["guests"] = guests
+            }
+        } else {
+            var imgs = (updated["character_images"] as? [String: Any]) ?? [:]
+            imgs[mood] = url
+            updated["character_images"] = imgs
+            if StoryLogic.str(updated["character_image"]).isEmpty { updated["character_image"] = url }
+            if StoryLogic.str(updated["character_mood"]).isEmpty { updated["character_mood"] = mood }
+        }
+        story = updated
+        save()
+    }
+
     // MARK: - Story meta (server.py handle_story_meta)
 
     func updateMeta(title: String? = nil, description: String? = nil, features: [String: Bool]? = nil) {

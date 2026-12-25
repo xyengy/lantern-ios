@@ -1,42 +1,126 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
-// MARK: - Story screen (P5 text parity UI)
+// MARK: - Story screen (P6 native layout + P7 painting bridge + P8 custom backgrounds)
 
 struct StoryScreenView: View {
     @ObservedObject var player: StoryPlayer
     @ObservedObject var runner: LlamaRunner
     @Binding var inStory: Bool
 
+    @StateObject private var director = ImageDirector()
+    @ObservedObject private var images = ImageStore.shared
+    @StateObject private var onDevice = OnDeviceImageEngine.shared
+
     @State private var actionText = ""
     @State private var showBacklog = false
     @State private var showPhone = false
     @State private var showSaves = false
     @State private var showSettings = false
+    @State private var photoItem: PhotosPickerItem?
 
-    private var accent: Color { Color(hex: storyString(player.story["accent"])) }
+    @AppStorage("lantern.theme") private var theme = "glass"
+    @AppStorage("lantern.accentHex") private var accentHex = ""
+    @AppStorage("lantern.fontSize") private var fontSize = 16.0
+    @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.72
+    @AppStorage("lantern.fontDesign") private var fontDesign = "default"
+    @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
+    @AppStorage("lantern.autoCharacters") private var autoCharacters = true
+
+    private var accent: Color {
+        if !accentHex.isEmpty { return Color(hex: accentHex) }
+        let s = storyString(player.story["accent"])
+        return s.isEmpty ? lanternAccent : Color(hex: s)
+    }
     private var busyNow: Bool { player.busy || runner.generating || runner.loading }
     private var hasPending: Bool { player.pendingCheck != nil }
     private var trimmedInput: String { actionText.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var bodyPoint: CGFloat { CGFloat(fontSize) }
+
+    private var themeBg: Color {
+        if theme == "black" { return .black }
+        if theme == "gray" { return Color(white: 0.13) }
+        return Color(red: 0.05, green: 0.05, blue: 0.08)
+    }
+    private var cardFill: Color {
+        if theme == "black" { return Color.black.opacity(min(0.92, boxOpacity + 0.1)) }
+        if theme == "gray" { return Color(white: 0.19).opacity(boxOpacity) }
+        return Color.white.opacity(boxOpacity * 0.1)
+    }
+    private var readerFont: Font {
+        switch fontDesign {
+        case "serif": return .system(size: bodyPoint, design: .serif)
+        case "rounded": return .system(size: bodyPoint, design: .rounded)
+        default: return .system(size: bodyPoint)
+        }
+    }
+
+    // Current images for the live beat.
+    private var bgRef: String {
+        let b = player.beat
+        let ref = storyString(b?["bg_image"])
+        return ref.isEmpty ? storyString(player.story["background_image"]) : ref
+    }
+    private var bgImage: UIImage? {
+        _ = images.version
+        return ImageStore.uiImage(ref: bgRef)
+    }
+    private var spriteImage: UIImage? {
+        guard autoCharacters, let beat = player.beat else { return nil }
+        _ = images.version
+        let dialogue = storyString(beat["dialogue"])
+        guard !dialogue.isEmpty else { return nil }
+        let speaker = storyString(beat["speaker"])
+        let lead = storyString(player.story["character_name"])
+        let mood = storyString(beat["mood"]).isEmpty ? "calm" : storyString(beat["mood"])
+        if !speaker.isEmpty && speaker.lowercased() != lead.lowercased() {
+            if let g = player.guests.first(where: { storyString($0["name"]).lowercased() == speaker.lowercased() }) {
+                let imgs = g["images"] as? [String: Any] ?? [:]
+                let ref = storyString(imgs[mood]).isEmpty ? storyString(g["image"]) : storyString(imgs[mood])
+                return ImageStore.uiImage(ref: ref)
+            }
+        }
+        let imgs = player.story["character_images"] as? [String: Any] ?? [:]
+        var ref = storyString(imgs[mood])
+        if ref.isEmpty { ref = storyString(player.story["character_image"]) }
+        return ImageStore.uiImage(ref: ref)
+    }
+
+    private var refreshKey: String {
+        let b = player.beat
+        return "\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(images.version)|\(StoryLogic.str(b?["speaker"]))|\(StoryLogic.str(b?["mood"]))|\(autoBackgrounds)"
+    }
+
+    private var busyLine: String {
+        if !director.status.isEmpty { return director.status }
+        if onDevice.busy { return onDevice.status.isEmpty ? "Painting on your phone…" : onDevice.status }
+        return ""
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            topBar
-            hudRow
-            if let beat = player.beat {
-                beatView(beat)
-                if player.busy {
-                    writingPill
-                } else if hasPending {
-                    dicePanel
-                } else {
-                    composer
-                    actionRow
+        ZStack {
+            backdrop
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    topBar
+                    hudRow
+                    if !busyLine.isEmpty { paintingPill }
+                    content
+                    errorArea
+                    statsArea
                 }
-            } else {
-                openingButton
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 34)
             }
-            errorArea
-            statsArea
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .task(id: refreshKey) {
+            if autoBackgrounds { director.refresh(player: player, beat: player.beat) }
+        }
+        .onChange(of: photoItem) { _, item in
+            loadPhoto(item)
         }
         .sheet(isPresented: $showBacklog) { BacklogView(player: player) }
         .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner) }
@@ -44,10 +128,44 @@ struct StoryScreenView: View {
         .sheet(isPresented: $showSettings) { StorySettingsView(player: player, runner: runner, inStory: $inStory) }
     }
 
+    // MARK: Backdrop (painted background + character sprite)
+
+    private var backdrop: some View {
+        GeometryReader { geo in
+            ZStack {
+                themeBg
+                if let ui = bgImage {
+                    Image(uiImage: ui)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                    LinearGradient(colors: [Color.black.opacity(0.35), Color.black.opacity(0.25), Color.black.opacity(0.78)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                if let sprite = spriteImage {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: geo.size.height * 0.12)
+                        Image(uiImage: sprite)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: geo.size.width * 0.92, maxHeight: geo.size.height * 0.58)
+                            .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .opacity(0.96)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .ignoresSafeArea()
+    }
+
     // MARK: Top bar + HUD
 
     private var topBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button {
                 inStory = false
             } label: {
@@ -55,7 +173,9 @@ struct StoryScreenView: View {
                     Image(systemName: "chevron.left").font(.caption2)
                     Text("Library").font(.footnote.weight(.medium))
                 }
-                .foregroundStyle(accent.opacity(0.9))
+                .foregroundStyle(accent.opacity(0.95))
+                .padding(.horizontal, 9).padding(.vertical, 6)
+                .background(Capsule().fill(Color.black.opacity(0.35)))
             }
             .buttonStyle(.plain)
             Spacer()
@@ -63,19 +183,29 @@ struct StoryScreenView: View {
             if player.features["phone"] == true {
                 iconButton("message.fill", $showPhone)
             }
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                iconLabel("photo.on.rectangle")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Choose a custom background image")
             iconButton("bookmark.fill", $showSaves)
             iconButton("slider.horizontal.3", $showSettings)
         }
+        .padding(.top, 4)
+    }
+
+    private func iconLabel(_ name: String) -> some View {
+        Image(systemName: name).font(.footnote.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.85))
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(Color.black.opacity(0.38)))
     }
 
     private func iconButton(_ name: String, _ binding: Binding<Bool>) -> some View {
         Button {
             binding.wrappedValue = true
         } label: {
-            Image(systemName: name).font(.footnote.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.75))
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(.white.opacity(0.07)))
+            iconLabel(name)
         }
         .buttonStyle(.plain)
     }
@@ -93,10 +223,10 @@ struct StoryScreenView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         if !cal.isEmpty {
-                            chipView(icon: "clock", text: cal, tint: .white.opacity(0.78))
+                            chipView(icon: "clock", text: cal, tint: .white.opacity(0.9))
                         }
                         ForEach(Array(chips.enumerated()), id: \.offset) { item in
-                            chipView(icon: iconFor(item.element.0), text: item.element.1, tint: accent.opacity(0.92))
+                            chipView(icon: iconFor(item.element.0), text: item.element.1, tint: accent)
                         }
                     }
                 }
@@ -120,7 +250,38 @@ struct StoryScreenView: View {
         }
         .foregroundStyle(tint)
         .padding(.horizontal, 9).padding(.vertical, 5)
-        .background(Capsule().fill(.white.opacity(0.06)))
+        .background(Capsule().fill(Color.black.opacity(0.42)))
+    }
+
+    private var paintingPill: some View {
+        HStack(spacing: 8) {
+            ProgressView().tint(accent)
+            Text(busyLine).font(.caption).foregroundStyle(.white.opacity(0.85))
+            if onDevice.busy && onDevice.progress > 0 {
+                Text("\(Int(onDevice.progress * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(Capsule().fill(Color.black.opacity(0.45)))
+    }
+
+    // MARK: Content switch
+
+    @ViewBuilder
+    private var content: some View {
+        if let beat = player.beat {
+            beatView(beat)
+            if player.busy {
+                writingPill
+            } else if hasPending {
+                dicePanel
+            } else {
+                composer
+                actionRow
+            }
+        } else {
+            openingButton
+        }
     }
 
     // MARK: Beat content
@@ -150,7 +311,9 @@ struct StoryScreenView: View {
                     Image(systemName: "message.fill").font(.caption2)
                     Text(texts.count == 1 ? "New text message" : "\(texts.count) new text messages").font(.caption)
                 }
-                .foregroundStyle(accent.opacity(0.85))
+                .foregroundStyle(accent.opacity(0.95))
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .background(Capsule().fill(Color.black.opacity(0.4)))
             }
             if let choices = beat["choices"] as? [String], !choices.isEmpty, !busyNow, !hasPending {
                 choicesView(choices)
@@ -158,7 +321,8 @@ struct StoryScreenView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.04)))
+        .background(RoundedRectangle(cornerRadius: 18).fill(cardFill))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(theme == "glass" ? 0.08 : 0.04), lineWidth: 1))
     }
 
     private func sceneChip(scene: String, mood: String?) -> some View {
@@ -166,36 +330,36 @@ struct StoryScreenView: View {
             Image(systemName: "mappin.and.ellipse").font(.caption2)
             Text(scene).font(.caption.weight(.medium))
             if let mood, !mood.isEmpty {
-                Text("\u{00B7} \(mood)").font(.caption).foregroundStyle(.white.opacity(0.4))
+                Text("\u{00B7} \(mood)").font(.caption).foregroundStyle(.white.opacity(0.5))
             }
         }
-        .foregroundStyle(accent.opacity(0.95))
+        .foregroundStyle(accent)
     }
 
     private func arrivalLine(name: String, role: String?) -> some View {
         let extra = (role?.isEmpty == false) ? " \u{2014} \(role ?? "")" : ""
         return Text("\(name) enters the scene\(extra)")
             .font(.caption)
-            .foregroundStyle(accent.opacity(0.85))
+            .foregroundStyle(accent.opacity(0.9))
     }
 
     private func playerBubble(_ say: String) -> some View {
         HStack {
             Spacer(minLength: 28)
             Text(say)
-                .font(.body)
-                .foregroundStyle(.white.opacity(0.92))
+                .font(readerFont)
+                .foregroundStyle(.white.opacity(0.95))
                 .lineSpacing(3)
                 .padding(12)
-                .background(RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.16)))
+                .background(RoundedRectangle(cornerRadius: 14).fill(accent.opacity(0.22)))
                 .textSelection(.enabled)
         }
     }
 
     private func narrationView(_ narration: String) -> some View {
         Text(attributedText(narration))
-            .font(.body)
-            .foregroundStyle(.white.opacity(0.74))
+            .font(readerFont)
+            .foregroundStyle(.white.opacity(0.8))
             .lineSpacing(4)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -207,14 +371,14 @@ struct StoryScreenView: View {
                 Text(speaker).font(.footnote.weight(.semibold)).foregroundStyle(accent)
             }
             Text(dialogue)
-                .font(.body.weight(.semibold))
+                .font(.system(size: bodyPoint, weight: .semibold, design: fontDesign == "serif" ? .serif : (fontDesign == "rounded" ? .rounded : .default)))
                 .foregroundStyle(.white)
                 .lineSpacing(3)
                 .textSelection(.enabled)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.09)))
     }
 
     private func checkResultBadge(_ res: [String: Any]) -> some View {
@@ -223,9 +387,9 @@ struct StoryScreenView: View {
             Text("\u{00B7} \(storyString(res["trait"])) \(res["target"] ?? 0)+ \u{00B7} \(storyString(res["verdict"]))")
                 .font(.caption)
         }
-        .foregroundStyle(accent.opacity(0.9))
+        .foregroundStyle(accent)
         .padding(.horizontal, 9).padding(.vertical, 5)
-        .background(Capsule().fill(.white.opacity(0.05)))
+        .background(Capsule().fill(.white.opacity(0.08)))
     }
 
     private func choicesView(_ choices: [String]) -> some View {
@@ -233,31 +397,35 @@ struct StoryScreenView: View {
             Text("SUGGESTED ACTIONS")
                 .font(.caption2.weight(.semibold))
                 .tracking(0.8)
-                .foregroundStyle(.white.opacity(0.4))
+                .foregroundStyle(.white.opacity(0.5))
             ForEach(choices, id: \.self) { c in
-                Button {
-                    actionText = ""
-                    player.sendAction(c, using: runner)
-                } label: {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "chevron.right.2")
-                            .font(.caption2)
-                            .foregroundStyle(accent.opacity(0.8))
-                            .padding(.top, 3)
-                        Text(c)
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.82))
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 10)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
-                }
-                .buttonStyle(.plain)
-                .disabled(busyNow)
+                choiceButton(c)
             }
         }
+    }
+
+    private func choiceButton(_ c: String) -> some View {
+        Button {
+            actionText = ""
+            player.sendAction(c, using: runner)
+        } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "chevron.right.2")
+                    .font(.caption2)
+                    .foregroundStyle(accent.opacity(0.9))
+                    .padding(.top, 3)
+                Text(c)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.9))
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 9)
+            .padding(.horizontal, 11)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+        .disabled(busyNow)
     }
 
     // MARK: Pending dice check
@@ -266,18 +434,17 @@ struct StoryScreenView: View {
         let chk = player.pendingCheck ?? [:]
         let locked = player.lockedRoll
         return VStack(alignment: .leading, spacing: 10) {
-            Text("LUCK CHECK").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(lanternAccent.opacity(0.9))
-            Text(storyString(chk["reason"]))
-                .font(.headline).foregroundStyle(.white)
+            Text("LUCK CHECK").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(accent)
+            Text(storyString(chk["reason"])).font(.headline).foregroundStyle(.white)
             Text("\(storyString(chk["trait"]).isEmpty ? "Luck" : storyString(chk["trait"])) \(chk["target"] ?? 0)+ \u{00B7} roll a d6 \u{2014} one try, no re-rolls")
-                .font(.caption).foregroundStyle(.white.opacity(0.55))
+                .font(.caption).foregroundStyle(.white.opacity(0.6))
             if let locked {
                 HStack(spacing: 12) {
-                    Text(dieFace(locked)).font(.system(size: 46)).foregroundStyle(lanternAccent)
+                    Text(dieFace(locked)).font(.system(size: 46)).foregroundStyle(accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("You rolled \(locked) of 6").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                         Text(verdictHint(locked, target: StoryLogic.intVal(chk["target"]) ?? 0))
-                            .font(.caption).foregroundStyle(.white.opacity(0.55))
+                            .font(.caption).foregroundStyle(.white.opacity(0.6))
                     }
                 }
                 Button {
@@ -286,7 +453,7 @@ struct StoryScreenView: View {
                     Text("See what happens").fontWeight(.semibold)
                         .frame(maxWidth: .infinity).padding(.vertical, 11)
                 }
-                .buttonStyle(.borderedProminent).tint(lanternAccent).foregroundStyle(.black)
+                .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
                 .disabled(busyNow)
             } else {
                 Button {
@@ -298,16 +465,17 @@ struct StoryScreenView: View {
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 12)
                 }
-                .buttonStyle(.borderedProminent).tint(lanternAccent).foregroundStyle(.black)
+                .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
                 .disabled(busyNow)
             }
             if let fail = chk["fail"] as? String, !fail.isEmpty {
-                Text("On failure: \(fail)").font(.caption).foregroundStyle(.white.opacity(0.45))
+                Text("On failure: \(fail)").font(.caption).foregroundStyle(.white.opacity(0.5))
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(lanternAccent.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 18).fill(cardFill))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(accent.opacity(0.35), lineWidth: 1))
     }
 
     private func dieFace(_ n: Int) -> String {
@@ -335,7 +503,7 @@ struct StoryScreenView: View {
                 .lineLimit(1...4)
                 .textInputAutocapitalization(.sentences)
                 .padding(11)
-                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color.black.opacity(0.45)))
                 .foregroundStyle(.white)
             if trimmedInput.isEmpty {
                 Button {
@@ -346,7 +514,7 @@ struct StoryScreenView: View {
                         Text("Continue").font(.footnote.weight(.semibold))
                     }
                     .padding(.horizontal, 12).padding(.vertical, 11)
-                    .background(Capsule().fill(accent.opacity(0.2)))
+                    .background(Capsule().fill(accent.opacity(0.25)))
                     .foregroundStyle(accent)
                 }
                 .buttonStyle(.plain)
@@ -375,7 +543,7 @@ struct StoryScreenView: View {
             } label: {
                 Label("Undo", systemImage: "arrow.uturn.backward").font(.footnote.weight(.medium))
             }
-            .buttonStyle(.bordered).tint(.white.opacity(0.65))
+            .buttonStyle(.bordered).tint(.white.opacity(0.75))
             .disabled(busyNow || player.turns.count <= 1)
 
             Button {
@@ -383,7 +551,7 @@ struct StoryScreenView: View {
             } label: {
                 Label("Regenerate", systemImage: "arrow.clockwise").font(.footnote.weight(.medium))
             }
-            .buttonStyle(.bordered).tint(.white.opacity(0.65))
+            .buttonStyle(.bordered).tint(.white.opacity(0.75))
             .disabled(busyNow || player.turns.count < 2)
 
             Spacer()
@@ -392,10 +560,12 @@ struct StoryScreenView: View {
 
     private var writingPill: some View {
         HStack(spacing: 8) {
-            ProgressView()
+            ProgressView().tint(accent)
             Text("Writing the next beat on your phone… (~20\u{2013}40 s)")
-                .font(.caption).foregroundStyle(.white.opacity(0.55))
+                .font(.caption).foregroundStyle(.white.opacity(0.8))
         }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(Capsule().fill(Color.black.opacity(0.45)))
     }
 
     private var openingButton: some View {
@@ -412,7 +582,7 @@ struct StoryScreenView: View {
             .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
             .disabled(busyNow)
             Text("The 9B model is writing the Lantern prompt on your phone \u{2014} this takes a bit.")
-                .font(.caption).foregroundStyle(.white.opacity(0.5))
+                .font(.caption).foregroundStyle(.white.opacity(0.6))
         }
     }
 
@@ -428,7 +598,7 @@ struct StoryScreenView: View {
         Group {
             if let raw = player.rawOutput, player.beat == nil || player.error != nil {
                 DisclosureGroup("Raw model output") {
-                    Text(raw).font(.caption.monospaced()).foregroundStyle(.white.opacity(0.65))
+                    Text(raw).font(.caption.monospaced()).foregroundStyle(.white.opacity(0.7))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -436,8 +606,20 @@ struct StoryScreenView: View {
                 .tint(.white.opacity(0.6))
             }
             if !player.lastStats.isEmpty {
-                Text(player.lastStats).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.5))
+                Text(player.lastStats).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
             }
+        }
+    }
+
+    private func loadPhoto(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        Task {
+            defer { photoItem = nil }
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let img = UIImage(data: data),
+                  let ref = images.saveCustomBackground(img) else { return }
+            let ts = StoryLogic.intVal(player.beat?["ts"]) ?? 0
+            player.setBackgroundImage(ref, turnTS: ts)
         }
     }
 
@@ -706,6 +888,7 @@ struct StorySettingsView: View {
     @State private var status = false
     @State private var assist = false
     @State private var loaded = false
+    @State private var showRepaintConfirm = false
 
     var body: some View {
         NavigationStack {

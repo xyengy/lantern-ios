@@ -34,22 +34,33 @@ struct ContentView: View {
     @State private var showDeleteConfirm = false
     @State private var inStory = false
     @State private var showNewStory = false
+    @State private var showProfile = false
+
+    private var storyActive: Bool {
+        store.modelURL != nil && runner.loaded && inStory && player.hasStory
+    }
 
     var body: some View {
         ZStack {
             lanternBg.ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    header
-                    if store.modelURL == nil {
-                        setupView
-                    } else {
-                        modelView
+            if storyActive {
+                StoryScreenView(player: player, runner: runner, inStory: $inStory)
+                    .transition(.opacity)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        header
+                        if store.modelURL == nil {
+                            setupView
+                        } else {
+                            modelView
+                        }
                     }
+                    .padding(20)
+                    .padding(.bottom, 40)
                 }
-                .padding(20)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .scrollDismissesKeyboard(.interactively)
         }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showNewStory) {
@@ -60,6 +71,9 @@ struct ContentView: View {
                 player.writeOpening(using: runner)
             }
         }
+        .sheet(isPresented: $showProfile) {
+            ProfileView(library: library)
+        }
     }
 
     // MARK: - Header
@@ -69,8 +83,17 @@ struct ContentView: View {
             Image(systemName: "sparkles").font(.title2.weight(.semibold)).foregroundStyle(lanternAccent)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Lantern Lite").font(.title2.weight(.bold)).foregroundStyle(.white)
-                Text("On-device local AI \u{00B7} v0.6").font(.caption).foregroundStyle(.white.opacity(0.45))
+                Text("On-device local AI \u{00B7} v0.7").font(.caption).foregroundStyle(.white.opacity(0.45))
             }
+            Spacer()
+            Button {
+                showProfile = true
+            } label: {
+                Image(systemName: "person.crop.circle").font(.title2)
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Profile and appearance")
         }
         .padding(.top, 8)
     }
@@ -126,7 +149,7 @@ struct ContentView: View {
         .background(RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.05)))
     }
 
-    // MARK: - Step 2: load + story
+    // MARK: - Step 2: model controls + library
 
     private var modelView: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -160,109 +183,19 @@ struct ContentView: View {
                 if let err = runner.error {
                     Text(err).font(.caption).foregroundStyle(lanternRed)
                 }
-            } else if inStory && player.hasStory {
-                StoryScreenView(player: player, runner: runner, inStory: $inStory)
             } else {
-                libraryView
+                LibraryView(library: library, showNewStory: $showNewStory) { story in
+                    player.open(story)
+                    inStory = true
+                    library.storeStory(story)
+                    if (story["turns"] as? [Any])?.isEmpty ?? true {
+                        player.writeOpening(using: runner)
+                    }
+                }
             }
         }
         .padding(16)
-        .padding(.bottom, 40)
-    }
-
-    // MARK: - Library + PC sync
-
-    private var libraryView: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Your stories").font(.headline).foregroundStyle(.white)
-                Spacer()
-                Button {
-                    showNewStory = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "plus").font(.caption.weight(.bold))
-                        Text("New story").font(.footnote.weight(.semibold))
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(Capsule().fill(lanternAccent.opacity(0.18)))
-                    .foregroundStyle(lanternAccent)
-                }
-                .buttonStyle(.plain)
-            }
-            if library.stories.isEmpty {
-                Text("No stories on the phone yet. Create one or sync from your PC.")
-                    .font(.footnote).foregroundStyle(.white.opacity(0.55))
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(library.stories) { s in
-                        storyRow(s)
-                    }
-                }
-            }
-            syncCard
-        }
-    }
-
-    private func storyRow(_ s: StorySummary) -> some View {
-        Button {
-            if let d = library.storyDict(id: s.id) {
-                player.open(d)
-                inStory = true
-            }
-        } label: {
-            HStack(spacing: 10) {
-                if let pid = s.preset_id, let f = library.coverFile(pid), let img = UIImage(contentsOfFile: f.path) {
-                    Image(uiImage: img).resizable().scaledToFill()
-                        .frame(width: 46, height: 46).clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(s.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                        .font(.caption).foregroundStyle(.white.opacity(0.5))
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.white.opacity(0.35))
-            }
-            .padding(11)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06)))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var syncCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("SYNC FROM YOUR PC").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
-            Text("Pulls your saved stories, presets and painted covers over Wi-Fi. Passcode = your Lantern passcode.")
-                .font(.caption).foregroundStyle(.white.opacity(0.5))
-            field("PC address") {
-                TextField("http://192.168.1.186:7777", text: $serverURL)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            }
-            field("Passcode") {
-                SecureField("Lantern passcode", text: $passcode)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-            }
-            Button {
-                Task { await library.sync(baseURL: serverURL, passcode: passcode) }
-            } label: {
-                HStack {
-                    if library.busy { ProgressView().tint(.black) }
-                    Text(library.busy ? "Syncing…" : "Sync from PC").fontWeight(.semibold)
-                }
-                .frame(maxWidth: .infinity).padding(.vertical, 11)
-            }
-            .buttonStyle(.borderedProminent).tint(lanternAccent).foregroundStyle(.black)
-            .disabled(library.busy || passcode.isEmpty)
-            if !library.status.isEmpty {
-                Text(library.status).font(.caption).foregroundStyle(.white.opacity(0.6))
-            }
-            if let err = library.error {
-                Text(err).font(.caption).foregroundStyle(lanternRed)
-            }
-        }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.04)))
+        .background(RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.05)))
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {

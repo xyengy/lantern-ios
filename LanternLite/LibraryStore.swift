@@ -317,7 +317,12 @@ final class LibraryStore: ObservableObject {
     }
 
     private func pcGet(base: URL, path: String, token: String) async throws -> Data {
-        var req = URLRequest(url: base.appendingPathComponent(path))
+        var baseStr = base.absoluteString
+        while baseStr.hasSuffix("/") { baseStr.removeLast() }
+        guard let url = URL(string: baseStr + "/" + path) else {
+            throw NSError(domain: "Lantern", code: 6, userInfo: [NSLocalizedDescriptionKey: "Bad PC address."])
+        }
+        var req = URLRequest(url: url)
         req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
         req.timeoutInterval = 30
         let (data, resp) = try await URLSession.shared.data(for: req)

@@ -4,6 +4,8 @@ import Foundation
 @MainActor
 final class ModelStore: ObservableObject {
     @Published var modelURL: URL?
+    @Published var models: [[String: Any]] = []
+    @Published var currentFile: String?
     @Published var busy = false
     @Published var status = ""
     @Published var progress: Double? = nil   // 0..1 while downloading
@@ -64,24 +66,144 @@ final class ModelStore: ObservableObject {
         locate()
     }
 
+    static var docs: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
+
+    /// Every GGUF model saved inside the app (a phone can hold the 9B and a smaller 4B at once).
+    func downloadedModels() -> [(name: String, url: URL, size: Int64)] {
+        var out: [(String, URL, Int64)] = []
+        if let files = try? FileManager.default.contentsOfDirectory(at: Self.docs, includingPropertiesForKeys: [.fileSizeKey]) {
+            for u in files where u.pathExtension.lowercased() == "gguf" {
+                let size = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { Int64($0) } ?? 0
+                if size > 50_000_000 { out.append((u.lastPathComponent, u, size)) }
+            }
+        }
+        return out.sorted { $0.0 < $1.0 }
+    }
+
     func locate() {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        for name in ["qwen35rp-q4.gguf", "model.gguf"] {
-            let url = docs.appendingPathComponent(name)
-            if FileManager.default.fileExists(atPath: url.path),
-               let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 100_000_000 {
-                modelURL = url
+        let d = UserDefaults.standard
+        let saved = d.string(forKey: "lantern.modelFile") ?? ""
+        let files = downloadedModels()
+        if !saved.isEmpty, let hit = files.first(where: { $0.name == saved }) {
+            modelURL = hit.url
+            currentFile = hit.name
+            return
+        }
+        for name in ["qwen35rp-q4.gguf", "model.gguf"] + files.map({ $0.name }) {
+            if let hit = files.first(where: { $0.name == name }) {
+                modelURL = hit.url
+                currentFile = hit.name
+                d.set(name, forKey: "lantern.modelFile")
                 return
             }
         }
         modelURL = nil
+        currentFile = nil
+    }
+
+    /// Pick an already-downloaded model (the caller then loads it with runner.load).
+    func useModel(file: String) {
+        UserDefaults.standard.set(file, forKey: "lantern.modelFile")
+        locate()
     }
 
     func deleteModel() {
         if let url = modelURL { try? FileManager.default.removeItem(at: url) }
         modelURL = nil
+        currentFile = nil
+        locate()
         status = ""
         progress = nil
+    }
+
+    /// Ask the PC which models it can send (installed Ollama chat models + data/gguf/*.gguf).
+    func fetchModels() async {
+        let d = UserDefaults.standard
+        let base = normalize(d.string(forKey: "lantern.base") ?? "")
+        let token = d.string(forKey: "lantern.token") ?? ""
+        guard !base.isEmpty, !token.isEmpty, let baseURL = URL(string: base) else {
+            error = "Sync with your PC first so the phone knows its address."
+            return
+        }
+        var req = URLRequest(url: baseURL.appendingPathComponent("api/ios/models"))
+        req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
+        req.timeoutInterval = 30
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            if let http = resp as? HTTPURLResponse, http.statusCode != 200 { throw NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "PC returned HTTP \(http.statusCode)."]) }
+            if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let list = j["models"] as? [[String: Any]] {
+                models = list
+                error = nil
+            }
+        } catch {
+            self.error = "Couldn't list PC models: \(error.localizedDescription)"
+        }
+    }
+
+    /// Download a specific model from the PC (e.g. a smaller 4B for faster on-device beats).
+    func downloadModel(_ model: String) async {
+        guard !busy else { return }
+        let d = UserDefaults.standard
+        let base = normalize(d.string(forKey: "lantern.base") ?? "")
+        let token = d.string(forKey: "lantern.token") ?? ""
+        guard !base.isEmpty, !token.isEmpty, let baseURL = URL(string: base) else {
+            error = "Sync with your PC first."
+            return
+        }
+        busy = true
+        error = nil
+        progress = nil
+        defer { busy = false }
+        let q = model.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? model
+        var fileName = model.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") + ".gguf"
+        do {
+            guard let infoURL = URL(string: base + "/api/ios/model-info?model=\(q)") else { throw NSError(domain: "Lantern", code: 5, userInfo: [NSLocalizedDescriptionKey: "Bad PC address."]) }
+            var req = URLRequest(url: infoURL)
+            req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
+            req.timeoutInterval = 20
+            let (data, _) = try await URLSession.shared.data(for: req)
+            if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let fn = j["filename"] as? String, !fn.isEmpty { fileName = fn }
+        } catch { /* keep fallback name */ }
+        let dest = Self.docs.appendingPathComponent(fileName)
+        if FileManager.default.fileExists(atPath: dest.path) {
+            useModel(file: fileName)
+            status = "\(fileName) is already on the phone."
+            return
+        }
+        status = "Downloading \(fileName) — keep the app open."
+        let delegate = ProgressDelegate(onProgress: { p in
+            Task { @MainActor in
+                self.progress = p
+                self.status = String(format: "Downloading %@ — %.0f%%", fileName, p * 100)
+            }
+        })
+        let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+        guard let modelURLReq = URL(string: base + "/api/ios/model?model=\(q)") else {
+            error = "Bad PC address."
+            return
+        }
+        var req = URLRequest(url: modelURLReq)
+        req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
+        req.timeoutInterval = 600
+        do {
+            let tempURL: URL = try await withCheckedThrowingContinuation { cont in
+                delegate.setContinuation(cont)
+                let task = session.downloadTask(with: req)
+                task.resume()
+            }
+            if FileManager.default.fileExists(atPath: dest.path) { try? FileManager.default.removeItem(at: dest) }
+            try FileManager.default.moveItem(at: tempURL, to: dest)
+            session.invalidateAndCancel()
+            progress = 1
+            status = "Downloaded \(fileName)."
+            useModel(file: fileName)
+        } catch {
+            session.invalidateAndCancel()
+            self.error = error.localizedDescription
+            status = ""
+            progress = nil
+        }
     }
 
     private func normalize(_ raw: String) -> String {
@@ -134,6 +256,10 @@ final class ModelStore: ObservableObject {
             return
         }
 
+        // Remember the PC address + session so later model downloads / PC text engine can reuse them.
+        UserDefaults.standard.set(base, forKey: "lantern.base")
+        UserDefaults.standard.set(token, forKey: "lantern.token")
+
         // 2) Ask which model + size
         var fileName = "qwen35rp-q4.gguf"
         do {
@@ -173,6 +299,7 @@ final class ModelStore: ObservableObject {
             session.invalidateAndCancel()
             progress = 1
             status = "Downloaded \(fileName)."
+            UserDefaults.standard.set(fileName, forKey: "lantern.modelFile")
             locate()
         } catch {
             session.invalidateAndCancel()

@@ -96,7 +96,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showProfile) {
-            ProfileView(library: library)
+            ProfileView(library: library, store: store, runner: runner)
         }
     }
 

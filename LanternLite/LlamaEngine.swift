@@ -231,13 +231,67 @@ final class LlamaRunner: ObservableObject {
         }
     }
 
+    /// PC text engine: send the exact ChatML prompt to the PC's Lantern server over Wi-Fi.
+    private func pcGenerate(prompt: String, maxTokens: Int) async -> (text: String, tokens: Int, model: String, seconds: Double)? {
+        let d = UserDefaults.standard
+        var base = (d.string(forKey: "lantern.base") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasSuffix("/") { base.removeLast() }
+        let token = d.string(forKey: "lantern.token") ?? ""
+        guard !base.isEmpty, !token.isEmpty, let url = URL(string: base + "/api/ios/generate") else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["prompt": prompt, "max_tokens": maxTokens])
+        req.timeoutInterval = 150
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
+                  let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  (j["ok"] as? Bool) == true, let text = j["text"] as? String, !text.isEmpty else { return nil }
+            let toks = (j["tokens"] as? NSNumber)?.intValue ?? 0
+            let secs = (j["seconds"] as? NSNumber)?.doubleValue ?? 0
+            let model = (j["model"] as? String) ?? "PC"
+            return (text, toks, model, secs)
+        } catch {
+            return nil
+        }
+    }
+
     func generate(prompt: String, maxTokens: Int = 900,
                   completion: (@MainActor (String, Int, Double) -> Void)? = nil) {
         guard let engine, !generating else { return }
         generating = true
         output = ""
         progress = 0
-        stats = "Generating…"
+        let usePC = (UserDefaults.standard.string(forKey: "lantern.textEngine") ?? "phone") == "pc"
+        if usePC, ImageStore.shared.canPaint {
+            stats = "Writing on your PC over Wi-Fi\u{2026}"
+            progress = 0.05
+            let started = Date()
+            Task { @MainActor in
+                if let r = await self.pcGenerate(prompt: prompt, maxTokens: maxTokens) {
+                    self.generating = false
+                    self.progress = 1.0
+                    self.output = r.text
+                    let wall = Date().timeIntervalSince(started)
+                    self.stats = String(format: "via PC (%@) \u{00B7} %d tok \u{00B7} %.1f s", r.model, r.tokens, r.seconds > 0 ? r.seconds : wall)
+                    completion?(r.text, r.tokens, r.seconds > 0 ? r.seconds : wall)
+                    return
+                }
+                self.stats = "PC not reachable \u{2014} using this phone"
+                self.generateLocal(engine: engine, prompt: prompt, maxTokens: maxTokens, completion: completion)
+            }
+            return
+        }
+        generateLocal(engine: engine, prompt: prompt, maxTokens: maxTokens, completion: completion)
+    }
+
+    private func generateLocal(engine: LlamaEngine, prompt: String, maxTokens: Int,
+                               completion: (@MainActor (String, Int, Double) -> Void)?) {
+        output = ""
+        progress = 0
+        stats = "Generating\u{2026}"
         let started = Date()
         Task.detached(priority: .userInitiated) {
             let result = await engine.generate(prompt: prompt, maxTokens: maxTokens, onProgress: { p in
@@ -251,7 +305,7 @@ final class LlamaRunner: ObservableObject {
                 self.generating = false
                 self.progress = 1.0
                 self.output = result.text
-                self.stats = String(format: "%d tokens · %.1f tok/s · %.1f s", result.tokens, tps, wall)
+                self.stats = String(format: "%d tokens \u{00B7} %.1f tok/s \u{00B7} %.1f s", result.tokens, tps, wall)
                 completion?(result.text, result.tokens, result.seconds)
             }
         }

@@ -3,6 +3,8 @@ import SwiftUI
 /// Visual port of the PC "Your profile" dialog: identity card + 2-column accordion of cards.
 struct ProfileView: View {
     @ObservedObject var library: LibraryStore
+    @ObservedObject var store: ModelStore
+    @ObservedObject var runner: LlamaRunner
     @ObservedObject private var images = ImageStore.shared
     @StateObject private var onDevice = OnDeviceImageEngine.shared
     @Environment(\.dismiss) private var dismiss
@@ -20,6 +22,8 @@ struct ProfileView: View {
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.pronouns") private var pronouns = ""
     @AppStorage("lantern.avatar") private var avatar = "\u{1F98A}"
+    @AppStorage("lantern.textEngine") private var textEngine = "phone"
+    @State private var showModelList = false
 
     @State private var openTile = ""
     @State private var engineMsg = ""
@@ -207,6 +211,22 @@ struct ProfileView: View {
     private var aiPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("AI SETTINGS").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
+            Text("TEXT ENGINE").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.4))
+            Picker("Text engine", selection: $textEngine) {
+                Text("On this phone").tag("phone")
+                Text("PC over Wi-Fi").tag("pc")
+            }
+            .pickerStyle(.segmented)
+            Text(textEngine == "pc"
+                 ? "Uses your PC's qwen35rp:q4 over Wi-Fi (8\u{2013}22 s a beat). If the PC is off or not synced, it falls back to the model on this phone."
+                 : "Runs the GGUF model on this phone. Slow on the 9B; pick a smaller model below or switch to PC over Wi-Fi.")
+                .font(.caption).foregroundStyle(.white.opacity(0.5))
+            if textEngine == "pc" && !images.canPaint {
+                Text("Sync from your PC first so the phone knows its address + session.")
+                    .font(.caption).foregroundStyle(.orange.opacity(0.9))
+            }
+            modelManager
+            Divider().background(.white.opacity(0.08))
             Toggle(isOn: $inputAssist) {
                 Text("AI input assist (model rephrases your typed line)").font(.footnote).foregroundStyle(.white.opacity(0.85))
             }.tint(accent)
@@ -219,9 +239,118 @@ struct ProfileView: View {
             Toggle(isOn: $autoCharacters) {
                 Text("Show full-body character sprites").font(.footnote).foregroundStyle(.white.opacity(0.85))
             }.tint(accent)
-            Text("Chat model: on-device qwen35rp:q4 GGUF (same prompts as the PC).")
+            Text("Same prompts, same story JSON either way.")
                 .font(.caption).foregroundStyle(.white.opacity(0.45))
         }
+    }
+
+    // MARK: Phone model manager (9B stays installed; add a smaller 4B for faster on-device beats)
+
+    private var modelManager: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("PHONE MODEL").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.4))
+                Spacer()
+                Button {
+                    showModelList.toggle()
+                    if showModelList && store.models.isEmpty { Task { await store.fetchModels() } }
+                } label: {
+                    Text(showModelList ? "Hide models" : "Get models from PC").font(.caption.weight(.semibold)).foregroundStyle(accent)
+                }
+                .buttonStyle(.plain)
+            }
+            ForEach(Array(store.downloadedModels().enumerated()), id: \.offset) { item in
+                downloadedRow(name: item.element.name, size: item.element.size)
+            }
+            if let err = store.error {
+                Text(err).font(.caption).foregroundStyle(lanternRed)
+            }
+            if store.busy {
+                if let p = store.progress { ProgressView(value: p).tint(accent) }
+                Text(store.status).font(.caption).foregroundStyle(.white.opacity(0.55))
+            }
+            if showModelList {
+                if store.models.isEmpty && !store.busy {
+                    Text("Asking your PC which models it has\u{2026}").font(.caption).foregroundStyle(.white.opacity(0.5))
+                }
+                ForEach(Array(store.models.enumerated()), id: \.offset) { item in
+                    remoteRow(item.element)
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.04)))
+    }
+
+    private func sizeText(_ bytes: Int64) -> String {
+        String(format: "%.1f GB", Double(bytes) / 1_000_000_000.0)
+    }
+
+    private func downloadedRow(name: String, size: Int64) -> some View {
+        let active = store.currentFile == name
+        return HStack(spacing: 8) {
+            Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                .font(.footnote).foregroundStyle(active ? Color.green : .white.opacity(0.45))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(shortName(name)).font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                Text(sizeText(size) + (active ? " \u{00B7} in use" : " \u{00B7} tap to use")).font(.caption2).foregroundStyle(.white.opacity(0.5))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 5).padding(.horizontal, 8)
+        .background(RoundedRectangle(cornerRadius: 9).fill(active ? accent.opacity(0.16) : .white.opacity(0.03)))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard !active, !store.busy else { return }
+            store.useModel(file: name)
+            runner.loaded = false
+            if let url = store.modelURL { runner.load(path: url.path) }
+        }
+    }
+
+    private func remoteRow(_ m: [String: Any]) -> some View {
+        let model = storyString(m["model"])
+        let size = Int64(StoryLogic.intVal(m["size"]) ?? 0)
+        let defaultOne = StoryLogic.boolVal(m["default"])
+        let guess: String = defaultOne ? "qwen35rp-q4.gguf"
+            : (model.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") + ".gguf")
+        let downloaded = store.downloadedModels().contains { $0.name == guess }
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(defaultOne ? "9B \u{00B7} qwen35rp:q4 (quality, slow)" : shortName(model))
+                    .font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                Text(size > 0 ? sizeText(size) + (defaultOne ? " \u{00B7} already on phone" : "") : "size unknown")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.5))
+            }
+            Spacer(minLength: 0)
+            Button {
+                Task {
+                    await store.downloadModel(model)
+                    if let url = store.modelURL {
+                        runner.loaded = false
+                        runner.load(path: url.path)
+                    }
+                }
+            } label: {
+                Text(downloaded ? "Re-download" : "Download")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(Capsule().fill(accent.opacity(0.22)))
+                    .foregroundStyle(accent)
+            }
+            .buttonStyle(.plain)
+            .disabled(store.busy)
+        }
+        .padding(.vertical, 4).padding(.horizontal, 8)
+        .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.03)))
+    }
+
+    private func shortName(_ n: String) -> String {
+        let low = n.lowercased()
+        if low.contains("uncensored-aggressive") && low.contains("4b") { return "Qwen3.5 4B RP (fast, smaller)" }
+        if low.contains("qwen35rp") { return "qwen35rp 9B (quality)" }
+        if low.contains("aetherweave") { return "Aetherweave 9B" }
+        return n.replacingOccurrences(of: ".gguf", with: "")
     }
 
     private var interfacePanel: some View {

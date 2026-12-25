@@ -564,31 +564,50 @@ struct StoryScreenView: View {
     }
 
     private var writingPill: some View {
-        HStack(spacing: 8) {
-            ProgressView().tint(accent)
-            Text("Writing the next beat on your phone… (~20\u{2013}40 s)")
-                .font(.caption).foregroundStyle(.white.opacity(0.8))
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                ProgressView().tint(accent)
+                Text("Writing the next beat\u{2026} \(Int(runner.progress * 100))%")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.92))
+                Spacer()
+            }
+            ProgressView(value: min(1, max(0, runner.progress))).tint(accent)
+            Text("On-device 9B model \u{00B7} usually 20\u{2013}40 s")
+                .font(.caption2).foregroundStyle(.white.opacity(0.55))
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Capsule().fill(Color.black.opacity(0.45)))
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 16).fill(Color.black.opacity(0.45)))
     }
 
     private var openingButton: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                player.writeOpening(using: runner)
-            } label: {
+        VStack(alignment: .leading, spacing: 10) {
+            if player.busy {
                 HStack {
-                    if player.busy { ProgressView().tint(.black) }
-                    Text(player.busy ? "Writing the opening beat…" : "Write the opening beat").fontWeight(.semibold)
+                    Text("Writing the opening beat").font(.headline).foregroundStyle(.white)
+                    Spacer()
+                    Text("\(Int(runner.progress * 100))%")
+                        .font(.title3.weight(.bold).monospacedDigit()).foregroundStyle(accent)
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                ProgressView(value: min(1, max(0, runner.progress))).tint(accent)
+                Text(runner.progress < 0.08 ? "Reading the prompt\u{2026}" : "The 9B model is writing the Lantern prompt on your phone \u{2014} usually 30\u{2013}90 s.")
+                    .font(.caption).foregroundStyle(.white.opacity(0.6))
+            } else {
+                Button {
+                    player.writeOpening(using: runner)
+                } label: {
+                    HStack {
+                        Text("Write the opening beat").fontWeight(.semibold)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
+                .disabled(busyNow)
+                Text("The 9B model is writing the Lantern prompt on your phone \u{2014} usually 30\u{2013}90 s.")
+                    .font(.caption).foregroundStyle(.white.opacity(0.6))
             }
-            .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
-            .disabled(busyNow)
-            Text("The 9B model is writing the Lantern prompt on your phone \u{2014} this takes a bit.")
-                .font(.caption).foregroundStyle(.white.opacity(0.6))
         }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 18).fill(cardFill))
     }
 
     private var errorArea: some View {

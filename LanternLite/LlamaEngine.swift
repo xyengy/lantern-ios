@@ -120,16 +120,18 @@ actor LlamaEngine {
     // MARK: - Generation
 
     func generate(prompt: String, maxTokens: Int,
+                  onProgress: ((Double) -> Void)? = nil,
                   onToken: @escaping @Sendable (String) -> Void) -> (text: String, tokens: Int, seconds: Double) {
         clearMemory()
         let promptTokens = tokenize(text: prompt, addBOS: true)
         guard !promptTokens.isEmpty else { return ("", 0, 0) }
 
         let nCtx = Int(llama_n_ctx(context))
-        // Prefill in chunks of n_ubatch (512).
+        // Prefill in chunks of n_ubatch (512): 0–8% of the progress bar.
         let chunkSize = 512
         var pos: Int32 = 0
         var i = 0
+        onProgress?(0.01)
         while i < promptTokens.count {
             let end = min(i + chunkSize, promptTokens.count)
             llama_batch_ext_clear(batch)
@@ -146,7 +148,11 @@ actor LlamaEngine {
                 return ("", 0, 0)
             }
             i = end
+            onProgress?(0.01 + 0.07 * Double(i) / Double(promptTokens.count))
         }
+        // Decode: 8–95% based on tokens written against a typical beat length (the model normally
+        // stops on its own around ~500 tokens; if it runs past that the bar sits near 95% until done).
+        let expected = max(64.0, Double(min(maxTokens, 560)))
 
         var output = ""
         var pending: [CChar] = []
@@ -177,11 +183,13 @@ actor LlamaEngine {
             if llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0 { break }
             pos += 1
             generated += 1
+            onProgress?(min(0.95, 0.08 + 0.87 * Double(generated) / expected))
         }
         if !pending.isEmpty, let s = String(validatingUTF8: pending + [0]) {
             output += s
             onToken(s)
         }
+        onProgress?(1.0)
         return (output, generated, Date().timeIntervalSince(start))
     }
 }
@@ -194,6 +202,7 @@ final class LlamaRunner: ObservableObject {
     @Published var generating = false
     @Published var output = ""
     @Published var stats = ""
+    @Published var progress: Double = 0
     @Published var error: String?
 
     private var engine: LlamaEngine?
@@ -227,16 +236,20 @@ final class LlamaRunner: ObservableObject {
         guard let engine, !generating else { return }
         generating = true
         output = ""
+        progress = 0
         stats = "Generating…"
         let started = Date()
         Task.detached(priority: .userInitiated) {
-            let result = await engine.generate(prompt: prompt, maxTokens: maxTokens) { piece in
+            let result = await engine.generate(prompt: prompt, maxTokens: maxTokens, onProgress: { p in
+                Task { @MainActor in self.progress = p }
+            }) { piece in
                 Task { @MainActor in self.output += piece }
             }
             let wall = Date().timeIntervalSince(started)
             let tps = result.seconds > 0 ? Double(result.tokens) / result.seconds : 0
             await MainActor.run {
                 self.generating = false
+                self.progress = 1.0
                 self.output = result.text
                 self.stats = String(format: "%d tokens · %.1f tok/s · %.1f s", result.tokens, tps, wall)
                 completion?(result.text, result.tokens, result.seconds)

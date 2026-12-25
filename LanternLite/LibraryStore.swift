@@ -18,10 +18,13 @@ struct LibraryFile: Codable {
     var covers: [String: String]?
 }
 
-/// Stories on the phone + sync from the PC Lantern server.
+/// Stories on the phone + sync from the PC Lantern server (stories, presets, covers, media).
 @MainActor
 final class LibraryStore: ObservableObject {
     @Published var stories: [StorySummary] = []
+    @Published var presets: [[String: Any]] = []
+    @Published var artStyles: [[String: Any]] = []
+    @Published var coverURLs: [String: String] = [:]
     @Published var busy = false
     @Published var status = ""
     @Published var error: String?
@@ -34,6 +37,16 @@ final class LibraryStore: ObservableObject {
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }
+    static var mediaDir: URL {
+        let d = docs.appendingPathComponent("media", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    static var coversDir: URL {
+        let d = mediaDir.appendingPathComponent("covers", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
     static var libraryURL: URL { docs.appendingPathComponent("library.json") }
 
     var savedBase: String { defaults.string(forKey: "lantern.base") ?? "" }
@@ -41,6 +54,7 @@ final class LibraryStore: ObservableObject {
 
     init() {
         seedIfNeeded()
+        loadLibraryMeta()
         reload()
     }
 
@@ -55,6 +69,35 @@ final class LibraryStore: ObservableObject {
             let copy = Self.storiesDir.appendingPathComponent(id + ".json")
             try? data.write(to: copy, options: .atomic)
         }
+    }
+
+    /// Presets + art styles + cover map: from synced library.json, else the bundled presets.json.
+    private func loadLibraryMeta() {
+        var obj: [String: Any]?
+        if let data = try? Data(contentsOf: Self.libraryURL),
+           let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            obj = d
+        } else if let url = Bundle.main.url(forResource: "Presets", withExtension: "json"),
+                  let data = try? Data(contentsOf: url),
+                  let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            obj = d
+        }
+        if let obj {
+            presets = (obj["presets"] as? [[String: Any]]) ?? []
+            artStyles = (obj["art_styles"] as? [[String: Any]]) ?? []
+            if let c = obj["covers"] as? [String: String] {
+                coverURLs = c
+            } else if let c = (obj["covers"] as? [String: Any])?["covers"] as? [String: String] {
+                coverURLs = c
+            }
+        }
+    }
+
+    func coverFile(_ presetID: String) -> URL? {
+        guard let path = coverURLs[presetID] else { return nil }
+        let name = (path as NSString).lastPathComponent
+        let url = Self.coversDir.appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     func reload() {
@@ -87,6 +130,14 @@ final class LibraryStore: ObservableObject {
         return d
     }
 
+    /// Save a story dict (new story / updated meta) into Documents/Stories.
+    func storeStory(_ story: [String: Any]) {
+        guard let id = story["id"] as? String,
+              let data = try? JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted]) else { return }
+        try? data.write(to: Self.storiesDir.appendingPathComponent(id + ".json"), options: .atomic)
+        reload()
+    }
+
     private func normalize(_ raw: String) -> String {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while s.hasSuffix("/") { s.removeLast() }
@@ -94,7 +145,7 @@ final class LibraryStore: ObservableObject {
         return s
     }
 
-    /// Sign in (passcode) -> grab /api/ios/library -> save every PC story JSON locally.
+    /// Sign in (passcode) -> grab /api/ios/library -> save every PC story JSON locally + covers.
     func sync(baseURL rawBase: String, passcode: String) async {
         guard !busy else { return }
         busy = true
@@ -138,6 +189,7 @@ final class LibraryStore: ObservableObject {
                 throw NSError(domain: "Lantern", code: 3, userInfo: [NSLocalizedDescriptionKey: "Unexpected library response from the PC."])
             }
             try? libData.write(to: Self.libraryURL, options: .atomic)
+            loadLibraryMeta()
             var imported = 0
             for (i, s) in list.enumerated() {
                 guard let sid = s["id"] as? String, !sid.isEmpty else { continue }
@@ -153,8 +205,21 @@ final class LibraryStore: ObservableObject {
                     }
                 } catch { /* skip a story that fails */ }
             }
+            // Cover thumbnails for the starter cards (cached in Documents/media/covers).
+            let covers = coverURLs
+            var gotCovers = 0
+            for (pid, path) in covers {
+                let name = (path as NSString).lastPathComponent
+                let dest = Self.coversDir.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: dest.path) { gotCovers += 1; continue }
+                if let data = try? await pcGet(base: baseURL, path: path.hasPrefix("/") ? String(path.dropFirst()) : path, token: token) {
+                    try? data.write(to: dest, options: .atomic)
+                    gotCovers += 1
+                }
+                _ = pid
+            }
             reload()
-            status = "Synced \(imported) stor\(imported == 1 ? "y" : "ies") from your PC."
+            status = "Synced \(imported) stor\(imported == 1 ? "y" : "ies") + \(gotCovers) cover\(gotCovers == 1 ? "" : "s") from your PC."
         } catch {
             self.error = error.localizedDescription
             status = ""

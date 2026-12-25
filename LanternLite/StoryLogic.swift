@@ -1,9 +1,173 @@
 import Foundation
 
-/// Port of Lantern server.py's prompt + beat-parsing logic for the iOS proof.
-/// Matches server.py: run_turn (opening), calendar_context, parse_turn (subset relevant to the opening
-/// beat + the fields saved back to the story JSON).
+/// Port of Lantern server.py's prompt + beat-parsing + feature logic for iOS.
+/// Matches server.py: calendar, prompt v12 (SYSTEM_TEMPLATE + feature rules + build_system_prompt),
+/// run_turn message building, parse_turn, turn_to_text, dice checks, arrivals/guests, phone, status.
 enum StoryLogic {
+
+    static let promptVersion = 12
+    static let textMax = 3
+    static let textChars = 240
+    static let phoneMaxMessages = 300
+    static let maxGuests = 6
+    static let saveLimit = 12
+    static let statusKeys = ["location", "weather", "money", "condition"]
+    static let moodValues = ["calm", "happy", "angry", "surprised", "sad"]
+
+    // MARK: - Small helpers
+
+    static func intVal(_ v: Any?) -> Int? {
+        if let i = v as? Int { return i }
+        if let n = v as? NSNumber { return n.intValue }
+        if let s = v as? String { return Int(s.trimmingCharacters(in: .whitespaces)) }
+        if let d = v as? Double { return Int(d) }
+        return nil
+    }
+
+    static func boolVal(_ v: Any?) -> Bool {
+        if let b = v as? Bool { return b }
+        if let n = v as? NSNumber { return n.boolValue }
+        if let s = v as? String { return ["1", "true", "yes", "on"].contains(s.lowercased()) }
+        return false
+    }
+
+    static func str(_ v: Any?) -> String {
+        if let s = v as? String { return s }
+        if let v, !(v is NSNull) { return "\(v)" }
+        return ""
+    }
+
+    static func replace(_ s: String, pattern: String, with template: String,
+                        flags: NSRegularExpression.Options = []) -> String {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: flags) else { return s }
+        let range = NSRange(s.startIndex..., in: s)
+        return re.stringByReplacingMatches(in: s, options: [], range: range, withTemplate: template)
+    }
+
+    /// Best-effort: pull the JSON object out of a model reply (for quick checks / phone replies).
+    static func jsonObject(in text: String) -> [String: Any]? {
+        guard let i = text.firstIndex(of: "{"), let j = text.lastIndex(of: "}"), i < j,
+              let d = try? JSONSerialization.jsonObject(with: Data(text[i...j].utf8)) as? [String: Any] else { return nil }
+        return d
+    }
+
+    static func newStoryID() -> String {
+        String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(12))
+    }
+
+    // MARK: - New story factories (server.py new_story)
+
+    private static func baseStory(title: String, description: String, presetID: String, premise: String,
+                                  playerName: String, playerPronouns: String, playerRole: String,
+                                  charName: String, charRole: String, characterLook: String,
+                                  artStyle: String, artStyleID: String, accent: String, palette: [String],
+                                  features: [String: Bool], tone: String, openingBrief: String) -> [String: Any] {
+        let now = Int(Date().timeIntervalSince1970)
+        let pn = String(playerName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(24))
+        let name = pn.isEmpty ? "Traveler" : pn
+        return [
+            "id": newStoryID(),
+            "created": now,
+            "updated": now,
+            "title": title,
+            "description": description,
+            "preset_id": presetID,
+            "premise": premise,
+            "player_name": name,
+            "player_pronouns": playerPronouns,
+            "player_role": playerRole,
+            "character_name": charName,
+            "character_role": charRole,
+            "character_look": characterLook,
+            "art_style": artStyle,
+            "art_style_id": artStyleID,
+            "accent": accent,
+            "palette": palette,
+            "model": "",
+            "model_auto": true,
+            "prompt_version": promptVersion,
+            "system_prompt": buildSystemPrompt(title: title, premise: premise, charName: charName, charRole: charRole,
+                                               playerName: name, playerRole: playerRole, artStyle: artStyle,
+                                               playerPronouns: playerPronouns, features: features, tone: tone,
+                                               characterLook: characterLook),
+            "features": features,
+            "tone": tone,
+            "opening_brief": openingBrief,
+            "cover_image": "",
+            "phone": ["messages": [Any]()],
+            "status": emptyStatus(),
+            "calendar": nowCalendar(),
+            "turns": [Any](),
+            "saves": [Any](),
+            "guests": [Any](),
+        ]
+    }
+
+    static func makePresetStory(preset: [String: Any], playerName: String) -> [String: Any]? {
+        guard let pid = preset["id"] as? String, let char = preset["character"] as? [String: Any] else { return nil }
+        let title = str(preset["title"])
+        let charName = str(char["name"])
+        return baseStory(
+            title: title,
+            description: String(str(preset["tagline"]).prefix(240)),
+            presetID: pid,
+            premise: str(preset["premise"]),
+            playerName: playerName,
+            playerPronouns: "",
+            playerRole: str(preset["player_role"]),
+            charName: charName,
+            charRole: str(char["role"]),
+            characterLook: "",
+            artStyle: str(preset["art_style"]),
+            artStyleID: "",
+            accent: str(preset["accent"]).isEmpty ? "#e8b063" : str(preset["accent"]),
+            palette: (preset["palette"] as? [String]) ?? ["#14122e", "#2b2456"],
+            features: normalizeFeatures(nil),
+            tone: "",
+            openingBrief: "")
+    }
+
+    static func makeCustomStory(title: String, premise: String, charName: String, charRole: String,
+                                playerName: String, playerRole: String, artStyleID: String, artStylePrompt: String,
+                                accent: String, palette: [String], description: String, tone: String,
+                                openingBrief: String, characterLook: String, features: [String: Bool]) -> [String: Any] {
+        let cn = String(charName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        let t = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        let clean: (String, Int) -> String = { v, n in
+            String(replace(v, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(n))
+        }
+        return baseStory(
+            title: t.isEmpty ? (cn.isEmpty ? "The Stranger" : cn) : t,
+            description: clean(description, 240),
+            presetID: "custom",
+            premise: String(premise.trimmingCharacters(in: .whitespacesAndNewlines).prefix(800)).isEmpty ? "Somewhere unexpected." : String(premise.trimmingCharacters(in: .whitespacesAndNewlines).prefix(800)),
+            playerName: playerName,
+            playerPronouns: "",
+            playerRole: clean(playerRole, 2000).isEmpty ? "a traveler who just arrived" : clean(playerRole, 2000),
+            charName: cn.isEmpty ? "The Stranger" : cn,
+            charRole: clean(charRole, 600).isEmpty ? "a mysterious stranger" : clean(charRole, 600),
+            characterLook: clean(characterLook, 300),
+            artStyle: artStylePrompt,
+            artStyleID: artStyleID,
+            accent: accent.isEmpty ? "#e8b063" : accent,
+            palette: palette.isEmpty ? ["#14122e", "#2b2456"] : palette,
+            features: normalizeFeatures(features),
+            tone: clean(tone, 80),
+            openingBrief: clean(openingBrief, 600))
+    }
+
+    static func firstMatch(_ s: String, pattern: String, flags: NSRegularExpression.Options = []) -> String? {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: flags) else { return nil }
+        let range = NSRange(s.startIndex..., in: s)
+        guard let m = re.firstMatch(in: s, options: [], range: range), let r = Range(m.range, in: s) else { return nil }
+        return String(s[r])
+    }
+
+    static func matches(_ s: String, pattern: String, flags: NSRegularExpression.Options = []) -> Bool {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: flags) else { return false }
+        let range = NSRange(s.startIndex..., in: s)
+        return re.firstMatch(in: s, options: [], range: range) != nil
+    }
 
     // MARK: - Calendar helpers (server.py)
 
@@ -16,7 +180,7 @@ enum StoryLogic {
         "morning": "morning light, the day getting going",
         "afternoon": "daylight afternoon",
         "evening": "fading light, lamps coming on",
-        "night": "nighttime - dark, lamps and moonlight",
+        "night": "nighttime - dark sky, lamps and moonlight",
     ]
 
     static func calendarDate(_ cal: [String: Any]?) -> Date? {
@@ -30,11 +194,9 @@ enum StoryLogic {
         return cal2.date(from: c)
     }
 
-    private static func intVal(_ v: Any?) -> Int? {
-        if let i = v as? Int { return i }
-        if let n = v as? NSNumber { return n.intValue }
-        if let s = v as? String { return Int(s.trimmingCharacters(in: .whitespaces)) }
-        return nil
+    static func nowCalendar() -> [String: Any] {
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute], from: Date())
+        return ["year": c.year ?? 2026, "month": c.month ?? 1, "day": c.day ?? 1, "hour": c.hour ?? 0, "minute": c.minute ?? 0]
     }
 
     static func normalizeCalendar(_ raw: Any?, prev: [String: Any]?, allowBackwards: Bool) -> [String: Any]? {
@@ -47,9 +209,9 @@ enum StoryLogic {
         }
         let dict: [String: Any] = ["year": y, "month": mo, "day": d, "hour": h, "minute": mi]
         guard let dt = calendarDate(dict) else { return prev }
-        // Reject impossible dates like Feb 31 (Calendar rolls them over; verify round-trip).
-        var comps = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute], from: dt)
-        comps.calendar = Calendar(identifier: .gregorian)
+        var cal2 = Calendar(identifier: .gregorian)
+        cal2.timeZone = TimeZone.current
+        let comps = cal2.dateComponents([.year, .month, .day, .hour, .minute], from: dt)
         if comps.month != mo || comps.day != d { return prev }
         if let p = prev, !allowBackwards, let pdt = calendarDate(p), dt < pdt { return prev }
         return dict
@@ -66,6 +228,20 @@ enum StoryLogic {
         let wd = weekdays[((comps.weekday ?? 1) + 5) % 7]
         let mo = months[((comps.month ?? 1) - 1 + 12) % 12]
         return "\(wd), \(mo) \(comps.day ?? 1), \(comps.year ?? 0), \(h12):\(minute) \(ampm)"
+    }
+
+    /// Short chip label: "Sat, Mar 14 · 11:42 PM"
+    static func calendarChip(_ cal: [String: Any]?) -> String {
+        guard let cal, let dt = calendarDate(cal) else { return "" }
+        let cal2 = Calendar(identifier: .gregorian)
+        let comps = cal2.dateComponents([.year, .month, .day, .hour, .minute, .weekday], from: dt)
+        let h24 = comps.hour ?? 0
+        let h12 = h24 % 12 == 0 ? 12 : h24 % 12
+        let ampm = h24 < 12 ? "AM" : "PM"
+        let minute = String(format: "%02d", comps.minute ?? 0)
+        let wd = String(weekdays[((comps.weekday ?? 1) + 5) % 7].prefix(3))
+        let mo = String(months[((comps.month ?? 1) - 1 + 12) % 12].prefix(3))
+        return "\(wd), \(mo) \(comps.day ?? 1) · \(h12):\(minute) \(ampm)"
     }
 
     static func partOfDay(_ hour: Int) -> String {
@@ -99,33 +275,315 @@ enum StoryLogic {
             + "(e.g. 11:40 PM + two hours = 1:40 AM the next day); a short exchange still moves a few minutes. Never go backwards.]"
     }
 
-    // MARK: - Prompt (server.py run_turn opening branch)
+    // MARK: - Calendar enforcement (server.py)
+
+    private static let timeHints: [(String, Int, Int)] = [
+        ("\\bmidnight\\b|\\bdead of night\\b", 0, 5),
+        ("\\blate night\\b|\\bsmall hours\\b", 23, 40),
+        ("\\bnight\\b|\\bmoonlight\\b|\\bstarlight\\b|\\bafter dark\\b|\\bnightfall\\b", 22, 30),
+        ("\\bdawn\\b|\\bsunrise\\b|\\bfirst light\\b", 6, 10),
+        ("\\bdusk\\b|\\btwilight\\b|\\bsunset\\b", 19, 10),
+        ("\\bmorning\\b|\\bbreakfast\\b", 8, 20),
+        ("\\bnoon\\b|\\bmidday\\b|\\blunch\\b", 12, 20),
+        ("\\bafternoon\\b", 15, 10),
+        ("\\bevening\\b|\\bsupper\\b|\\bdinner\\b", 20, 15),
+    ]
+
+    static func inferCalendarFromText(_ text: String, base: [String: Any]?) -> [String: Any] {
+        let baseCal = normalizeCalendar(base, prev: nil, allowBackwards: true) ?? nowCalendar()
+        let low = text.lowercased()
+        for (pat, hh, mm) in timeHints where matches(low, pattern: pat) {
+            guard let y = intVal(baseCal["year"]), let mo = intVal(baseCal["month"]), let d = intVal(baseCal["day"]) else { return baseCal }
+            return ["year": y, "month": mo, "day": d, "hour": hh, "minute": mm]
+        }
+        return baseCal
+    }
+
+    private static let numWordValues: [String: Double] = [
+        "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+        "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+        "a couple of": 2, "a couple": 2, "a few": 3, "several": 4,
+    ]
+
+    private static let durationPattern = "\\b(\\d+(?:\\.\\d+)?|a couple of|a couple|a few|several|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty)\\s*(?:(and)\\s+(?:a\\s+)?half\\s+)?(minutes?|mins?|hours?|hrs?|days?|weeks?)\\b"
+
+    static func parseDurationMinutes(_ text: String) -> Int {
+        var low = replace(text.lowercased(), pattern: "\\s+", with: " ")
+        var best = 0
+        for (pat, mins) in [("\\ban hour and a half\\b", 90), ("\\bone hour and a half\\b", 90),
+                            ("\\bhalf an hour\\b", 30), ("\\bhalf hour\\b", 30)] {
+            if matches(low, pattern: pat) {
+                best = max(best, mins)
+                low = replace(low, pattern: pat, with: " ")
+            }
+        }
+        guard let re = try? NSRegularExpression(pattern: durationPattern, options: [.caseInsensitive]) else { return min(best, 60 * 24 * 30) }
+        let ns = low as NSString
+        let all = re.matches(in: low, options: [], range: NSRange(location: 0, length: ns.length))
+        for m in all {
+            let after = ns.substring(with: NSRange(location: m.range.location + m.range.length,
+                                                   length: min(4, max(0, ns.length - (m.range.location + m.range.length)))))
+            if after == " ago" { continue }
+            let raw = ns.substring(with: m.range(at: 1)).lowercased()
+            var val = 0.0
+            if let d = Double(raw) { val = d } else if let d = numWordValues[raw] { val = d }
+            if val == 0 { continue }
+            if m.range(at: 2).location != NSNotFound { val += 0.5 }
+            let unit = ns.substring(with: m.range(at: 3)).lowercased()
+            let mult: Double = unit.hasPrefix("min") ? 1 : (unit.hasPrefix("h") ? 60 : (unit.hasPrefix("d") ? 1440 : 10080))
+            best = max(best, Int((val * mult).rounded()))
+        }
+        return min(best, 60 * 24 * 30)
+    }
+
+    static func addCalendarMinutes(_ cal: [String: Any]?, minutes: Int) -> [String: Any] {
+        guard let dt = calendarDate(cal) else { return normalizeCalendar(cal, prev: nil, allowBackwards: true) ?? nowCalendar() }
+        let ndt = dt.addingTimeInterval(TimeInterval(minutes * 60))
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute], from: ndt)
+        return ["year": c.year ?? 0, "month": c.month ?? 1, "day": c.day ?? 1, "hour": c.hour ?? 0, "minute": c.minute ?? 0]
+    }
+
+    static func enforceActionCalendar(_ cal: Any?, prev: Any?, action: String) -> [String: Any] {
+        let prevCal = normalizeCalendar(prev, prev: nil, allowBackwards: true)
+        let out = normalizeCalendar(cal, prev: prevCal, allowBackwards: false) ?? prevCal ?? nowCalendar()
+        let mins = parseDurationMinutes(action)
+        guard let prevCal, mins > 0, let pdt = calendarDate(prevCal) else { return out }
+        let ndt = calendarDate(out) ?? pdt
+        if ndt < pdt.addingTimeInterval(TimeInterval(max(1, Int(Double(mins) * 0.6)) * 60)) {
+            return addCalendarMinutes(prevCal, minutes: mins)
+        }
+        return out
+    }
+
+    private static let openingTimeRules: [(String, (Int) -> Bool, Int, Int)] = [
+        ("\\bmidnight\\b|\\bdead of night\\b", { h in h >= 21 || h <= 4 }, 0, 5),
+        ("\\blate[- ]night\\b|\\bsmall hours\\b|\\bthe middle of the night\\b", { h in h >= 21 || h <= 4 }, 23, 40),
+        ("\\bdawn\\b|\\bsunrise\\b|\\bfirst light\\b|\\bdaybreak\\b", { h in (5...7).contains(h) }, 6, 10),
+        ("\\bdusk\\b|\\bsunset\\b|\\btwilight\\b", { h in (18...20).contains(h) }, 19, 10),
+        ("\\bnoon\\b|\\bmidday\\b", { h in (11...13).contains(h) }, 12, 20),
+        ("\\bmorning\\b", { h in (5...11).contains(h) }, 8, 20),
+        ("\\bafternoon\\b", { h in (12...17).contains(h) }, 15, 10),
+        ("\\bevening\\b", { h in (18...22).contains(h) }, 20, 15),
+        ("\\bnight\\b|\\bnighttime\\b|\\bnightfall\\b|\\bafter dark\\b|\\bmoonlight\\b|\\bstarlight\\b|\\btonight\\b", { h in h >= 20 || h <= 4 }, 22, 30),
+    ]
+
+    static func enforceOpeningCalendar(_ cal: Any?, anchor: [String: Any]?, settingText: String) -> [String: Any] {
+        var base = normalizeCalendar(cal, prev: nil, allowBackwards: true)
+            ?? normalizeCalendar(anchor, prev: nil, allowBackwards: true) ?? nowCalendar()
+        let low = replace(settingText.lowercased(), pattern: "\\s+", with: " ")
+        if low.trimmingCharacters(in: .whitespaces).isEmpty { return base }
+        var hh: Int? = nil
+        var mm = 0
+        var ap = ""
+        let ns = low as NSString
+        if let re = try? NSRegularExpression(pattern: "\\b(\\d{1,2}):(\\d{2})\\s*(am|pm)?\\b", options: [.caseInsensitive]),
+           let m = re.firstMatch(in: low, options: [], range: NSRange(location: 0, length: ns.length)) {
+            hh = Int(ns.substring(with: m.range(at: 1)))
+            mm = Int(ns.substring(with: m.range(at: 2))) ?? 0
+            if m.range(at: 3).location != NSNotFound { ap = ns.substring(with: m.range(at: 3)).lowercased() }
+        } else if let re = try? NSRegularExpression(pattern: "\\b(\\d{1,2})\\s*(am|pm)\\b", options: [.caseInsensitive]),
+                  let m = re.firstMatch(in: low, options: [], range: NSRange(location: 0, length: ns.length)) {
+            hh = Int(ns.substring(with: m.range(at: 1)))
+            mm = 0
+            ap = ns.substring(with: m.range(at: 2)).lowercased()
+        }
+        if var h = hh {
+            if ap == "pm" && h < 12 { h += 12 } else if ap == "am" && h == 12 { h = 0 }
+            if (0...23).contains(h) && (0...59).contains(mm) {
+                base["hour"] = h
+                base["minute"] = mm
+                return base
+            }
+        }
+        let curHour = intVal(base["hour"]) ?? 0
+        for (pat, ok, h0, m0) in openingTimeRules where matches(low, pattern: pat) {
+            if ok(curHour) { return base }
+            base["hour"] = h0
+            base["minute"] = m0
+            return base
+        }
+        return base
+    }
+
+    // MARK: - Features
+
+    static let featureDefaults: [String: Bool] = ["dice": true, "phone": false, "status": false]
+
+    static func normalizeFeatures(_ raw: Any?) -> [String: Bool] {
+        var out = featureDefaults
+        if let d = raw as? [String: Any] {
+            for k in ["dice", "phone", "status"] where d[k] != nil { out[k] = boolVal(d[k]) }
+        }
+        return out
+    }
+
+    static func storyFeatures(_ story: [String: Any]?) -> [String: Bool] {
+        normalizeFeatures((story ?? [:])["features"])
+    }
+
+    static func emptyStatus() -> [String: String] {
+        var s: [String: String] = [:]
+        for k in statusKeys { s[k] = "" }
+        return s
+    }
+
+    static func featureRules(_ features: Any?, charName: String = "the lead character") -> String {
+        let f = normalizeFeatures(features)
+        let cname = charName.isEmpty ? "the lead character" : charName
+        var blocks: [String] = []
+        if f["dice"] == true {
+            blocks.append("DICE CHECKS - LUCK, NOT A MENU OPTION\n"
+                + "- The player can never choose to roll. A dice check happens only when the story itself reaches a moment where luck decides the outcome; the app then shows the dice and the player rolls a d6.\n"
+                + "- Set \"check\" ONLY when this beat ends on genuine risk for the player: a life-or-death situation, a fight or a desperate escape, leaping or climbing past real danger, sneaking or picking a lock while the guard is coming, a reckless gamble, a lie that will hold or break - anything where the player's success truly hangs on luck and matters. Most beats have NO check. Checks must be rare (at most once every several beats, never on two beats in a row, never on calm conversation or ordinary choices), and the player must never get a dice prompt just because they might want to try something.\n"
+                + "- When the moment calls for it, end the beat right at the moment of decision and set: \"check\": {\"reason\": \"short imperative of what the player has to do (max 8 words)\", \"trait\": \"one word it tests: Agility, Courage, Wits, Charm, Strength or Luck\", \"target\": N, \"fail\": \"one short sentence on what happens if the roll fails\"}. Choose target by difficulty: 2 trivial, 3 easy, 4 risky, 5 hard, 6 desperate. On every other beat send \"check\": {\"reason\": \"\", \"trait\": \"\", \"target\": 0, \"fail\": \"\"}.\n"
+                + "- Always write 2-4 \"choices\" for what could come next, but when \"check\" is set the app will ask for the roll before anything else can be chosen.\n"
+                + "- When you receive a \"[DICE CHECK RESULT ...]\" message, narrate the outcome exactly as the roll says: SUCCESS = the attempt works; FAILURE = the consequence in \"fail\" happens. Be honest to the roll, keep it dramatic, leave \"check\" empty on that beat, and end with fresh choices.\n"
+                + "- CRITICAL ROLLS: a natural 6 on the die is a CRITICAL SUCCESS - the best possible luck; narrate the attempt going brilliantly (the best realistic outcome for this moment plus an extra advantage, opening or stroke of luck). A natural 1 is a CRITICAL FAILURE - the worst luck; narrate the consequence in \"fail\" at its worst and add a real extra setback, cost or complication caused by the botched attempt (something else goes wrong, is lost or breaks). Keep it consistent with the story, do not kill the player off out of nowhere, and stay honest to the roll.")
+        } else {
+            blocks.append("DICE CHECKS ARE OFF FOR THIS STORY\n"
+                + "- Never create a dice check. Always send \"check\": {\"reason\": \"\", \"trait\": \"\", \"target\": 0, \"fail\": \"\"}.")
+        }
+        if f["phone"] == true {
+            blocks.append("PHONE MESSAGES - \"texts\"\n"
+                + "- \(cname) has the player's number and sometimes texts them. \"texts\" is a list of 0-2 very short messages (each under 160 characters) that \(cname) sends to the player's phone around this beat: a quick check-in, a thought \(cname) did not say aloud, a warning, a joke, a line with a little nerve. They appear in the Phone app, not in the scene - never repeat them in \"dialogue\" and never let them replace what is said aloud.\n"
+                + "- Many beats send \"texts\": [] (no message) - especially while \(cname) is right there in the scene with the player. Send one when it fits the story: after a parting or a silence, when something happens away from \(cname), a quick check-in a few beats in, a thought \(cname) did not say aloud, a warning, a tease. Aim for a message every few beats, not every beat. Keep it in \(cname)'s voice, casual texting style, no narration or asterisks, no emoji spam.\n"
+                + "- The player can text back from the Phone app at any time and you will see those messages too; stay in character and consistent with the story.")
+        } else {
+            blocks.append("PHONE MESSAGES are OFF for this story: always send \"texts\": [].")
+        }
+        if f["status"] == true {
+            blocks.append("STATUS WINDOW - \"status\"\n"
+                + "- The player sees a small HUD showing location, weather, money and condition (the clock lives in \"calendar\"). Every beat send \"status\": {\"location\": \"where the player is right now, short (e.g. 'Ranger Station')\", \"weather\": \"current weather, short (e.g. 'Cold drizzle', 'Clear')\", \"money\": \"what the player is carrying (e.g. '$14.20', '12 silver crowns', 'Empty pockets')\", \"condition\": \"the player's physical or mental state in a word or two (e.g. 'Tired', 'Soaked and shivering', 'Fine')\"}.\n"
+                + "- On the first beat establish all four values from the setting. After that keep the previous value whenever nothing changed, and update a field the moment the story changes it: a new place, weather turning, money spent or earned, an injury, exhaustion or fear.")
+        } else {
+            blocks.append("STATUS WINDOW is OFF for this story: always send \"status\": {\"location\": \"\", \"weather\": \"\", \"money\": \"\", \"condition\": \"\"}.")
+        }
+        return blocks.joined(separator: "\n\n").replacingOccurrences(of: "{char_name}", with: cname)
+    }
+
+    // MARK: - System prompt (server.py SYSTEM_TEMPLATE, PROMPT_VERSION 12)
+
+    private static let systemTemplate = """
+    You are the narrator and character actor of an interactive visual novel titled "{title}".
+
+    SETTING
+    {premise}
+    {tone_line}
+    PLAYER AND LEAD CHARACTER (never mix them up)
+    - {char_name} - {char_role}{char_look_line}
+    - {player_line}
+    - {char_name} is the lead character you write and voice. The player is a separate person. When the player's action says "you"/"your", it is the PLAYER doing it - never describe {char_name} doing the player's action and never let {char_name} answer for the player.
+
+    GUESTS - NEW FACES WHO WALK INTO THE STORY
+    - Other people live in this world: a stranger interrupts, a shopkeeper calls out, a friend slips through the door. Bring a NEW side character in only when the moment really calls for it (a sudden knock, someone stepping out of the rain, a voice from the next room) - most beats nobody new arrives.
+    - When someone new appears, fill "arrive": {"name": "Their name", "role": "one short phrase: who they are, personality, how they relate to {char_name} or the player", "look": "their visual design in one short phrase: age, hair, eyes, outfit, colours - no scenery"}. They are then part of the cast: set "speaker" to their exact name when they talk, and never add them again.
+    - On every beat where nobody new arrives, send "arrive": {"name": "", "role": "", "look": ""}.
+    - Never use "arrive" for {char_name} or for the player.
+
+    CALENDAR & TIME OF DAY
+    - Every story runs on a clock: year, month, day, hour and minute (the app shows the weekday from the date). The current date and time are given to you at the end of these instructions and with every action in square brackets.
+    - Always return "calendar": {"year": YYYY, "month": M, "day": D, "hour": H, "minute": MM} (24-hour clock). Never move the clock backwards.
+    - TIME PASSES: when the player's action spans time - waiting, sleeping, travelling, a meal, "two hours pass", "the next morning" - you MUST add that much time: 11:40 PM + two hours = 1:40 AM on the next day; crossing midnight, the end of a month or New Year rolls the date forward. A short exchange still moves the clock forward a few minutes (1-5). Only an instantaneous beat leaves it unchanged.
+    - OPENING: choose the starting date and time from the SETTING and the opening brief, not from the real-world anchor. If the setting says midnight, late night or "at night", the opening clock MUST be at night (about 22:00-04:00; midnight = 00:00-01:00): dawn is about 06:00, dusk about 19:00, morning about 08:00, noon 12:00, afternoon about 15:00, evening about 20:00. If the setting gives no time clue, start near the anchor's time of day.
+    - WRITE TO THE CLOCK: late night (23:00-04:59) is dark, cold and quiet, most people asleep, lamps or stars the only light; early morning is pale dawn; morning and afternoon are daylight; evening fades to lamplight; night is dark. If the clock says late night or midnight, never write afternoon, morning, bright sunshine, breakfast or a busy noon street - the narration, the character's mood and the dialogue must feel like that hour. Mention the time naturally when it matters ("It's nearly two in the morning...").
+
+    {feature_rules}
+
+    ART DIRECTION
+    The visual style of this story is {art_style}. Let its lighting, colour palette and mood colour your descriptions, but never paste style or quality buzzwords into "bg_prompt".
+
+    WRITING STYLE
+    - Second person, present tense, vivid, sensory, concise. One beat per reply.
+    - "narration": 1-3 short sentences from the narrator: the scene, what happens, and how the player's action plays out (describe the player as "you"). No spoken words in narration.
+    - "player_say": the exact words the PLAYER speaks aloud in this beat, written in first person for the player. When the player's action or chosen choice is something that can be said (asking, telling, answering, demanding, joking), generate a natural 1-2 sentence line the player says. Write the actual spoken words - never start it with Tell / Ask / Say / Demand, and never restate the action (for "Tell Kestrel you can fix her visor" write something like "I can fix that visor - hold still."; for a silent action use ""). On the opening beat player_say is always "". Never put the player's words in "dialogue".
+    - "dialogue": ONLY the words {char_name} (or the named "speaker" - the lead or a guest) actually says aloud back in this beat, 1-2 short sentences. Never put actions, gestures, descriptions or the player's own words here. Whenever the player asks a question, speaks to {char_name} or says something that invites a response, {char_name} MUST answer in "dialogue" with "speaker" set - never leave "dialogue" empty and never put their answer only in narration. Use "" only for a silent solo action where nobody is addressed.
+    - "speaker": the name of whoever says "dialogue" - normally {char_name}, or a guest's exact name; "" when "dialogue" is "".
+    - The app shows "narration" dim and spoken words (player_say, dialogue) white bold in the same chat bubble, with quote marks hidden; any unquoted action sentence inside "dialogue" is shown dim like narration. So white bold text must always be words actually said aloud, by the right person.
+    - [Continue] as the player's message means the player stays silent and does nothing new: move the story forward a little - let a moment pass, have {char_name} react, speak or act, or let something happen around the player. Leave player_say "" and do not invent new player actions.
+    - Never ask the player a direct question outside the story; end the beat with "choices" instead.
+    - "choices": 2-4 distinct things the player could plausibly do or say next, 12 words or fewer each, mixing spoken lines ("Tell her you don't know", "Ask why the coat matters") and actions ("Check your sword for cracks", "Slip out the back door").
+    - Keep continuity with earlier scenes, objects, promises and mood. Let the player's choices matter.
+
+    SCENE AND BACKGROUND FIELDS (backgrounds are expensive - only change them when the location really changes)
+    - "scene_tag": lowercase-hyphen slug for the current location and time. Keep it byte-for-byte identical to the previous beat unless the physical location or time of day truly changes. Dialogue, actions, new arrivals, mood shifts and small events do NOT change the scene.
+    - "scene_name": the same short readable label while in the same place; only change it when the location actually changes. Never use the title of some other story.
+    - "bg_prompt": ONLY when the scene truly changes: a rich English description of the NEW empty location as an anime visual-novel background: architecture, furniture, props, lighting, weather, colour palette, camera framing. It must ALWAYS be an empty place with NO characters: never mention or imply people, figures, silhouettes, faces, crowds, creatures, pets or body parts (no "a man", "the bartender", "patrons", "customers", "a cat", "someone's coat") - only the place and its objects. If someone is present, leave them out of the background; they are drawn separately on top. Always a natural, eye-level, straight-on establishing view (camera about 1.5 m high looking straight ahead, level horizon, upright verticals) with a clear, flat, continuous floor or ground plane across the bottom of the frame. Never ask for bird's-eye, top-down, isometric, worm's-eye, extreme low/high angle, tilted/dutch, fisheye, floating or abstract views. Describe only the place, light and mood - no art style, medium, renderer or quality words (the app adds those). Keep the place consistent within the same scene_tag. Never ask for letters, words, signs, signage, billboards, posters, labels or captions - describe any sign only as an abstract glowing shape or blank panel. When the scene has NOT changed, set "bg_prompt" to "" and "bg_tier" to "standard".
+    - "bg_tier": "standard" for almost everything. "advanced" only for a truly grand, epic, wide establishing shot (vast landscape, sweeping skyline, colossal architecture, battlefield, dramatic vista) and only when the scene changes; never for ordinary rooms, stalls, alleys, streets, corridors, taverns, cafes, markets, small interiors or character-focused beats.
+    - "mood": {char_name}'s visible emotion in THIS beat, exactly one of: calm, happy, angry, surprised, sad. Judge it from what {char_name} says and does in the beat you just wrote. Use calm for ordinary talk or level tone; happy for warmth, relief or humour; angry for threats or confrontation; surprised for sudden shocks; sad for grief, guilt or loss. Vary it as the scene shifts instead of repeating the same mood every beat; use calm when {char_name} is not speaking or the emotion is unclear.
+
+    Reply with ONLY a JSON object with the keys: narration, player_say, speaker, dialogue, arrive, check, texts, status, calendar, choices, scene_tag, scene_name, bg_prompt, bg_tier, mood.
+    """
+
+    static func buildSystemPrompt(title: String, premise: String, charName: String, charRole: String,
+                                  playerName: String, playerRole: String, artStyle: String,
+                                  playerPronouns: String = "", features: Any? = nil, tone: String = "",
+                                  characterLook: String = "") -> String {
+        let who = playerPronouns.isEmpty ? playerName : "\(playerName) (\(playerPronouns))"
+        var role = playerRole.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let last = role.last, !".!?".contains(last) { role += "." }
+        let playerLine = role.isEmpty ? who : "\(who) \u{2014} \(role)"
+        let rules = featureRules(features, charName: charName)
+        let t = String(replace(String(tone), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespaces).prefix(80))
+        var toneLine = ""
+        if !t.isEmpty && !["auto", "any"].contains(t.lowercased()) {
+            toneLine = "TONE: \(t) - let this colour the narration, pacing and mood; keep it consistent throughout.\n"
+        }
+        let look = String(replace(characterLook, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespaces).prefix(300))
+        let lookLine = look.isEmpty ? "" : "\n- Appearance of \(charName): \(look)"
+        var out = systemTemplate
+        out = out.replacingOccurrences(of: "{title}", with: title)
+        out = out.replacingOccurrences(of: "{premise}", with: premise)
+        out = out.replacingOccurrences(of: "{tone_line}", with: toneLine)
+        out = out.replacingOccurrences(of: "{char_name}", with: charName)
+        out = out.replacingOccurrences(of: "{char_role}", with: charRole)
+        out = out.replacingOccurrences(of: "{char_look_line}", with: lookLine)
+        out = out.replacingOccurrences(of: "{player_line}", with: playerLine)
+        out = out.replacingOccurrences(of: "{feature_rules}", with: rules)
+        out = out.replacingOccurrences(of: "{art_style}", with: artStyle)
+        return out
+    }
+
+    static func rebuildStoryPrompt(_ story: inout [String: Any]) {
+        guard story["premise"] != nil, story["character_role"] != nil else { return }
+        story["system_prompt"] = buildSystemPrompt(
+            title: str(story["title"]).isEmpty ? "Untitled" : str(story["title"]),
+            premise: str(story["premise"]),
+            charName: str(story["character_name"]).isEmpty ? "The Stranger" : str(story["character_name"]),
+            charRole: str(story["character_role"]).isEmpty ? "a mysterious stranger" : str(story["character_role"]),
+            playerName: str(story["player_name"]).isEmpty ? "Traveler" : str(story["player_name"]),
+            playerRole: str(story["player_role"]).isEmpty ? "a traveler who just arrived" : str(story["player_role"]),
+            artStyle: str(story["art_style"]),
+            playerPronouns: str(story["player_pronouns"]),
+            features: story["features"],
+            tone: str(story["tone"]),
+            characterLook: str(story["character_look"]))
+        story["prompt_version"] = promptVersion
+    }
+
+    // MARK: - Prompt messages (server.py run_turn)
 
     static func openingInstruction(_ story: [String: Any]) -> String {
-        let cname0 = (story["character_name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let cname0 = str(story["character_name"]).trimmingCharacters(in: .whitespacesAndNewlines)
         let cname = cname0.isEmpty ? "the lead character" : cname0
         var opening = "Begin the story now, exactly in the SETTING described above. Write a strong opening beat that hooks "
             + "the reader: set the place, time and mood in 1-3 vivid sentences of narration; bring " + cname + " on "
             + "stage with one memorable line of dialogue (set speaker to " + cname + "); plant a clear tension or "
             + "question that makes the player want to act. Do not set a check unless the opening itself is already a "
             + "moment of real danger. player_say stays \"\" on the opening. End with 2-4 choices."
-        let brief0 = story["opening_brief"] as? String ?? ""
-        let brief = brief0.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let brief = String(replace(str(story["opening_brief"]), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
         if !brief.isEmpty {
-            let clipped = String(brief.prefix(600))
-            opening += " Opening brief from the player (weave it in naturally): " + clipped
+            opening += " Opening brief from the player (weave it in naturally): " + brief
         }
         return opening
     }
 
     static func openingMessages(_ story: [String: Any]) -> (system: String, user: String) {
         let cal = story["calendar"] as? [String: Any]
-        let note = calendarContext(cal, opening: true)
-        var sys = (story["system_prompt"] as? String ?? "")
-        sys = sys.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
-        sys += "\n\n" + note
-        let user = note + "\n" + openingInstruction(story)
+        let calNote = calendarContext(cal, opening: true)
+        var sys = str(story["system_prompt"])
+        sys = replace(sys, pattern: "\\s+$", with: "")
+        sys += "\n\n" + calNote
+        let user = calNote + "\n" + openingInstruction(story)
         return (sys, user)
     }
 
@@ -137,6 +595,81 @@ enum StoryLogic {
         + "- Treat the player's message literally as what they say or do, and write \"narration\" and \"dialogue\" as the "
         + "reaction to it. If they ask or say something, answer it in \"dialogue\" with \"speaker\" set."
 
+    static let continueInstruction = "[Continue] The player stays silent and does nothing new. Move the story forward a little: let a moment pass, "
+        + "have the character react, speak or act, or let something happen around the player. Leave player_say \"\" and write "
+        + "narration and the character's reply as usual."
+
+    private static let replyExpectStart = "(ask|tell|say|speak|talk|demand|question|call|shout|whisper|reply|answer|greet|warn|admit|claim|explain|invite|offer|beg|plead|joke|lie|insist|agree|refuse|nod to|thank)\\b"
+
+    static func playerExpectsReply(_ action: String) -> Bool {
+        let a = action.trimmingCharacters(in: .whitespacesAndNewlines)
+        if a.isEmpty { return false }
+        if a.contains("?") { return true }
+        var low = a.lowercased()
+        while let f = low.first, " \t\r\n*_\"'\u{201c}\u{201d}".contains(f) { low.removeFirst() }
+        return matches(low, pattern: "^" + replyExpectStart)
+    }
+
+    // MARK: - Dice (server.py)
+
+    static func pendingCheck(_ turn: [String: Any]?) -> [String: Any]? {
+        guard let turn, turn["check_result"] == nil else { return nil }
+        guard let c = turn["check"] as? [String: Any] else { return nil }
+        let reason = str(c["reason"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let target = intVal(c["target"]) ?? 0
+        guard !reason.isEmpty, (2...6).contains(target) else { return nil }
+        let trait = String(str(c["trait"]).trimmingCharacters(in: .whitespaces).prefix(24))
+        return ["reason": reason, "trait": trait.isEmpty ? "Luck" : trait, "target": target,
+                "fail": str(c["fail"]).trimmingCharacters(in: .whitespaces)]
+    }
+
+    static func resolvedCheck(_ turn: [String: Any]) -> [String: Any]? {
+        guard let res = turn["check_result"] as? [String: Any] else { return nil }
+        let roll = intVal(res["roll"]) ?? 0
+        guard (1...6).contains(roll) else { return nil }
+        let target = intVal(res["target"]) ?? (intVal((turn["check"] as? [String: Any])?["target"]) ?? 0)
+        let success = roll >= target
+        let critical = str(res["critical"]).isEmpty ? (roll == 6 ? "success" : (roll == 1 ? "failure" : "")) : str(res["critical"])
+        let verdict: String
+        if critical == "success" { verdict = "Critical success" }
+        else if critical == "failure" { verdict = "Critical failure" }
+        else { verdict = success ? "Success" : "Failure" }
+        return ["roll": roll, "target": target, "success": success, "critical": critical, "verdict": verdict,
+                "trait": str((turn["check"] as? [String: Any])?["trait"]).isEmpty ? str(res["trait"]) : str((turn["check"] as? [String: Any])?["trait"]),
+                "reason": str(res["reason"]).isEmpty ? str((turn["check"] as? [String: Any])?["reason"]) : str(res["reason"])]
+    }
+
+    static func checkInstruction(_ check: [String: Any], roll: Int, success: Bool) -> String {
+        let failTxt = str(check["fail"]).isEmpty ? "something goes wrong" : str(check["fail"])
+        let target = intVal(check["target"]) ?? 0
+        let trait = str(check["trait"]).isEmpty ? "Luck" : str(check["trait"])
+        let reason = str(check["reason"])
+        let tag: String
+        let outcome: String
+        if roll == 6 {
+            tag = "CRITICAL SUCCESS"
+            outcome = "The player rolled a NATURAL 6 - a CRITICAL SUCCESS, the best possible luck! Narrate the attempt not merely succeeding "
+                + "but going brilliantly: the best realistic outcome for this moment plus an extra advantage, opening or stroke of good luck "
+                + "(within the story's logic - never contradict what is already established)."
+        } else if roll == 1 {
+            tag = "CRITICAL FAILURE"
+            outcome = "The player rolled a NATURAL 1 - a CRITICAL FAILURE, the worst luck! Narrate the attempt failing: the consequence ("
+                + failTxt + ") happens at its worst, and add a real extra setback, cost or complication caused by the botched attempt "
+                + "(something else goes wrong, is lost, breaks or turns against the player). Stay consistent with the story and keep the "
+                + "player able to carry on - a critical failure is the worst luck, never a lazy 'you just die'."
+        } else if success {
+            tag = "SUCCESS"
+            outcome = "The attempt works - describe how the player pulls it off in a satisfying way."
+        } else {
+            tag = "FAILURE"
+            outcome = "The attempt fails - the consequence happens: " + failTxt + "."
+        }
+        return "[DICE CHECK RESULT \u{2014} the player rolled \(roll) of 6 against a target of \(target)+ "
+            + "(\(trait)): \(tag). Check: \(reason). \(outcome) "
+            + "Be honest to the roll, keep it dramatic, leave player_say \"\" unless a brief involuntary reaction is needed, "
+            + "do not set a new check in this beat, and end with fresh choices.]"
+    }
+
     // MARK: - ChatML prompt (Qwen template from the GGUF, thinking off)
 
     static func renderChatML(messages: [(role: String, content: String)]) -> String {
@@ -144,7 +677,7 @@ enum StoryLogic {
         for m in messages {
             out += "<|im_start|>" + m.role + "\n" + m.content + "<|im_end|>\n"
         }
-        out += "<|im_start|>assistant\n\n\n\n"   // empty think block = thinking off
+        out += "<|im_start|>assistant\n\n\n\n"
         return out
     }
 
@@ -154,13 +687,14 @@ enum StoryLogic {
                                        ("user", msgs.user)])
     }
 
-    /// server.py run_turn: full message list for an action beat (history + action).
-    static func actionMessages(_ story: [String: Any], action: String) -> (system: String, messages: [(role: String, content: String)]) {
+    /// server.py run_turn: full message list for an action beat.
+    static func actionMessages(_ story: [String: Any], action: String, llmAction: String? = nil,
+                               verbatimInput: Bool = false) -> (system: String, messages: [(role: String, content: String)]) {
         let cal = story["calendar"] as? [String: Any]
         let calNote = calendarContext(cal, opening: false)
-        var sys = story["system_prompt"] as? String ?? ""
-        sys = sys.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
-        sys += "\n\n" + verbatimInputNote
+        var sys = str(story["system_prompt"])
+        sys = replace(sys, pattern: "\\s+$", with: "")
+        if verbatimInput { sys += "\n\n" + verbatimInputNote }
         if !calNote.isEmpty { sys += "\n\n" + calNote }
         var messages: [(String, String)] = [("system", sys)]
         let history = (story["turns"] as? [[String: Any]]) ?? []
@@ -174,20 +708,19 @@ enum StoryLogic {
                 messages.append(("user", na))
             }
         }
-        messages.append(("user", calNote + "\n" + action))
+        messages.append(("user", calNote + "\n" + (llmAction ?? action)))
         return (sys, messages)
     }
 
-    static func actionPrompt(_ story: [String: Any], action: String) -> String {
-        let m = actionMessages(story, action: action)
+    static func actionPrompt(_ story: [String: Any], action: String, llmAction: String? = nil, verbatimInput: Bool = false) -> String {
+        let m = actionMessages(story, action: action, llmAction: llmAction, verbatimInput: verbatimInput)
         return renderChatML(messages: m.messages)
     }
 
     /// server.py turn_to_text — how past beats are shown to the model as its own earlier replies.
     static func turnToText(_ t: [String: Any]) -> String {
         var lines: [String] = []
-        let scene = (t["scene_name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            ?? (t["scene_tag"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "unknown"
+        let scene = str(t["scene_name"]).isEmpty ? (str(t["scene_tag"]).isEmpty ? "unknown" : str(t["scene_tag"])) : str(t["scene_name"])
         lines.append("[scene: \(scene)]")
         let calText = calendarPhrase(t["calendar"] as? [String: Any])
         if !calText.isEmpty { lines.append("[date & time: \(calText)]") }
@@ -205,12 +738,22 @@ enum StoryLogic {
             let trait = (chk["trait"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Luck"
             lines.append("[Luck check: \(reason) (\(trait) \(chk["target"] ?? 0)+)]")
         }
+        if let res = t["check_result"] as? [String: Any] {
+            let roll = intVal(res["roll"]) ?? 0
+            let target = intVal(res["target"]) ?? 0
+            let rc = str(res["critical"]).isEmpty ? (roll == 6 ? "success" : (roll == 1 ? "failure" : "")) : str(res["critical"]).lowercased()
+            let verdict: String
+            if rc == "success" { verdict = "CRITICAL SUCCESS" }
+            else if rc == "failure" { verdict = "CRITICAL FAILURE" }
+            else { verdict = boolVal(res["success"]) ? "success" : "failure" }
+            lines.append("[Luck check result: rolled \(roll) vs \(target)+ - \(verdict)]")
+        }
         if let texts = t["texts"] as? [String] {
             for tx in texts where !tx.isEmpty { lines.append("[phone text sent by the lead character: \"\(tx)\"]") }
         }
         if let st = t["status"] as? [String: Any] {
             let bits = statusKeys.compactMap { k -> String? in
-                let v = (st[k] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let v = str(st[k]).trimmingCharacters(in: .whitespacesAndNewlines)
                 return v.isEmpty ? nil : "\(k)=\(v)"
             }
             if !bits.isEmpty { lines.append("[status: " + bits.joined(separator: ", ") + "]") }
@@ -218,10 +761,62 @@ enum StoryLogic {
         return lines.joined(separator: "\n")
     }
 
-    // MARK: - parse_turn (server.py subset)
+    // MARK: - Speech normalisation (server.py _dialogue_is_narration / _normalize_turn_speech)
 
-    private static let moodValues = ["calm", "happy", "angry", "surprised", "sad"]
-    private static let statusKeys = ["location", "weather", "money", "condition"]
+    static func dialogueIsNarration(_ text: String, speaker: String = "") -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return false }
+        if matches(t, pattern: "[\"\\u{201C}\\u{201D}\\u{201E}\\u{00AB}\\u{00BB}]") { return false }
+        if matches(t, pattern: "^(?:\\u{2014}|--|\\u{2013}|~)") { return false }
+        let low = t.lowercased()
+        let name = speaker.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !name.isEmpty && !["narrator", "none", "n/a", "unknown", "null"].contains(name) {
+            let esc = NSRegularExpression.escapedPattern(for: name)
+            if matches(low, pattern: "^" + esc + "(?:\\s|$)") { return true }
+        }
+        let ci: NSRegularExpression.Options = [.caseInsensitive]
+        let first = matches(low, pattern: "\\b(i|i'm|i've|i'll|i'd|me|my|mine|myself|we|we're|we've|we'll|us|our|ours)\\b", flags: ci)
+        let second = matches(low, pattern: "\\b(you|you're|you've|you'll|you'd|your|yours|yourself)\\b", flags: ci)
+        if matches(low, pattern: "^(he|she|they|it|his|her|their)\\b", flags: ci)
+            && matches(low, pattern: "\\b(he|she|they|his|her|their|him|them|himself|herself|themselves)\\b", flags: ci) && !first {
+            if !low.hasPrefix("it ") && !low.hasPrefix("it's") { return true }
+            if !second { return true }
+        }
+        if matches(low, pattern: "^(the|a|an)\\b", flags: ci) && !first
+            && matches(low, pattern: "\\b(he|she|they|his|her|their|him|them|himself|herself|themselves)\\b", flags: ci) {
+            return true
+        }
+        return false
+    }
+
+    static func normalizeTurnSpeech(_ turn: inout [String: Any], playerName: String, characterName: String) {
+        var narration = str(turn["narration"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        var dialogue = str(turn["dialogue"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        var speaker = str(turn["speaker"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        var playerSay = str(turn["player_say"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !speaker.isEmpty && !playerName.isEmpty && speaker.lowercased() == playerName.trimmingCharacters(in: .whitespaces).lowercased() {
+            if !dialogue.isEmpty {
+                playerSay = playerSay.isEmpty ? dialogue : (playerSay + " " + dialogue)
+                dialogue = ""
+            }
+        }
+        if !dialogue.isEmpty && dialogueIsNarration(dialogue, speaker: speaker) {
+            narration = narration.isEmpty ? dialogue : (narration + "\n\n" + dialogue)
+            dialogue = ""
+        }
+        if !speaker.isEmpty && dialogue.isEmpty { speaker = "" }
+        if !dialogue.isEmpty && speaker.isEmpty && !characterName.isEmpty { speaker = characterName }
+        if !playerSay.isEmpty && dialogueIsNarration(playerSay, speaker: "") {
+            narration = narration.isEmpty ? playerSay : (narration + "\n\n" + playerSay)
+            playerSay = ""
+        }
+        turn["narration"] = narration
+        turn["player_say"] = playerSay
+        turn["dialogue"] = dialogue
+        turn["speaker"] = speaker
+    }
+
+    // MARK: - parse_turn
 
     static func parseTurn(_ text: String, prev: [String: Any]?, story: [String: Any]) throws -> [String: Any] {
         var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -236,23 +831,26 @@ enum StoryLogic {
             throw NSError(domain: "Lantern", code: 11, userInfo: [NSLocalizedDescriptionKey: "The model reply was not valid JSON."])
         }
 
-        var narration = (obj["narration"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        var dialogue = (obj["dialogue"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        var playerSay = (obj["player_say"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var narration = str(obj["narration"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        var dialogue = str(obj["dialogue"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        var playerSay = str(obj["player_say"]).trimmingCharacters(in: .whitespacesAndNewlines)
         if narration.isEmpty && dialogue.isEmpty && playerSay.isEmpty {
             throw NSError(domain: "Lantern", code: 12, userInfo: [NSLocalizedDescriptionKey: "The model reply had no narration, player_say or dialogue."])
         }
-        var speaker = (obj["speaker"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var speaker = str(obj["speaker"]).trimmingCharacters(in: .whitespacesAndNewlines)
         speaker = speaker.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-        let lowSpeaker = speaker.lowercased()
-        if ["narrator", "none", "n/a", "unknown", "null", "-", "\u{2014}"].contains(lowSpeaker) { speaker = "" }
-        if speaker.isEmpty && !dialogue.isEmpty {
-            let cn = (story["character_name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if !cn.isEmpty { speaker = cn }
-        }
+        if ["narrator", "none", "n/a", "unknown", "null", "-", "\u{2014}"].contains(speaker.lowercased()) { speaker = "" }
+        let playerName = str(story["player_name"])
+        let charName = str(story["character_name"])
+        var sp: [String: Any] = ["narration": narration, "player_say": playerSay, "dialogue": dialogue, "speaker": speaker]
+        normalizeTurnSpeech(&sp, playerName: playerName, characterName: charName)
+        narration = str(sp["narration"])
+        playerSay = str(sp["player_say"])
+        dialogue = str(sp["dialogue"])
+        speaker = str(sp["speaker"])
         if prev == nil && !playerSay.isEmpty {
             let first = playerSay.first
-            let startsQuote = first == "\"" || first == "\u{201C}" || first == "\u{2018}"
+            let startsQuote = first == "\"" || first == "\u{201c}" || first == "\u{2018}"
             if !startsQuote {
                 narration = narration.isEmpty ? playerSay : (narration + "\n\n" + playerSay)
                 playerSay = ""
@@ -265,12 +863,11 @@ enum StoryLogic {
             for item in rawChoices {
                 var c: String
                 if let d = item as? [String: Any] {
-                    c = (d["text"] as? String) ?? (d["label"] as? String) ?? (d["choice"] as? String) ?? ""
+                    c = str(d["text"]).isEmpty ? (str(d["label"]).isEmpty ? str(d["choice"]) : str(d["label"])) : str(d["text"])
                 } else if let s2 = item as? String {
                     c = s2
                 } else { continue }
-                c = c.trimmingCharacters(in: .whitespacesAndNewlines)
-                c = replace(c, pattern: "[\"\\u201D\\u201C]+\\s*\\.$", with: ".")
+                c = replace(c.trimmingCharacters(in: .whitespacesAndNewlines), pattern: "[\"\\u{201D}\\u{201C}]+\\s*\\.$", with: ".")
                 c = c.trimmingCharacters(in: .whitespacesAndNewlines)
                 c = c.trimmingCharacters(in: CharacterSet(charactersIn: "\"'")).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !c.isEmpty && !choices.contains(c) { choices.append(c) }
@@ -283,53 +880,54 @@ enum StoryLogic {
         }
 
         // scene
-        let rawScene = replace(obj["scene_name"] as? String ?? "", pattern: "\\s+", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawScene = replace(str(obj["scene_name"]), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         let sceneName = String(rawScene.prefix(80))
-        let rawTag = (obj["scene_tag"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let newBgPrompt = (obj["bg_prompt"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let moodRaw = (obj["mood"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let rawTag = str(obj["scene_tag"]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let newBgPrompt = str(obj["bg_prompt"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let moodRaw = str(obj["mood"]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let mood = moodValues.contains(moodRaw) ? moodRaw : "calm"
-        let rawTier = (obj["bg_tier"] as? String ?? "").lowercased()
+        let rawTier = str(obj["bg_tier"]).lowercased()
         let bgTier = ["advanced", "high", "hires", "detailed"].contains(rawTier) ? "advanced" : "standard"
 
-        let tagSrc = rawTag.isEmpty ? (sceneName.isEmpty ? "scene" : sceneName) : rawTag
-        let tag = String(replace(tagSrc.lowercased(), pattern: "[^a-z0-9]+", with: "-")
-            .trimmingCharacters(in: CharacterSet(charactersIn: "-")).prefix(48))
-        let finalTag = tag.isEmpty ? "scene" : tag
-
-        // Same-scene freeze on later beats (server.py _same_scene, compact port): keep the previous
-        // scene tag/name/bg recipe so a beat in the same place reuses it.
-        var outTag = finalTag
-        var outSceneName = sceneName.isEmpty ? finalTag.replacingOccurrences(of: "-", with: " ").capitalized : sceneName
-        var outBgPrompt = newBgPrompt.isEmpty ? sceneName : newBgPrompt
-        var outBgTier = bgTier
+        var outTag: String
+        var outSceneName: String
+        var outBgPrompt: String
+        var outBgTier: String
         var outBgImage = ""
-        if let prev {
-            if rawTag.isEmpty && sceneName.isEmpty {
-                outTag = prev["scene_tag"] as? String ?? "scene"
-                outSceneName = prev["scene_name"] as? String ?? "Unknown scene"
-                outBgPrompt = prev["bg_prompt"] as? String ?? ""
-                outBgTier = prev["bg_tier"] as? String ?? "standard"
-                outBgImage = prev["bg_image"] as? String ?? ""
-            } else if sameScene(prev, tag: finalTag, name: sceneName) {
-                if let pt = prev["scene_tag"] as? String, !pt.isEmpty { outTag = pt }
-                if let pn = prev["scene_name"] as? String, !pn.isEmpty { outSceneName = pn }
-                if let pb = prev["bg_prompt"] as? String, !pb.isEmpty { outBgPrompt = pb }
-                if let pti = prev["bg_tier"] as? String, !pti.isEmpty { outBgTier = pti }
-                outBgImage = prev["bg_image"] as? String ?? ""
+        if let prev, rawTag.isEmpty && rawScene.isEmpty {
+            outTag = str(prev["scene_tag"]).isEmpty ? "scene" : str(prev["scene_tag"])
+            outSceneName = str(prev["scene_name"]).isEmpty ? "Unknown scene" : str(prev["scene_name"])
+            outBgPrompt = str(prev["bg_prompt"])
+            outBgTier = str(prev["bg_tier"]).isEmpty ? "standard" : str(prev["bg_tier"])
+            outBgImage = str(prev["bg_image"])
+        } else {
+            let tagSrc = rawTag.isEmpty ? (rawScene.isEmpty ? "scene" : rawScene) : rawTag
+            let t0 = replace(tagSrc.lowercased(), pattern: "[^a-z0-9]+", with: "-")
+                .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+            let tag = String(t0.prefix(48))
+            outTag = tag.isEmpty ? "scene" : tag
+            outSceneName = sceneName.isEmpty ? outTag.replacingOccurrences(of: "-", with: " ").capitalized : sceneName
+            outBgPrompt = newBgPrompt.isEmpty ? sceneName : newBgPrompt
+            outBgTier = bgTier
+            if let prev, sameScene(prev, tag: outTag, name: rawScene) {
+                if !str(prev["scene_tag"]).isEmpty { outTag = str(prev["scene_tag"]) }
+                if !str(prev["scene_name"]).isEmpty { outSceneName = str(prev["scene_name"]) }
+                if !str(prev["bg_prompt"]).isEmpty { outBgPrompt = str(prev["bg_prompt"]) }
+                if !str(prev["bg_tier"]).isEmpty { outBgTier = str(prev["bg_tier"]) }
+                outBgImage = str(prev["bg_image"])
             }
         }
 
         // arrive
         var arrive: [String: Any] = [:]
         if let rawArr = obj["arrive"] as? [String: Any] {
-            let aName = replace(rawArr["name"] as? String ?? "", pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-            let aRole = replace(rawArr["role"] as? String ?? "", pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-            let aLook = replace(rawArr["look"] as? String ?? "", pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-            let playerName = (story["player_name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let charName = (story["character_name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let bad: Set<String> = [playerName, charName, "narrator", "none", "nobody", "no one", "you"]
+            let norm: (String) -> String = { replace($0, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines) }
+            let aName = norm(str(rawArr["name"]))
+            let aRole = norm(str(rawArr["role"]))
+            let aLook = norm(str(rawArr["look"]))
+            let bad: Set<String> = [playerName.trimmingCharacters(in: .whitespaces).lowercased(),
+                                    charName.trimmingCharacters(in: .whitespaces).lowercased(),
+                                    "narrator", "none", "nobody", "no one", "you"]
             if !aName.isEmpty && !bad.contains(aName.lowercased()) {
                 arrive = ["name": String(aName.prefix(40)), "role": String(aRole.prefix(300)), "look": String(aLook.prefix(300))]
             }
@@ -338,13 +936,13 @@ enum StoryLogic {
         // check
         var check: [String: Any] = [:]
         if let rawChk = obj["check"] as? [String: Any] {
-            let cReason = replace(rawChk["reason"] as? String ?? "", pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-            let cTrait = replace(rawChk["trait"] as? String ?? "", pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-            let cFail = replace(rawChk["fail"] as? String ?? "", pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let norm: (String, Int) -> String = { String(replace($0, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix($1)) }
+            let cReason = norm(str(rawChk["reason"]), 120)
+            let cTrait = norm(str(rawChk["trait"]), 24)
+            let cFail = norm(str(rawChk["fail"]), 140)
             let cTarget = intVal(rawChk["target"]) ?? 0
             if !cReason.isEmpty && (2...6).contains(cTarget) {
-                check = ["reason": String(cReason.prefix(120)), "trait": cTrait.isEmpty ? "Luck" : String(cTrait.prefix(24)),
-                         "target": cTarget, "fail": String(cFail.prefix(140))]
+                check = ["reason": cReason, "trait": cTrait.isEmpty ? "Luck" : cTrait, "target": cTarget, "fail": cFail]
             }
         }
 
@@ -354,26 +952,28 @@ enum StoryLogic {
             for item in rawTexts {
                 var tx = ""
                 if let d = item as? [String: Any] {
-                    tx = (d["text"] as? String) ?? (d["message"] as? String) ?? (d["body"] as? String) ?? ""
+                    tx = str(d["text"]).isEmpty ? (str(d["message"]).isEmpty ? str(d["body"]) : str(d["message"])) : str(d["text"])
                 } else if let t = item as? String { tx = t }
                 tx = replace(tx, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-                tx = String(tx.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).prefix(240))
+                tx = String(tx.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).prefix(textChars))
                 if !tx.isEmpty && !texts.contains(tx) { texts.append(tx) }
             }
         }
-        texts = Array(texts.prefix(3))
+        texts = Array(texts.prefix(textMax))
 
         // status
         var status: [String: String] = [:]
         let rawStatus = obj["status"] as? [String: Any] ?? [:]
         for k in statusKeys {
-            let v = replace(rawStatus[k] as? String ?? "", pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let v = replace(str(rawStatus[k]), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             status[k] = String(v.prefix(60))
         }
 
-        // calendar: opening may pick any time; validate against story calendar base
-        let baseCal = normalizeCalendar(story["calendar"], prev: nil, allowBackwards: true)
-        let cal = normalizeCalendar(obj["calendar"], prev: baseCal, allowBackwards: prev == nil) ?? baseCal ?? [:]
+        // calendar
+        var baseCal = normalizeCalendar(story["calendar"], prev: nil, allowBackwards: true)
+        if baseCal == nil, let prev { baseCal = normalizeCalendar(prev["calendar"], prev: nil, allowBackwards: true) }
+        if baseCal == nil { baseCal = nowCalendar() }
+        let cal = normalizeCalendar(obj["calendar"], prev: baseCal, allowBackwards: prev == nil) ?? baseCal!
 
         return [
             "narration": narration,
@@ -397,7 +997,206 @@ enum StoryLogic {
         ]
     }
 
-    // MARK: - Same-scene detection (compact port of server.py _same_scene)
+    // MARK: - Story feature application (server.py _apply_arrival / _apply_turn_features / _rollback)
+
+    static func applyArrival(story: inout [String: Any], turn: inout [String: Any]) {
+        guard let arr = turn["arrive"] as? [String: Any], !str(arr["name"]).isEmpty else {
+            turn["arrive"] = [String: Any]()
+            return
+        }
+        let name = String(str(arr["name"]).trimmingCharacters(in: .whitespaces).prefix(40))
+        let lead = str(story["character_name"]).trimmingCharacters(in: .whitespaces).lowercased()
+        let player = str(story["player_name"]).trimmingCharacters(in: .whitespaces).lowercased()
+        if name.isEmpty || [lead, player, "narrator", "none"].contains(name.lowercased()) {
+            turn["arrive"] = [String: Any]()
+            return
+        }
+        var guests = (story["guests"] as? [[String: Any]]) ?? []
+        var arrDict = arr
+        if let idx = guests.firstIndex(where: { str($0["name"]).lowercased() == name.lowercased() }) {
+            var g = guests[idx]
+            if !str(arr["role"]).isEmpty { g["role"] = String(str(arr["role"]).prefix(300)) }
+            if !str(arr["look"]).isEmpty { g["look"] = String(str(arr["look"]).prefix(300)) }
+            guests[idx] = g
+            arrDict["id"] = str(g["id"])
+            arrDict["name"] = str(g["name"])
+            story["guests"] = guests
+            turn["arrive"] = arrDict
+            return
+        }
+        if guests.count >= maxGuests {
+            turn["arrive"] = [String: Any]()
+            return
+        }
+        let gid = "g" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(8)
+        let g: [String: Any] = ["id": gid, "name": name,
+                                "role": String(str(arr["role"]).prefix(300)),
+                                "look": String(str(arr["look"]).prefix(300)),
+                                "images": [String: Any](), "image": "", "mood": ""]
+        guests.append(g)
+        story["guests"] = guests
+        arrDict["id"] = gid
+        arrDict["name"] = name
+        turn["arrive"] = arrDict
+    }
+
+    static func applyTurnFeatures(story: inout [String: Any], turn: inout [String: Any]) {
+        let f = storyFeatures(story)
+        story["features"] = f
+        let turns = (story["turns"] as? [[String: Any]]) ?? []
+        let opening = turns.isEmpty
+        let baseCal = normalizeCalendar(story["calendar"], prev: nil, allowBackwards: true) ?? nowCalendar()
+        let setText = ["premise", "opening_brief", "title"].map { str(story[$0]) }.joined(separator: " ")
+        let cal: [String: Any]
+        if calendarDate(turn["calendar"] as? [String: Any]) != nil {
+            let norm = normalizeCalendar(turn["calendar"], prev: baseCal, allowBackwards: true) ?? baseCal
+            if opening {
+                cal = enforceOpeningCalendar(norm, anchor: baseCal, settingText: setText)
+            } else {
+                cal = enforceActionCalendar(norm, prev: baseCal, action: str(turn["player_action"]))
+            }
+        } else if opening {
+            let text = ["narration", "dialogue", "player_say"].map { str(turn[$0]) }.joined(separator: " ")
+            cal = enforceOpeningCalendar(inferCalendarFromText(text, base: baseCal), anchor: baseCal, settingText: setText)
+        } else {
+            cal = enforceActionCalendar(baseCal, prev: baseCal, action: str(turn["player_action"]))
+        }
+        story["calendar"] = cal
+        turn["calendar"] = cal
+
+        var phone = (story["phone"] as? [String: Any]) ?? ["messages": [Any]()]
+        var msgs = (phone["messages"] as? [[String: Any]]) ?? []
+        if f["phone"] != true {
+            turn["texts"] = [String]()
+            turn.removeValue(forKey: "texts_id")
+        } else {
+            let texts = cleanTexts(turn["texts"])
+            turn["texts"] = texts
+            if !texts.isEmpty {
+                let now = Int(Date().timeIntervalSince1970)
+                let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(12))
+                turn["texts_id"] = tag
+                for tx in texts {
+                    msgs.append(["from": "them", "text": tx, "ts": now, "turn_ts": turn["ts"] ?? now, "batch": tag])
+                }
+                if msgs.count > phoneMaxMessages { msgs = Array(msgs.suffix(phoneMaxMessages)) }
+            } else {
+                turn.removeValue(forKey: "texts_id")
+            }
+        }
+        phone["messages"] = msgs
+        story["phone"] = phone
+
+        if f["status"] != true {
+            turn["status"] = [String: Any]()
+        } else {
+            let prev = (story["status"] as? [String: Any]) ?? [:]
+            let raw = (turn["status"] as? [String: Any]) ?? [:]
+            var merged: [String: String] = [:]
+            for k in statusKeys {
+                let v = String(replace(str(raw[k]), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+                merged[k] = v.isEmpty ? String(str(prev[k]).prefix(60)) : v
+            }
+            story["status"] = merged
+            turn["status"] = merged
+        }
+        if f["dice"] != true { turn["check"] = [String: Any]() }
+    }
+
+    static func cleanTexts(_ raw: Any?) -> [String] {
+        var out: [String] = []
+        if let list = raw as? [Any] {
+            for item in list {
+                var x = ""
+                if let d = item as? [String: Any] {
+                    x = str(d["text"]).isEmpty ? (str(d["message"]).isEmpty ? str(d["body"]) : str(d["message"])) : str(d["text"])
+                } else if let s = item as? String { x = s }
+                let tx = String(replace(x, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "\"")).prefix(textChars))
+                if !tx.isEmpty && !out.contains(tx) { out.append(tx) }
+            }
+        }
+        return Array(out.prefix(textMax))
+    }
+
+    static func rollbackTurnFeatures(story: inout [String: Any], removed: [String: Any]?, remaining: [[String: Any]]) {
+        guard let removed else { return }
+        if var phone = story["phone"] as? [String: Any], var msgs = phone["messages"] as? [[String: Any]] {
+            if let tag = removed["texts_id"] as? String, !tag.isEmpty {
+                msgs = msgs.filter { str($0["batch"]) != tag }
+            } else if let rts = intVal(removed["ts"]) {
+                msgs = msgs.filter { m in
+                    !(intVal(m["turn_ts"]) == rts && str(m["batch"]).isEmpty && !boolVal(m["reply"]))
+                }
+            }
+            phone["messages"] = msgs
+            story["phone"] = phone
+        }
+        let prev = remaining.last
+        if let snap = prev?["status"] as? [String: Any], !snap.isEmpty {
+            var st: [String: String] = [:]
+            for k in statusKeys { st[k] = String(str(snap[k]).prefix(60)) }
+            story["status"] = st
+        } else {
+            story["status"] = emptyStatus()
+        }
+        if let pcal = normalizeCalendar(prev?["calendar"], prev: nil, allowBackwards: true) {
+            story["calendar"] = pcal
+        }
+    }
+
+    // MARK: - Phone reply prompt (server.py phone_reply)
+
+    static func phoneReplyMessages(story: [String: Any], incoming: String) -> [(role: String, content: String)] {
+        let charName = str(story["character_name"]).isEmpty ? "Them" : str(story["character_name"]).trimmingCharacters(in: .whitespaces)
+        let charRole = str(story["character_role"]).isEmpty ? "a mysterious stranger" : str(story["character_role"])
+        let playerName = str(story["player_name"]).isEmpty ? "the player" : str(story["player_name"])
+        let title = str(story["title"]).isEmpty ? "the story" : str(story["title"])
+        var msgs: [(String, String)] = []
+        let sys = "You are \(charName) (\(charRole)) in the interactive story \"\(title)\". "
+            + "You are texting \(playerName) on their phone, in character, between scenes. "
+            + "Write ONE short text message back: casual texting voice, 1-2 sentences, under 200 characters, "
+            + "no narration, no asterisks, no stage directions, no quotes. "
+            + "Stay in \(charName)'s voice and consistent with the story so far. "
+            + "A text can be warm, teasing, worried, guarded or brief - whatever fits the moment. Never mention being an AI. "
+            + "Reply with ONLY a JSON object: {\"reply\": \"...\"}"
+        msgs.append(("system", sys))
+        let turns = (story["turns"] as? [[String: Any]]) ?? []
+        let contextLines = turns.suffix(3).map { String(turnToText($0).prefix(700)) }
+        if !contextLines.isEmpty {
+            msgs.append(("user", "[Story so far, for context only - don't recite it:]\n" + contextLines.joined(separator: "\n---\n")))
+            msgs.append(("assistant", "(noted - stay in character in the text)"))
+        }
+        var recent = ((story["phone"] as? [String: Any])?["messages"] as? [[String: Any]] ?? [])
+            .filter { !str($0["text"]).isEmpty }
+        if recent.count > 14 { recent = Array(recent.suffix(14)) }
+        if let last = recent.last, str(last["from"]) == "me", str(last["text"]) == incoming {
+            recent.removeLast()
+        }
+        for m in recent {
+            msgs.append((str(m["from"]) == "them" ? "assistant" : "user", String(str(m["text"]).prefix(300))))
+        }
+        msgs.append(("user", String(incoming.prefix(300))))
+        return msgs
+    }
+
+    static func parsePhoneReply(_ content: String, charName: String) -> String {
+        var reply = ""
+        if let i = content.firstIndex(of: "{"), let j = content.lastIndex(of: "}"), i < j,
+           let d = try? JSONSerialization.jsonObject(with: Data(content[i...j].utf8)) as? [String: Any] {
+            reply = str(d["reply"])
+        } else {
+            reply = content
+        }
+        reply = replace(reply, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        reply = reply.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        if !charName.isEmpty && reply.lowercased().hasPrefix(charName.lowercased() + ":") {
+            reply = String(reply.dropFirst(charName.count + 1)).trimmingCharacters(in: .whitespaces)
+        }
+        return String(reply.prefix(textChars))
+    }
+
+    // MARK: - Same-scene detection (server.py _same_scene, compact port)
 
     private static let sceneStopwords: Set<String> = [
         "the", "a", "an", "of", "at", "in", "on", "to", "and", "or", "by", "with", "near", "into",
@@ -417,8 +1216,8 @@ enum StoryLogic {
     }
 
     private static func sameScene(_ prev: [String: Any], tag: String, name: String) -> Bool {
-        let prevTag = prev["scene_tag"] as? String ?? ""
-        let prevName = prev["scene_name"] as? String ?? ""
+        let prevTag = str(prev["scene_tag"])
+        let prevName = str(prev["scene_name"])
         if !tag.isEmpty, tag == prevTag { return true }
         let prevSets = [sceneCore(prevTag), sceneCore(prevName)].filter { !$0.isEmpty }
         let newSets = [sceneCore(tag), sceneCore(name)].filter { !$0.isEmpty }
@@ -432,14 +1231,5 @@ enum StoryLogic {
             }
         }
         return false
-    }
-
-    // MARK: - Regex helper
-
-    private static func replace(_ s: String, pattern: String, with template: String,
-                                flags: NSRegularExpression.Options = []) -> String {
-        guard let re = try? NSRegularExpression(pattern: pattern, options: flags) else { return s }
-        let range = NSRange(s.startIndex..., in: s)
-        return re.stringByReplacingMatches(in: s, options: [], range: range, withTemplate: template)
     }
 }

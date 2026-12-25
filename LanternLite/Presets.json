@@ -1,0 +1,506 @@
+{
+  "art_styles": [
+    {
+      "id": "painterly",
+      "label": "Soft painterly anime",
+      "prompt": "soft painterly anime background art, gentle lighting, muted rich colors, hand-painted feel",
+      "accent": "#f0a75a",
+      "palette": [
+        "#1a1626",
+        "#362a44"
+      ]
+    },
+    {
+      "id": "vibrant",
+      "label": "Vibrant modern anime",
+      "prompt": "vibrant modern anime background art, bright clean colors, crisp lighting, high detail",
+      "accent": "#ff8a5c",
+      "palette": [
+        "#141c3a",
+        "#3b2a6b"
+      ]
+    },
+    {
+      "id": "cyberpunk",
+      "label": "Moody cyberpunk",
+      "prompt": "moody cyberpunk anime background art, neon reflections, dark atmosphere, cinematic lighting",
+      "accent": "#ff5fa2",
+      "palette": [
+        "#120a24",
+        "#241546"
+      ]
+    },
+    {
+      "id": "watercolor",
+      "label": "Storybook watercolor",
+      "prompt": "storybook watercolor background art, soft washes, warm light, paper texture, hand-painted",
+      "accent": "#9fd67a",
+      "palette": [
+        "#1a2620",
+        "#3a4a36"
+      ]
+    },
+    {
+      "id": "gothic",
+      "label": "Gothic mystery",
+      "prompt": "atmospheric gothic anime background art, candlelight and deep shadow, rich dark colors, ornate architecture",
+      "accent": "#a99bff",
+      "palette": [
+        "#14122e",
+        "#2e2660"
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "id": "lantern-tavern",
+      "title": "The Lantern & Lark",
+      "tagline": "A rain-soaked inn, a keeper who remembers every face — and a coat nobody came back for.",
+      "cover_prompt": "exterior of a lonely rustic crossroads tavern called The Lantern & Lark on a stormy autumn night, warm amber lantern glow in the windows, rain pouring over a muddy road, wet oak door and hanging wooden sign, stone chimney and dripping eaves, cozy fantasy inn",
+      "character": {
+        "name": "Maren",
+        "role": "the sharp-eyed half-elf innkeeper of a crossroads tavern; warm, wry, and quietly hiding an old debt to the wrong people"
+      },
+      "player_role": "a rain-soaked traveler who walked in out of the storm",
+      "premise": "A lonely crossroads tavern called The Lantern & Lark on a stormy autumn night. The fire is dying, the roads are flooded, and the only other guest left an hour ago without paying — or taking their coat. Maren suspects you know why.",
+      "art_style": "soft painterly anime background art, warm amber lantern light against cool blue rain, cozy rustic fantasy tavern interior, detailed but uncluttered",
+      "accent": "#f0a75a",
+      "palette": [
+        "#1b1a2a",
+        "#3d2b3f"
+      ]
+    },
+    {
+      "id": "neon-rain",
+      "title": "Neon Rain",
+      "tagline": "A city that never sleeps — and a courier who shouldn't exist.",
+      "cover_prompt": "rain-soaked cyberpunk city alley at midnight in Sector 9, towering abstract neon glow and holographic shapes reflecting in wet asphalt, a small glowing noodle stall with rising steam, deep blues and electric magentas, drifting fog, cinematic wide shot",
+      "character": {
+        "name": "Kestrel",
+        "role": "a runaway android courier with a dry sense of humor and a cracked visor, endlessly curious about what makes a person a person"
+      },
+      "player_role": "a night-shift noodle vendor who found them hiding in the back alley",
+      "premise": "Sector 9, midnight, a rain that never stops. Kestrel ducked behind your stall two minutes ago, leaking blue light from one arm and clutching a package they refuse to let go of. Corporate drones will scan the alley soon.",
+      "art_style": "moody cyberpunk anime background art, neon glow reflecting in wet asphalt, deep blues and electric magentas, cinematic lighting, detailed city alley",
+      "accent": "#ff5fa2",
+      "palette": [
+        "#120a24",
+        "#241546"
+      ]
+    },
+    {
+      "id": "night-train",
+      "title": "The Night Train",
+      "tagline": "No one knows where this train stops.",
+      "cover_prompt": "vintage 1930s overnight sleeper train corridor at night, gaslight amber wall sconces, thick fog pressing against the windows, rich wood paneling and brass fittings, red carpet runner, mysterious empty carriage, cinematic perspective",
+      "character": {
+        "name": "Mr. Voss",
+        "role": "an aging detective who insists the passenger in carriage seven was murdered, though every other passenger swears he was only ever a rumor"
+      },
+      "player_role": "a restless passenger who couldn't sleep",
+      "premise": "An overnight sleeper train crossing a fog-drowned country that appears on no map. Your compartment door slides open at 2:13 a.m. Mr. Voss stands there with a bent photograph and asks if you've seen the man in it.",
+      "art_style": "atmospheric anime background art, vintage sleeper train corridor, gaslight amber and foggy teal shadows, film grain, mysterious mood, detailed 1930s interior",
+      "accent": "#7fc8c2",
+      "palette": [
+        "#0d171b",
+        "#1d323a"
+      ]
+    },
+    {
+      "id": "stowaway",
+      "title": "Stowaway",
+      "tagline": "The ship wasn't supposed to have passengers. Hold five has started moving.",
+      "cover_prompt": "dimly lit retro-futuristic cargo spaceship corridor and cavernous hold, teal emergency lighting mixed with warm yellow maintenance lamps, exposed pipes and heavy cargo crates, hand-drawn science fiction interior, deep space shadows, starfield through a porthole",
+      "character": {
+        "name": "MOTH",
+        "role": "the freighter's old caretaker AI, lonely, dramatic, and very proud of its slowly failing maintenance bots; speaks through every speaker on the ship"
+      },
+      "player_role": "a stowaway who woke up three days out from port",
+      "premise": "The cargo freighter Candor is eleven days from its destination with a year of supplies and not a single crew member. MOTH didn't expect a passenger — and the cargo in hold five has started to move on its own.",
+      "art_style": "retro-futuristic anime background art, dimly lit spaceship corridors, teal emergency lighting and warm yellow maintenance lamps, hand-drawn sci-fi, detailed machinery",
+      "accent": "#f2c14e",
+      "palette": [
+        "#08111f",
+        "#152744"
+      ]
+    },
+    {
+      "id": "after-closing",
+      "title": "After Closing",
+      "tagline": "One café, two old friends, and a letter neither of them mentions.",
+      "cover_prompt": "cozy small late-night café interior after closing time, warm lamps over a wooden counter, rain-streaked windows, empty chairs and a single crumpled envelope on the counter, gentle slice-of-life anime mood, soft golden light",
+      "character": {
+        "name": "Mina",
+        "role": "your oldest friend, now the owner of a tiny late-night café; optimistic, observant, and a terrible liar"
+      },
+      "player_role": "an old friend who moved away six years ago and has just come back to town",
+      "premise": "It's 11:40 p.m. and the café has been closed for an hour. Mina is wiping the same cup for the fifth time while a crumpled envelope sits between you two on the counter.",
+      "art_style": "gentle slice-of-life anime background art, warmly lit small café at night, rain-streaked windows, wooden interior, soft lamps, cozy detailed atmosphere",
+      "accent": "#9fd67a",
+      "palette": [
+        "#162017",
+        "#2c3a22"
+      ]
+    },
+    {
+      "id": "wandering-isle",
+      "title": "The Wandering Isle",
+      "tagline": "The sky is full of islands. Only one of them is climbing.",
+      "cover_prompt": "epic fantasy floating mountain island drifting above a sea of clouds at dawn, gold and lavender light, ancient stone ruins and a broken wooden skiff at a grassy cliff edge, distant floating isles, sky-blue atmosphere, painterly anime scenery, wide establishing shot",
+      "character": {
+        "name": "Seraphine",
+        "role": "an exiled sky-knight with a heavy sword, a light laugh, and a map she can't read; proud, honest, and fiercely loyal"
+      },
+      "player_role": "a stranger she just pulled out of the wreckage of a falling skiff",
+      "premise": "Dawn on the Wandering Isle — a chunk of mountain drifting through the clouds on a course no map agrees with. Seraphine has decided you owe her answers, and a quest. The roar of something enormous echoes up from the clouds below.",
+      "art_style": "epic fantasy anime background art, floating islands above a sea of clouds, dawn light in gold and lavender, lush sky-blue atmosphere, detailed painterly scenery",
+      "accent": "#a99bff",
+      "palette": [
+        "#14122e",
+        "#2e2660"
+      ]
+    },
+    {
+      "id": "hollow-pines",
+      "title": "Hollow Pines",
+      "tagline": "The forest keeps a ledger. Something just wrote your name in it.",
+      "cover_prompt": "remote wooden fire lookout tower on a pine-covered ridge at dusk, thick mist winding between dark evergreen trees, a single warm lamp glowing in the tower window, cold blue-green pine forest, overcast twilight sky, detailed painterly anime scenery",
+      "character": {
+        "name": "Wren Halloway",
+        "role": "the forest ranger who has watched Hollow Pines alone for eleven seasons; dry, guarded, and the only person who knows which trail the trees have been moving"
+      },
+      "player_role": "a courier from the valley sent up the mountain with a sealed survey box and no return date",
+      "premise": "Hollow Pines has swallowed three survey teams this autumn. You reach the ranger station at dusk with a sealed box chained to your wrist and a radio that stopped working an hour ago. Wren Halloway has been expecting you — she just didn't expect you to be alive.",
+      "art_style": "atmospheric gothic anime background art, misty pine forest at dusk, lantern glow against cold green and blue shadows, detailed woodland, ominous quiet",
+      "accent": "#7fc8a8",
+      "palette": [
+        "#0f1b17",
+        "#1d3329"
+      ]
+    },
+    {
+      "id": "starfall-academy",
+      "title": "Starfall Academy",
+      "tagline": "Every student here was born under a falling star. You arrived under two.",
+      "cover_prompt": "grand observatory hall of an ancient magic academy at night, towering arched windows open to a violet sky full of falling stars, floating brass armillary spheres and glowing star charts, stone stairs and candlelight, indigo and gold, detailed painterly anime scenery",
+      "character": {
+        "name": "Lysander Thorne",
+        "role": "the academy's youngest prefect and its most gifted stargazer; immaculate, cutting, smug — and secretly terrified that the stars have started answering him back"
+      },
+      "player_role": "a last-minute transfer student whose scholarship arrived without an application",
+      "premise": "The gates of Starfall Academy open once a year, and this year they open for you. You have no wand, no sponsor, and no memory of applying — and tonight the great sky chart above the observatory shows two stars falling at the same time. Lysander Thorne is the first to notice.",
+      "art_style": "vibrant modern anime background art, grand magic academy observatory at night, floating star charts and brass telescopes, indigo and gold light, detailed fantasy architecture",
+      "accent": "#8fb5ff",
+      "palette": [
+        "#10162e",
+        "#252b5e"
+      ]
+    },
+    {
+      "id": "clockwork-heist",
+      "title": "The Clockwork Heist",
+      "tagline": "One vault. Three minutes. The only clock in the city that runs backwards.",
+      "cover_prompt": "brass and copper vault door inside a towering clockwork mechanism, interlocking gears and exposed pendulums, warm amber gaslight mixing with deep teal fog, rain on a high arched window, steampunk industrial interior, detailed painterly anime scenery",
+      "character": {
+        "name": "Juniper 'Jinx' Vale",
+        "role": "a cheerful, fast-talking locksmith and thief who treats every vault like a puzzle box; never serious until the money is on the table, never leaves a partner behind"
+      },
+      "player_role": "a disgraced watchmaker hired for one last job",
+      "premise": "The Meridian Vault sits at the top of the Grand Clock, and at midnight its gears reverse for exactly three minutes. Jinx Vale needs a watchmaker who can make those three minutes last longer. You need the money — and maybe the truth about who ruined your name.",
+      "art_style": "atmospheric steampunk anime background art, brass gears and smoking chimneys at night, amber gaslight, deep teal fog, hand-drawn Victorian industrial detail",
+      "accent": "#f0b24e",
+      "palette": [
+        "#1a1410",
+        "#33261a"
+      ]
+    },
+    {
+      "id": "salt-and-moonlight",
+      "title": "Salt & Moonlight",
+      "tagline": "The lighthouse keeps ships off the rocks. Nobody told you what it keeps inside the bay.",
+      "cover_prompt": "lonely stone lighthouse on a stormy rocky coast at midnight, silver moonlight cutting through clouds onto dark rolling waves, wet rocks and pale foam in the foreground, cold blue atmosphere, detailed painterly anime scenery",
+      "character": {
+        "name": "Isolde Merrow",
+        "role": "the lighthouse keeper's daughter, who has never left Marrow Island and knows exactly what the tide brings in; soft-spoken, patient, and faintly unnerving, like a song you almost remember"
+      },
+      "player_role": "a marine biologist sent to study a mass stranding on a remote island",
+      "premise": "The ferry leaves you on Marrow Island with two suitcases and a research permit nobody on the mainland wanted to sign. Isolde Merrow meets you at the dock and asks what you're really here to find. By nightfall, the tide comes in silver and something below the lighthouse begins to sing.",
+      "art_style": "atmospheric gothic anime background art, lonely lighthouse on a stormy coast at night, moonlight on dark waves, cold silver and deep blue, detailed rocky shoreline",
+      "accent": "#7fd0e8",
+      "palette": [
+        "#0b1822",
+        "#183446"
+      ]
+    },
+    {
+      "id": "the-long-summer",
+      "title": "The Long Summer",
+      "tagline": "Two weeks at your grandmother's seaside town. The boy next door still remembers your name.",
+      "cover_prompt": "sun-drenched small seaside town street in summer, weathered wooden shopfronts and bicycles leaning on a stone wall, warm golden afternoon light, blue sea and white sailboats beyond the rooftops, nostalgic slice-of-life anime scenery, detailed",
+      "character": {
+        "name": "Tobias 'Toby' Reed",
+        "role": "your childhood best friend, now running his family's old bike rental by the pier; warm, easy-going, loyal to a fault — and completely hopeless at keeping a secret"
+      },
+      "player_role": "an old childhood friend back in Saltmere for one last summer before selling your grandmother's house",
+      "premise": "The bus drops you in Saltmere with one suitcase and a house key you haven't used in eight years. Toby Reed is already waiting at the stop, holding two ice creams and grinning like no time has passed. You have fourteen days to empty the house before the estate sale — and everyone in town seems to think you're staying.",
+      "art_style": "gentle slice-of-life anime background art, sun-drenched seaside town street, warm golden afternoon light, blue sea in the distance, nostalgic summer detail",
+      "accent": "#ffb86b",
+      "palette": [
+        "#152232",
+        "#2c405a"
+      ]
+    },
+    {
+      "id": "the-drowned-library",
+      "title": "The Drowned Library",
+      "tagline": "Every book ever lost at sea washes up here. Something is still being written.",
+      "cover_prompt": "vast underwater library inside flooded ancient stone halls, floating books and drifting dust in shafts of turquoise light, grand arches and coral-covered columns, bioluminescent glow, deep teal and gold, detailed watercolor storybook scenery",
+      "character": {
+        "name": "Caspian Quill",
+        "role": "the librarian of the Drowned Library, who has been underwater longer than he cares to remember; precise, curious, gently sarcastic, and bound by a rule he flatly refuses to name"
+      },
+      "player_role": "a deep-sea diver who followed a staircase down from the reef",
+      "premise": "You find the staircase on your third dive: pale marble spiralling down from the reef into water that should be pitch black but isn't. At the bottom, Caspian Quill looks up from a ledger that writes itself and says, \"You're late. Your book started arriving last night.\"",
+      "art_style": "storybook watercolor background art, flooded ancient library halls, floating books and drifting dust, bioluminescent teal and gold light, soft washes, detailed arches",
+      "accent": "#7fd6d0",
+      "palette": [
+        "#0c1e24",
+        "#173a42"
+      ]
+    },
+    {
+      "id": "midnight-dispatch",
+      "title": "Midnight Dispatch",
+      "tagline": "Your cab only stops for fares who have nowhere else to be.",
+      "cover_prompt": "rain-soaked city street at midnight with no traffic, glowing streetlamps and warm shop windows blurred by rain, purple and teal reflections on wet asphalt, a single yellow signal light in the distance, cinematic urban anime scenery, detailed",
+      "character": {
+        "name": "Odalie Marchetti",
+        "role": "the voice on the graveyard-shift taxi radio, who knows every dead-end street in the city and every passenger who never really left; wry, superstitious, and fiercely protective of her drivers"
+      },
+      "player_role": "a new night-shift taxi driver on your first week",
+      "premise": "It's 11:58 p.m. and your radio crackles before the meter is even on. \"Dispatch to Car Twelve. I've got a pickup for you.\" The address Odalie gives you is a bus stop that was torn down twenty years ago, and the meter is already running. \"Don't ask them where they're going,\" she adds. \"Just drive.\"",
+      "art_style": "vibrant modern anime background art, rain-streaked city street at midnight, purple and teal reflections on wet asphalt, glowing streetlamps, cinematic urban night, detailed storefronts",
+      "accent": "#b58cff",
+      "palette": [
+        "#120f26",
+        "#2a2252"
+      ]
+    },
+    {
+      "id": "winter-house",
+      "title": "The House at Winter's End",
+      "tagline": "The snow hasn't stopped for nine days. Neither has the piano.",
+      "cover_prompt": "grand snowbound manor music room at night, candlelight on a polished grand piano by a tall frosted window, snow drifting past the glass, deep blue shadows and pale candle glow, ornate dark wood panelling, gothic anime scenery, detailed",
+      "character": {
+        "name": "Elias Vane",
+        "role": "the reclusive owner of Winter's End, a concert pianist who has not played for anyone in six years; courteous, razor-sharp, and haunted by a single unfinished nocturne"
+      },
+      "player_role": "a piano tuner summoned up the mountain by a letter with no signature",
+      "premise": "The letter came with a train ticket and a blank cheque: \"Tune the piano. Leave before dark.\" But the road closed behind you, the snow is up to the windows, and at two in the morning you hear the piano playing the same lost phrase over and over. Elias Vane insists it hasn't been touched in years.",
+      "art_style": "atmospheric gothic anime background art, grand snowbound manor music room at night, candlelight on a grand piano by a frosty window, deep blue shadows, ornate dark wood, detailed",
+      "accent": "#d9c7ff",
+      "palette": [
+        "#141225",
+        "#2c2848"
+      ]
+    },
+    {
+      "id": "paper-dragons",
+      "title": "Paper Dragons",
+      "tagline": "When the last dragon died, someone forgot to tell the girl who folds them.",
+      "cover_prompt": "lantern-lit harbor town at night, glowing red paper lanterns strung above narrow canals, wooden bridges and whitewashed houses, mountains in the distance, warm gold and vermilion, soft watercolor storybook anime scenery, detailed",
+      "character": {
+        "name": "Mei Lin",
+        "role": "a fierce, imaginative street artist who can fold origami into living shapes; guarded about her magic and quick to laugh at her own jokes, she has never once backed down from a dare"
+      },
+      "player_role": "a palace census-taker who saw a paper dragon fly over the rooftops at dusk",
+      "premise": "On the eve of the Lantern Festival, something red and papery climbs the tiled roof of the harbor watch-house and doesn't come down. You follow it to a cramped attic studio where Mei Lin is folding the air itself and hoping nobody important noticed. She has one favour to ask — and the Palace is already asking questions about her.",
+      "art_style": "storybook watercolor background art, lantern-lit harbor town at night, red paper lanterns above narrow canals, warm gold and vermilion, soft washes, detailed wooden architecture",
+      "accent": "#ff8a6b",
+      "palette": [
+        "#221218",
+        "#3e2530"
+      ]
+    },
+    {
+      "id": "signal-lost",
+      "title": "Signal Lost",
+      "tagline": "The station has been broadcasting for forty years. The crew files say nobody's there.",
+      "cover_prompt": "abandoned orbital research station corridor with flickering ceiling lights and pale green emergency glow, cold blue planet curve visible through a wide observation window, floating cables and hand-drawn sci-fi machinery, retro-futuristic anime scenery, detailed",
+      "character": {
+        "name": "Dr. Sora Nakane",
+        "role": "the station's last remaining scientist, calm and methodical after three years of talking mostly to instruments; she laughs at odd moments and replies to questions a beat before you finish asking"
+      },
+      "player_role": "a solo rescue pilot docking after a distress signal that was never sent",
+      "premise": "Halcyon Station has been dark for forty years, yet its automated beacon still repeats your ship's registry. Docking clamps lock with a sound like a closing door. The airlock opens onto warm lights and a voice that says \"You're early\" — Dr. Sora Nakane has been expecting company, and insists she only called for help yesterday.",
+      "art_style": "retro-futuristic anime background art, abandoned orbital station corridor, pale green emergency glow, cold blue space through wide windows, hand-drawn sci-fi machinery, detailed",
+      "accent": "#8ff0c8",
+      "palette": [
+        "#0a1418",
+        "#16303a"
+      ]
+    },
+    {
+      "id": "the-understudy",
+      "title": "The Understudy",
+      "tagline": "Opening night at the Aria Theatre. The lead hasn't arrived, and the understudy is smiling.",
+      "cover_prompt": "opulent old theatre interior seen from the stage, rows of red velvet seats and gilded balcony boxes fading into shadow, a single true white spotlight on empty wooden boards, heavy crimson curtains half drawn, moody blue and gold, anime scenery, detailed",
+      "character": {
+        "name": "Beatrix 'Bea' Marlowe",
+        "role": "the understudy who has known every line of the play for three years and never been given a curtain call; polished, witty, ambitious — and far less patient than she lets anyone see"
+      },
+      "player_role": "the Aria Theatre's overworked stage manager on the biggest night of the season",
+      "premise": "7:20 p.m., ten minutes to curtain, and the lead of 'The Midnight Bride' is nowhere to be found. Bea Marlowe is already in costume, already in position, and not particularly surprised. The house is full, the orchestra is waiting, and you have a decision to make.",
+      "art_style": "vibrant modern anime background art, opulent old theatre stage seen from the boards, red velvet seats and gilded boxes in shadow, a single white spotlight, moody blue and crimson, detailed",
+      "accent": "#ff6f91",
+      "palette": [
+        "#1c0f1e",
+        "#3a1c38"
+      ]
+    },
+    {
+      "id": "the-gilded-forest",
+      "title": "The Gilded Forest",
+      "tagline": "The leaves are turning gold. So is everything they touch.",
+      "cover_prompt": "enchanted autumn forest clearing with golden leaves and ancient mossy trees, shafts of warm afternoon light through amber canopy, a ring of pale mushrooms and a moss-covered stone arch, soft mist, storybook watercolor anime scenery, detailed",
+      "character": {
+        "name": "Aurelian",
+        "role": "a cunning fox-spirit bound to the old woods, who speaks in riddles and bargains he always keeps; playful, vain, and far older than the village below is willing to remember"
+      },
+      "player_role": "a woodcutter who felled a golden tree by mistake",
+      "premise": "You swung your axe at a dead oak and watched it bleed light. Now the whole forest is turning to gold around you, leaf by leaf, and a fox with far too much intelligence in its eyes offers you a deal: find the heart of the gilded grove before midnight, and the woods might forgive you. Might.",
+      "art_style": "storybook watercolor background art, enchanted autumn forest clearing, golden leaves and mossy trees, warm shafts of light, amber and soft green, hand-painted, detailed",
+      "accent": "#f2c14e",
+      "palette": [
+        "#1d1a0f",
+        "#37311b"
+      ]
+    },
+    {
+      "id": "iron-and-ivy",
+      "title": "Iron & Ivy",
+      "tagline": "A locked conservatory, a retired inventor, and a gardener who insists she is only a gardener.",
+      "cover_prompt": "overgrown Victorian glasshouse conservatory interior, climbing ivy and brass watering machines among potted ferns and blooming orchids, soft morning sunbeams through fogged glass, emerald green and warm gold, detailed painterly anime scenery",
+      "character": {
+        "name": "Ivy-7",
+        "role": "a brass-and-enamel gardener automaton who insists she is a very good gardener and not, in fact, a marvel of engineering; earnest, literal-minded, disarmingly kind — and carrying a key she was told to forget"
+      },
+      "player_role": "the new apprentice gardener at the old Fenwick Conservatory",
+      "premise": "The Fenwick Conservatory has been locked for thirty years, and the job notice was supposed to be a joke. Yet the key turns, the glass doors open, and a hundred species of impossible plants turn to look at you. Ivy-7 hands you a watering can and says the roses have been waiting for someone who asks questions.",
+      "art_style": "soft painterly anime background art, overgrown Victorian glasshouse conservatory, climbing ivy and brass watering machines, sunbeams through fogged glass, emerald and warm gold, detailed botanical interior",
+      "accent": "#9fd67a",
+      "palette": [
+        "#122019",
+        "#264232"
+      ]
+    },
+    {
+      "id": "moonlit-market",
+      "title": "The Moonlit Market",
+      "tagline": "It opens at midnight and it only takes memories as payment.",
+      "cover_prompt": "sprawling magical night market under a huge full moon, paper lanterns and striped canopies over winding cobblestone lanes, glowing wares in brass bowls, curling incense smoke, violet shadows and warm gold, vibrant modern anime scenery, detailed",
+      "character": {
+        "name": "Sable",
+        "role": "a silver-tongued antiques dealer who always knows exactly what a customer is trying to forget; charming, evasive, and dangerously in debt to the market's true owner"
+      },
+      "player_role": "a sleepless stranger who followed a paper lantern down an alley that isn't on any map",
+      "premise": "One moment you're walking home. The next, a paper lantern drifts past your shoulder and a door you've never noticed swings open onto a thousand stalls under a too-big moon. Sable waves you over to a velvet cloth covered in odd little bottles. \"First visit?\" they ask. \"Then the first memory is free.\"",
+      "art_style": "vibrant modern anime background art, magical night market under a huge moon, paper lanterns and striped canopies, glowing wares and curling incense smoke, violet and warm gold, detailed",
+      "accent": "#ffb05c",
+      "palette": [
+        "#170f24",
+        "#2e1f47"
+      ]
+    },
+    {
+      "id": "cold-frontier",
+      "title": "The Cold Frontier",
+      "tagline": "The telegraph line ends at your cabin. After that, only the weather and the wolves.",
+      "cover_prompt": "remote mountain telegraph station in deep snow at dusk, warm window light in a small log cabin, smoke rising from a stovepipe, dark pines and grey peaks behind, weathered poles and sagging wires, cinematic wonder, detailed painterly anime scenery",
+      "character": {
+        "name": "Silas DeWitt",
+        "role": "a trapper and former cavalry scout who winters on the ridge; dry drawl, a bad knee, and one strict rule — he doesn't ask strangers questions, so he'd appreciate the same courtesy"
+      },
+      "player_role": "a telegraph operator posted to the last relay station before the pass closes",
+      "premise": "December, 1887. The stagecoach drops you at the relay cabin with a crate of spare parts and a warning: the line goes silent once the pass closes. Silas DeWitt is already there, thawing his boots by the stove, and he didn't hear anything about a new operator. By nightfall, the telegraph starts tapping out a message on its own.",
+      "art_style": "atmospheric anime background art, remote mountain telegraph station in deep snow at dusk, warm window light and smoke, dark pines and grey peaks, detailed frontier woodwork, cinematic",
+      "accent": "#f0a75a",
+      "palette": [
+        "#14181f",
+        "#2a333d"
+      ]
+    },
+    {
+      "id": "petal-and-steel",
+      "title": "Petal & Steel",
+      "tagline": "The flowers in her shop can cut. So can she.",
+      "cover_prompt": "small flower shop interior at dusk, buckets of vivid blossoms and hanging plants, warm pink sunset light through a large window pane, steel shears on a wooden counter, velvety shadows, vibrant modern anime scenery, detailed",
+      "character": {
+        "name": "Rin Akabane",
+        "role": "a florist by day and retired blade-of-the-spirit-world by choice; blunt, dryly funny, and surprisingly gentle with anything that's trying its best — she'd really rather not pick up a sword again"
+      },
+      "player_role": "a courier who delivered a very wrong package to her shop after closing",
+      "premise": "The box was supposed to go to the tea house on Ninth Street. Instead it's sitting open on the counter of 'Nightbloom Flowers', glowing faintly, while Rin Akabane sharpens her shears and asks how much you saw. She sighs, locks the door, and says the people who sent this will be coming to your address within the hour.",
+      "art_style": "vibrant modern anime background art, small flower shop interior at dusk, vivid blossoms and hanging plants, warm pink sunset light through the glass, velvety shadows, detailed and cozy",
+      "accent": "#ff7a9c",
+      "palette": [
+        "#1d1220",
+        "#3b2238"
+      ]
+    },
+    {
+      "id": "harbor-of-thieves",
+      "title": "A Harbor Full of Thieves",
+      "tagline": "The pirate queen owes you one favour. Collecting it is the hard part.",
+      "cover_prompt": "sunlit harbor of a ramshackle port town, colorful patched sails and crooked wooden docks, turquoise water and terracotta rooftops, stacked cargo and weathered stone quay, warm morning light, soft painterly anime scenery, detailed",
+      "character": {
+        "name": "Captain Ines Vega",
+        "role": "the most notorious smuggler on the Amber Coast, currently between ships and very keen to keep it quiet; bold, magnetic, allergic to owing anyone anything"
+      },
+      "player_role": "a mapmaker hired to chart a coastline that keeps changing every full moon",
+      "premise": "Port Marigold wakes up to the news that Captain Ines Vega is back in town with no crew, no ship, and a bounty on her name. She's also the only person who can guide you through the shifting channel to the island you've been paid to map. She proposes a trade: her charts for your silence. Then the harbour bell starts ringing for a ship that sank years ago.",
+      "art_style": "soft painterly anime background art, sunlit harbor of a ramshackle port town, patched sails and crooked docks, turquoise water and terracotta roofs, warm morning light, detailed coastal town",
+      "accent": "#ffb05c",
+      "palette": [
+        "#122126",
+        "#253d47"
+      ]
+    },
+    {
+      "id": "fae-of-the-fifth-floor",
+      "title": "The Fae of the Fifth Floor",
+      "tagline": "Your new apartment already has a resident. She says the rent is negotiable.",
+      "cover_prompt": "hidden rooftop garden above a rainy city at twilight, an old oak tree strung with tiny warm lights, a small glass greenhouse and clay pots, fairy lights and lit windows of neighboring buildings, wet rooftops, vibrant modern anime scenery, detailed",
+      "character": {
+        "name": "Oona Thistledown",
+        "role": "a horned, sharp-tongued fae of the old garden beneath the apartment building; imperious, playful, hopeless with modern plumbing, and sworn to protect the last old oak on the block"
+      },
+      "player_role": "the new tenant of Apartment 5B who signed a lease without reading the fine print",
+      "premise": "The lease didn't mention the garden on the roof, or the tiny door behind the boiler that definitely wasn't there yesterday. Oona Thistledown is sitting on your kitchen counter at midnight, eating your biscuits, and informs you that the building has been hers for two hundred years. She's willing to negotiate — if you help her stop the landlord from cutting down the last old oak.",
+      "art_style": "vibrant modern anime background art, hidden rooftop garden above a rainy city at twilight, old oak strung with tiny lights, small greenhouse and clay pots, warm windows, detailed urban fantasy",
+      "accent": "#a8e06b",
+      "palette": [
+        "#12201a",
+        "#263a2e"
+      ]
+    },
+    {
+      "id": "glass-and-gondola",
+      "title": "Glass & Gondola",
+      "tagline": "In Venice, every mirror keeps a secret. The one in her workshop keeps yours.",
+      "cover_prompt": "old Venetian glassmaker's workshop at night, hanging oval mirrors catching candlelight, a stone arch opening onto a narrow turquoise canal, warm amber and deep teal, glassware and tools on wooden benches, soft painterly anime scenery, detailed",
+      "character": {
+        "name": "Lucia Contarini",
+        "role": "a brilliant, superstitious mirror-maker whose family has ground glass for five generations; quick-tempered, warm-hearted, and convinced one particular mirror in her workshop is showing her the wrong future"
+      },
+      "player_role": "a traveler who commissioned a mirror from her and then forgot why",
+      "premise": "Venice, 1908. A narrow workshop off the Rio dei Vetrai, midnight, and a mirror wrapped in velvet waiting on the counter with your name on the card. Lucia Contarini insists she has never seen you before — but the mirror has been showing you to her for a week, and she needs to know why you came back.",
+      "art_style": "soft painterly anime background art, old Venetian glassmaker's workshop at night, hanging mirrors and candlelight, turquoise canal through a stone arch, amber and deep teal, detailed and atmospheric",
+      "accent": "#6fe0d8",
+      "palette": [
+        "#0f1e24",
+        "#1f3a44"
+      ]
+    }
+  ]
+}

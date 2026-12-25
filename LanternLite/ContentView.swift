@@ -139,11 +139,17 @@ struct ContentView: View {
 
     private var setupView: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("LOCAL \u{00B7} VISUAL NOVEL").font(.caption2.weight(.bold)).tracking(1.6).foregroundStyle(accent)
-            Text("Stories painted on your own machine.").font(.system(size: 34, weight: .heavy)).foregroundStyle(.white)
-            Text("First, bring the model over from your PC. Lantern Lite needs the same qwen35rp:q4 GGUF (about 5.4 GB) once over Wi-Fi; after that it runs fully offline.")
-                .font(.footnote).foregroundStyle(.white.opacity(0.65))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("LOCAL \u{00B7} VISUAL NOVEL").font(.caption2.weight(.bold)).tracking(1.6).foregroundStyle(accent)
+                Text("Stories painted on your own machine.").font(.system(size: 34, weight: .heavy)).foregroundStyle(.white)
+                Text("First, bring the model over from your PC. Lantern Lite needs the same qwen35rp:q4 GGUF (about 5.4 GB) once over Wi-Fi; after that it runs fully offline.")
+                    .font(.footnote).foregroundStyle(.white.opacity(0.65))
+            }
+            setupForm
         }
+    }
+
+    private var setupForm: some View {
         VStack(alignment: .leading, spacing: 14) {
             field("Lantern server on your Wi-Fi") {
                 TextField("http://192.168.1.186:7777", text: $serverURL)

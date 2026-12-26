@@ -72,25 +72,21 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            hero
-            pillsRow
-            searchBar
-            choosePanel.id("sec-starters")
-            createPanel
-            savedPanel.id("sec-saved")
-            syncToggle.id("sec-sync")
-            if showSyncCard { syncCard }
-            importRow.id("sec-import")
-            Text("Private by design \u{00B7} 100% local")
-                .font(.caption).foregroundStyle(.white.opacity(0.4))
-                .frame(maxWidth: .infinity)
-                .padding(.top, 6)
-        }
-        .noImplicitAnimations()
-        .fullScreenCover(item: $detailTarget) { target in
-            StoryDetailView(library: library, target: target) { story in
-                onOpenStory(story)
+        ZStack {
+            libraryContent
+                .noImplicitAnimations()
+            // Story details page floats in over the start screen with a zoom + fade (was a plain
+            // fullScreenCover) and zooms back out on Back / after Begin.
+            if let target = detailTarget {
+                StoryDetailView(library: library, target: target, onStart: { story in
+                    detailTarget = nil
+                    onOpenStory(story)
+                }, onClose: {
+                    closeDetail()
+                })
+                .zIndex(5)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.95)),
+                                        removal: .opacity.combined(with: .scale(scale: 0.97))))
             }
         }
         .confirmationDialog(
@@ -119,6 +115,33 @@ struct LibraryView: View {
             }
         }
         .task { refreshStatus() }
+    }
+
+    private var libraryContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            hero
+            pillsRow
+            searchBar
+            choosePanel.id("sec-starters")
+            createPanel
+            savedPanel.id("sec-saved")
+            syncToggle.id("sec-sync")
+            if showSyncCard { syncCard }
+            importRow.id("sec-import")
+            Text("Private by design \u{00B7} 100% local")
+                .font(.caption).foregroundStyle(.white.opacity(0.4))
+                .frame(maxWidth: .infinity)
+                .padding(.top, 6)
+        }
+    }
+
+    private func presentDetail(_ target: StoryDetailTarget) {
+        guard detailTarget == nil else { return }
+        withAnimation(.easeInOut(duration: 0.30)) { detailTarget = target }
+    }
+
+    private func closeDetail() {
+        withAnimation(.easeInOut(duration: 0.24)) { detailTarget = nil }
     }
 
     // MARK: Hero
@@ -300,7 +323,7 @@ struct LibraryView: View {
 
     private var createPanel: some View {
         Button {
-            showNewStory = true
+            withAnimation(.easeInOut(duration: 0.30)) { showNewStory = true }
         } label: {
             panelHeader("Create your own story", "Characters, art, features & model \u{2014} everything in one place", open: nil, chevron: "chevron.right")
         }
@@ -363,7 +386,7 @@ struct LibraryView: View {
         let tint = Color(hex: storyString(p["accent"]), fallback: accent)
         return Button {
             // Like the PC: a starter card opens the story details page first.
-            detailTarget = .preset(p)
+            presentDetail(.preset(p))
         } label: {
             starterCardLabel(pid: pid, title: title, tagline: tagline, tint: tint)
         }
@@ -437,7 +460,7 @@ struct LibraryView: View {
     private func continueCard(_ s: StorySummary) -> some View {
         let tint = Color(hex: s.accent ?? "", fallback: accent)
         return Button {
-            detailTarget = .story(s.id)
+            presentDetail(.story(s.id))
         } label: {
             HStack(spacing: 12) {
                 storyThumb(s, accent: tint, size: 54, radius: 12)
@@ -463,7 +486,7 @@ struct LibraryView: View {
         let tint = Color(hex: s.accent ?? "", fallback: accent)
         return HStack(spacing: 10) {
             Button {
-                detailTarget = .story(s.id)
+                presentDetail(.story(s.id))
             } label: {
                 HStack(spacing: 10) {
                     storyThumb(s, accent: tint, size: 42, radius: 9)

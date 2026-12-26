@@ -24,7 +24,8 @@ struct StoryDetailView: View {
     @ObservedObject private var images = ImageStore.shared
     let target: StoryDetailTarget
     let onStart: ([String: Any]) -> Void
-    @Environment(\.dismiss) private var dismiss
+    /// Closes the page (LibraryView animates the overlay out).
+    let onClose: () -> Void
 
     @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
     @AppStorage("lantern.autoCharacters") private var autoCharacters = true
@@ -260,14 +261,14 @@ struct StoryDetailView: View {
             .padding(.horizontal, 10)
             .padding(.top, 6)
             .padding(.bottom, 8)
+            .noImplicitAnimations()
         }
-        .noImplicitAnimations()
         .preferredColorScheme(.dark)
         .onAppear(perform: onLoaded)
         .confirmationDialog("Delete \u{201C}\(title)\u{201D} from this phone?", isPresented: $showDelete, titleVisibility: .visible) {
             Button("Delete story", role: .destructive) {
                 if let sid = target.storyID { library.deleteStory(id: sid) }
-                dismiss()
+                onClose()
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -328,7 +329,7 @@ struct StoryDetailView: View {
 
     private var heroTopRow: some View {
         HStack(spacing: 8) {
-            Button { dismiss() } label: {
+            Button { onClose() } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "arrow.left").font(.caption.weight(.bold))
                     Text("Back").font(.caption.weight(.semibold))
@@ -624,7 +625,7 @@ struct StoryDetailView: View {
             Text(footNote).font(.caption2).foregroundStyle(.white.opacity(0.5))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
-                Button { dismiss() } label: {
+                Button { onClose() } label: {
                     Text("Back").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Capsule().fill(Color.white.opacity(0.075)))
@@ -709,11 +710,11 @@ struct StoryDetailView: View {
                                                      characterImages: imgs, playerPronouns: "") else { return }
             library.storeStory(s)
             onStart(s)
-            dismiss()
+            onClose()
         } else {
             guard let sid = target.storyID, let d = library.storyDict(id: sid) ?? (story.isEmpty ? nil : story) else { return }
             onStart(d)
-            dismiss()
+            onClose()
         }
     }
 

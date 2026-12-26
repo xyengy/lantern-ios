@@ -8,8 +8,9 @@ import UIKit
 struct NewStoryView: View {
     @ObservedObject var library: LibraryStore
     @ObservedObject private var images = ImageStore.shared
+    /// Closes the creator (ContentView animates the overlay out).
+    let onClose: () -> Void
     let onCreated: ([String: Any]) -> Void
-    @Environment(\.dismiss) private var dismiss
 
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.pronouns") private var playerPronouns = ""
@@ -121,7 +122,7 @@ struct NewStoryView: View {
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             }
             Spacer(minLength: 8)
-            Button { dismiss() } label: {
+            Button { onClose() } label: {
                 Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
                     .glassCircle(size: 32, tintOpacity: 0.36)
             }
@@ -453,7 +454,7 @@ struct NewStoryView: View {
                 Text(warning).font(.caption2).foregroundStyle(lanternRed)
             }
             HStack(spacing: 10) {
-                Button { dismiss() } label: {
+                Button { onClose() } label: {
                     Text("Cancel").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(Capsule().fill(Color.white.opacity(0.075)))
@@ -506,7 +507,7 @@ struct NewStoryView: View {
             playerPronouns: playerPronouns,
             coverImage: coverRef, backgroundImage: bgRef, characterImage: charRef)
         onCreated(story)
-        dismiss()
+        onClose()
     }
 
     // MARK: Media upload / AI draft painting

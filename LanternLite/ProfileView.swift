@@ -7,9 +7,11 @@ struct ProfileView: View {
     @ObservedObject var library: LibraryStore
     @ObservedObject var store: ModelStore
     @ObservedObject var runner: LlamaRunner
+    /// Closes the dialog (set by ContentView, which animates the overlay out).
+    let onClose: () -> Void
     @ObservedObject private var images = ImageStore.shared
     @StateObject private var onDevice = OnDeviceImageEngine.shared
-    @Environment(\.dismiss) private var dismiss
+    @State private var cardIn = false
 
     @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
     @AppStorage("lantern.fontSize") private var fontSize = 16.0
@@ -94,49 +96,21 @@ struct ProfileView: View {
     }
 
     var body: some View {
+        // Windows profile dialog: the page behind stays visible, blurred + dimmed, with the dark
+        // glass card floating on top (spring scale-in on open; ContentView fades it out).
         ZStack {
-            LanternBackdrop(mood: mood, blobs: true)
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Your profile").font(.title3.weight(.bold)).foregroundStyle(.white)
-                    Spacer()
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
-                            .glassCircle(size: 32, tintOpacity: 0.36)
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                    .accessibilityIdentifier("profile-close")
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
+            ProfileDialogBackdrop()
+                .ignoresSafeArea()
+            dialogCard
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
                 .padding(.bottom, 8)
-
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 10) {
-                            identityCard.id("profile-top")
-                            if !openTile.isEmpty { expandedCard.id("profile-expanded-" + openTile) }
-                            tileGrid
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 16)
-                        .dismissKeyboardOnTap()
-                        .noImplicitAnimations()
-                    }
-                    .scrollDismissesKeyboard(.immediately)
-                    .noImplicitAnimations()
-                    .onAppear { uitestOpenProfileTile(proxy) }
-                }
-
-                footer
-            }
-            .dismissKeyboardOnTap()
+                .scaleEffect(cardIn ? 1 : 0.92)
+                .opacity(cardIn ? 1 : 0)
         }
-        .noImplicitAnimations()
         .preferredColorScheme(.dark)
         .onAppear {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { cardIn = true }
             loadPersonas()
             if !ioLoaded {
                 ioLoaded = true
@@ -154,6 +128,67 @@ struct ProfileView: View {
         } message: {
             Text("Name, pronouns, accent, fonts, mood, toggles and image options go back to the PC defaults.")
         }
+    }
+
+    // MARK: Dialog card (PC `.modal-card`: dark glass, rounded, hairline border, deep shadow)
+
+    private var dialogCard: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Your profile").font(.title3.weight(.bold)).foregroundStyle(.white)
+                Spacer()
+                Button {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                        .staticGlassCircle(size: 32, tintOpacity: 0.36)
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("profile-close")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        identityCard.id("profile-top")
+                        if !openTile.isEmpty { expandedCard.id("profile-expanded-" + openTile) }
+                        tileGrid
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 12)
+                    .dismissKeyboardOnTap()
+                    .noImplicitAnimations()
+                }
+                .scrollDismissesKeyboard(.immediately)
+                .noImplicitAnimations()
+                .onAppear { uitestOpenProfileTile(proxy) }
+            }
+
+            footer
+        }
+        .background(
+            ZStack {
+                // Solid-ish dark panel: one blur layer (the backdrop) is enough, a second live
+                // material behind the scrolling settings list would re-blur every frame.
+                Color(red: 24.0 / 255.0, green: 24.0 / 255.0, blue: 30.0 / 255.0).opacity(0.90)
+                LinearGradient(colors: [Color.white.opacity(0.055), Color.clear],
+                               startPoint: .top, endPoint: .center)
+            }
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+        )
+        .background(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color.black.opacity(0.02))
+                .shadow(color: .black.opacity(0.55), radius: 28, x: 0, y: 16)
+        )
+        .dismissKeyboardOnTap()
     }
 
     /// Screenshot loop: `-lantern.uitest.profile <tile>[:bottom]` opens that tile and brings the
@@ -315,14 +350,14 @@ struct ProfileView: View {
             HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(t.title).font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
-                    Text(t.sub).font(.caption2).foregroundStyle(.white.opacity(0.55)).lineLimit(2)
+                    Text(t.sub).font(.caption2).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.5))
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
+            .padding(11)
+            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
             .background(panelBg)
         }
         .buttonStyle(.plain)
@@ -1284,16 +1319,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 3.5" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 3.6" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 3.5 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 3.6 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v3.5")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v3.6")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1359,7 +1394,7 @@ struct ProfileView: View {
                 if let payload = mergedProfilePayload() {
                     Task { await library.pushProfile(payload) }
                 }
-                dismiss()
+                onClose()
             } label: {
                 Text("Done").font(.caption.weight(.bold)).foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
                     .padding(.horizontal, 22).padding(.vertical, 10)
@@ -1502,5 +1537,20 @@ struct RainbowSlider: View {
         case 4: return (t, 0, 0.95)
         default: return (0.95, 0, q)
         }
+    }
+}
+
+/// PC `.modal-backdrop`: the page behind the profile dialog stays visible through a heavy blur +
+/// dim. Real blur material on device; `-lantern.uitest` uses solid dark glass for fast snapshots.
+private struct ProfileDialogBackdrop: View {
+    var body: some View {
+        ZStack {
+            Rectangle().fill(lanternUITestMode ? AnyShapeStyle(glassDark) : AnyShapeStyle(.regularMaterial))
+            glassDark.opacity(lanternUITestMode ? 0.72 : 0.46)
+            LinearGradient(colors: [Color.black.opacity(0.10), Color.black.opacity(0.32)],
+                           startPoint: .top, endPoint: .bottom)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { } // swallow taps so the page behind doesn't react
     }
 }

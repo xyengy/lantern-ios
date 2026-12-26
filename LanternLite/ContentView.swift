@@ -174,32 +174,30 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             if storyActive {
-                StoryScreenView(player: player, runner: runner, library: library, store: store, inStory: $inStory)
-                    .transition(.opacity)
+                StoryScreenView(player: player, runner: runner, library: library, store: store,
+                                inStory: $inStory, onOpenProfile: presentProfile)
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94)),
+                                            removal: .opacity.combined(with: .scale(scale: 1.06))))
+                    .zIndex(1)
             } else {
-                LanternBackdrop(mood: backdropMood, blobs: true, blobAccent: accent)
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            topBar
-                            if needsModelFile {
-                                setupView
-                            } else {
-                                modelView
-                            }
-                        }
-                        .padding(.horizontal, 18)
-                        .padding(.top, 10)
-                        .padding(.bottom, 44)
-                        .dismissKeyboardOnTap()
-                    }
-                    .scrollDismissesKeyboard(.immediately)
-                    .onAppear { uitestScrollStart(proxy) }
+                startScreen
+                    .transition(.opacity)
+                    .zIndex(0)
+            }
+            if showNewStory {
+                NewStoryView(library: library, onClose: { closeNewStory() }) { story in
+                    closeNewStory(then: { openStory(story) })
                 }
+                .zIndex(15)
+                .transition(.opacity.combined(with: .scale(scale: 0.95)))
+            }
+            if showProfile {
+                ProfileView(library: library, store: store, runner: runner, onClose: { closeProfile() })
+                    .zIndex(20)
+                    .transition(.opacity)
             }
         }
         .preferredColorScheme(.dark)
-        .noImplicitAnimations()
         .task {
             player.library = library
             if !library.savedToken.isEmpty { await library.fetchProfile() }
@@ -220,14 +218,49 @@ struct ContentView: View {
                 pendingOpeningID = nil
             }
         }
-        .fullScreenCover(isPresented: $showNewStory) {
-            NewStoryView(library: library) { story in
-                openStory(story)
+    }
+
+    /// Start page: backdrop + scroll content. Kept as its own view so the root ZStack can
+    /// cross-fade / zoom it against the in-game screen.
+    private var startScreen: some View {
+        ZStack {
+            LanternBackdrop(mood: backdropMood, blobs: true, blobAccent: accent)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        topBar
+                        if needsModelFile {
+                            setupView
+                        } else {
+                            modelView
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 10)
+                    .padding(.bottom, 44)
+                    .dismissKeyboardOnTap()
+                }
+                .scrollDismissesKeyboard(.immediately)
+                .onAppear { uitestScrollStart(proxy) }
             }
         }
-        .fullScreenCover(isPresented: $showProfile) {
-            ProfileView(library: library, store: store, runner: runner)
-        }
+    }
+
+    // MARK: Overlay presentation (profile dialog, story creator)
+
+    private func presentProfile() {
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { showProfile = true }
+    }
+
+    private func closeProfile() {
+        withAnimation(.easeInOut(duration: 0.24)) { showProfile = false }
+    }
+
+    /// Creator overlay: animate it out, then run `after` (e.g. open the story just created).
+    private func closeNewStory(then after: (() -> Void)? = nil) {
+        withAnimation(.easeInOut(duration: 0.26)) { showNewStory = false }
+        guard let after else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { after() }
     }
 
     /// Screenshot loop only: scroll the start page to a section without synthesizing gestures
@@ -254,7 +287,7 @@ struct ContentView: View {
     private func openStory(_ story: [String: Any]) {
         guard player.open(story) else { return }
         library.storeStory(story)
-        withoutAnimation { inStory = true }
+        withAnimation(.easeInOut(duration: 0.42)) { inStory = true }
         let sid = storyString(story["id"])
         if !sid.isEmpty { UserDefaults.standard.set(sid, forKey: "lantern.lastStoryID") }
         let pid = storyString(story["preset_id"])
@@ -296,7 +329,7 @@ struct ContentView: View {
             }
             Spacer()
             Button {
-                showProfile = true
+                presentProfile()
             } label: {
                 HStack(spacing: 6) {
                     Text(avatarEmoji)

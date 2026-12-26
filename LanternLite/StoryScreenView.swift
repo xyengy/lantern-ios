@@ -10,6 +10,8 @@ struct StoryScreenView: View {
     @ObservedObject var library: LibraryStore
     @ObservedObject var store: ModelStore
     @Binding var inStory: Bool
+    /// Opens the profile dialog at the root (ContentView), on top of the story screen.
+    let onOpenProfile: () -> Void
 
     @StateObject private var director = ImageDirector()
     @ObservedObject private var images = ImageStore.shared
@@ -30,7 +32,6 @@ struct StoryScreenView: View {
     @State private var showSaves = false
     @State private var showSettings = false
     @State private var showScene = false
-    @State private var showProfile = false
     @State private var showMenu = false
     @State private var photoItem: PhotosPickerItem?
     @FocusState private var inputFocused: Bool
@@ -332,9 +333,6 @@ struct StoryScreenView: View {
         .sheet(isPresented: $showSettings) { StorySettingsView(player: player, runner: runner, inStory: $inStory).noImplicitAnimations().glassSheet() }
         .sheet(isPresented: $showScene) { SceneSettingsView(player: player, library: library).noImplicitAnimations().glassSheet() }
         .sheet(isPresented: $showMenu) { gameMenu.noImplicitAnimations().glassSheet() }
-        .fullScreenCover(isPresented: $showProfile) {
-            ProfileView(library: library, store: store, runner: runner)
-        }
     }
 
     // MARK: Backdrop
@@ -403,6 +401,12 @@ struct StoryScreenView: View {
         .allowsHitTesting(false)
     }
 
+    /// Leave the story with a zoom + fade (ContentView animates the start screen back in).
+    private func closeStory() {
+        inputFocused = false
+        withAnimation(.easeInOut(duration: 0.36)) { inStory = false }
+    }
+
     // MARK: Top bar
 
     private var topBar: some View {
@@ -410,7 +414,7 @@ struct StoryScreenView: View {
             circleButton("line.3.horizontal", id: "story-menu", action: { showMenu = true })
             circleButton("house", id: "story-home", action: {
                 guard !busyNow else { return }
-                withoutAnimation { inStory = false }
+                closeStory()
             }, disabled: busyNow)
             HStack(spacing: 5) {
                 Circle().fill(accent).frame(width: 6, height: 6)
@@ -427,7 +431,7 @@ struct StoryScreenView: View {
             }
             .padding(.leading, 5).padding(.trailing, 9).padding(.vertical, 6)
             .glassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
-            .onTapGesture { showProfile = true }
+            .onTapGesture { onOpenProfile() }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("story-profile")
@@ -1104,7 +1108,7 @@ struct StoryScreenView: View {
                 menuRow("play.fill", "Resume", "Back to the story", id: "menu-resume") { showMenu = false }
                 menuRow("chevron.left", "Library", busyNow ? "Hold on \u{2014} the story is still writing." : "Back to your stories", id: "menu-library") {
                     guard !busyNow else { return }
-                    showMenu = false; withoutAnimation { inStory = false }
+                    showMenu = false; closeStory()
                 }
                 menuRow("text.alignleft", "Story log", "Everything that happened so far", id: "menu-log") { showMenu = false; showBacklog = true }
                 if player.features["phone"] == true {

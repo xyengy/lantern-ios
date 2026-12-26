@@ -81,7 +81,25 @@ final class LibraryStore: ObservableObject {
         if let n = prof["name"] as? String, !n.isEmpty { d.set(n, forKey: "lantern.playerName") }
         if let pr = prof["pronouns"] as? String { d.set(pr, forKey: "lantern.pronouns") }
         if let acc = prof["accent"] as? String, !acc.isEmpty { d.set(acc, forKey: "lantern.accentHex") }
-        if let av = prof["avatar"] as? String, !av.isEmpty { d.set(av, forKey: "lantern.avatar") }
+        if let av = prof["avatar"] as? String, !av.isEmpty {
+            if av.hasPrefix("data:image/"), let comma = av.firstIndex(of: ","),
+               let data = Data(base64Encoded: String(av[av.index(after: comma)...]), options: .ignoreUnknownCharacters),
+               data.count > 100 {
+                // PC profile picture uploaded as a photo (data URL): store it as the phone's avatar.jpg.
+                let dir = Self.docs.appendingPathComponent("profile", isDirectory: true)
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                if (try? data.write(to: dir.appendingPathComponent("avatar.jpg"), options: .atomic)) != nil {
+                    d.set("photo", forKey: "lantern.avatar")
+                }
+            } else {
+                d.set(av, forKey: "lantern.avatar")
+            }
+        }
+        if let im = prof["imageModel"] as? [String: Any] {
+            d.set(StoryLogic.str(im["unet"]), forKey: "lantern.selectedUnet")
+            d.set(StoryLogic.str(im["clip"]), forKey: "lantern.selectedClip")
+            d.set(StoryLogic.str(im["vae"]), forKey: "lantern.selectedVae")
+        }
         if let personas = prof["personas"] as? [[String: Any]], !personas.isEmpty {
             // The PC profile keeps persona portraits as data:image/...;base64 URLs. Decode them next to
             // the phone's own portraits (Documents/profile/<id>.<ext>) so the roster shows the same faces.
@@ -154,17 +172,42 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    func fetchProfile() async {
+    /// Pull the shared profile from the PC. Unless `force` is set, a profile with the same
+    /// `updated` stamp as last time is ignored so settings changed on the phone are not reverted
+    /// on every launch (Sync / Done pushes keep both sides in step).
+    func fetchProfile(force: Bool = false) async {
         let base = normalize(savedBase.isEmpty ? "http://192.168.1.186:7777" : savedBase)
         guard !savedToken.isEmpty, let baseURL = URL(string: base) else { return }
         guard let data = try? await pcGet(base: baseURL, path: "api/profile", token: savedToken),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let p = obj["profile"] as? [String: Any] else { return }
+        let updated = StoryLogic.intVal(obj["updated"]) ?? 0
+        if !force, updated > 0, updated == defaults.integer(forKey: "lantern.profileUpdated"), !profile.isEmpty {
+            return
+        }
         profile = p
         if let raw = try? JSONSerialization.data(withJSONObject: ["profile": p], options: [.prettyPrinted]) {
             try? raw.write(to: Self.profileURL, options: .atomic)
         }
         applyProfileDefaults(p)
+        if updated > 0 { defaults.set(updated, forKey: "lantern.profileUpdated") }
+    }
+
+    /// Save the shared profile to the PC (server replaces the whole profile dict, so callers
+    /// merge their changed fields into the last synced profile first).
+    func pushProfile(_ p: [String: Any]) async {
+        guard !p.isEmpty, !savedToken.isEmpty else { return }
+        do {
+            let r = try await ImageStore.shared.pcPost("api/profile", ["profile": p], timeout: 20)
+            guard StoryLogic.boolVal(r["ok"]) else { return }
+            profile = p
+            if let updated = StoryLogic.intVal(r["updated"]), updated > 0 {
+                defaults.set(updated, forKey: "lantern.profileUpdated")
+            }
+            if let raw = try? JSONSerialization.data(withJSONObject: ["profile": p], options: [.prettyPrinted]) {
+                try? raw.write(to: Self.profileURL, options: .atomic)
+            }
+        } catch { /* PC offline: keep the settings on the phone only */ }
     }
 
     private func seedIfNeeded() {
@@ -332,7 +375,7 @@ final class LibraryStore: ObservableObject {
         }
         defaults.set(base, forKey: "lantern.base")
         defaults.set(token, forKey: "lantern.token")
-        await fetchProfile()
+        await fetchProfile(force: true)
 
         do {
             status = "Loading your library…"

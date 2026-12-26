@@ -1306,6 +1306,11 @@ struct ProfileView: View {
             .buttonStyle(.plain)
             Spacer()
             Button {
+                // Push the (merged) profile back to the PC so phone edits show up on the PC too
+                // and aren't overwritten by the next sync.
+                if let payload = mergedProfilePayload() {
+                    Task { await library.pushProfile(payload) }
+                }
                 dismiss()
             } label: {
                 Text("Done").font(.caption.weight(.bold)).foregroundStyle(.white)
@@ -1317,6 +1322,41 @@ struct ProfileView: View {
         .padding(.horizontal, 16)
         .padding(.top, 4)
         .padding(.bottom, 8)
+    }
+
+    /// Photo avatar as a data URL for the PC profile (max ~280 KB, matching the PC's 400 KB cap).
+    private func avatarPayloadValue() -> String? {
+        if avatar == "photo" {
+            guard let img = profilePhoto(),
+                  let d = ImageStore.downsample(img, maxW: 160, maxH: 160).jpegData(compressionQuality: 0.8) else { return nil }
+            let s = "data:image/jpeg;base64," + d.base64EncodedString()
+            return s.count <= 380_000 ? s : nil
+        }
+        return avatar
+    }
+
+    /// The last synced PC profile with this screen's edits applied (PC replaces the whole dict on save).
+    private func mergedProfilePayload() -> [String: Any]? {
+        var p = library.profile
+        guard !p.isEmpty, images.canPaint else { return nil }
+        p["name"] = playerName
+        p["pronouns"] = pronouns
+        if let av = avatarPayloadValue() { p["avatar"] = av }
+        p["accent"] = accentHex
+        p["theme"] = mood
+        p["font"] = fontDesign
+        p["textSize"] = textSize == "small" ? "sm" : (textSize == "large" ? "lg" : "md")
+        p["boxOpacity"] = min(96, max(35, Int((boxOpacity * 100).rounded())))
+        p["typeSpeed"] = textSpeed
+        p["inputAssist"] = inputAssist
+        p["autoBackgrounds"] = autoBackgrounds
+        p["autoAdvancedBg"] = autoAdvancedBg
+        p["autoCharacter"] = autoCharacters
+        p["showChoices"] = showChoices
+        p["storyColors"] = storyColors
+        p["bgMotion"] = bgMotion
+        p["imageModel"] = ["unet": selUnet, "clip": selClip, "vae": selVae]
+        return p
     }
 
     private func resetDefaults() {

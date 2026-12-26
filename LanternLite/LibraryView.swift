@@ -121,7 +121,7 @@ struct LibraryView: View {
                 statusPill(dot: .green, text: ollamaPillText)
                 statusPill(dot: comfyReady ? .green : .orange, text: comfyPillText)
                 Button {
-                    refreshStatus()
+                    refreshStatus(forceProfile: true)
                 } label: {
                     Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.75))
@@ -148,10 +148,10 @@ struct LibraryView: View {
         return "PC art: sync first"
     }
 
-    private func refreshStatus() {
+    private func refreshStatus(forceProfile: Bool = false) {
         library.reload()
         Task {
-            await library.fetchProfile()
+            await library.fetchProfile(force: forceProfile)
             guard images.canPaint else {
                 comfyReady = false
                 return
@@ -536,7 +536,10 @@ struct LibraryView: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
             }
             Button {
-                Task { await library.sync(baseURL: serverURL, passcode: passcode) }
+                Task {
+                    await library.sync(baseURL: serverURL, passcode: passcode)
+                    refreshStatus()
+                }
             } label: {
                 HStack {
                     if library.busy { ProgressView().tint(.white) }

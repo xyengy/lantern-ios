@@ -158,6 +158,9 @@ final class StoryPlayer: ObservableObject {
                             var updated = storySnapshot
                             updated["turns"] = [[String: Any]]()
                             StoryLogic.applyArrival(story: &updated, turn: &turn)
+                            if let bg = updated["background_image"] as? String, !bg.isEmpty, (turn["bg_image"] as? String ?? "").isEmpty {
+                                turn["bg_image"] = bg
+                            }
                             StoryLogic.applyTurnFeatures(story: &updated, turn: &turn)
                             var ts = (updated["turns"] as? [[String: Any]]) ?? []
                             ts.append(turn)

@@ -269,6 +269,16 @@ struct ContentView: View {
                     .font(.footnote).foregroundStyle(.white.opacity(0.65))
             }
             setupForm
+            Button {
+                textEngine = "pc"
+            } label: {
+                Text("Skip the download \u{2014} write on my PC over Wi-Fi instead")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.82))
+                    .frame(maxWidth: .infinity).padding(.vertical, 11)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.07)))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.12), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
         }
     }
 

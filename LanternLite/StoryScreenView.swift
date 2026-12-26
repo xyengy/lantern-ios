@@ -122,7 +122,12 @@ struct StoryScreenView: View {
     }
     private var avatarText: String {
         let a = UserDefaults.standard.string(forKey: "lantern.avatar") ?? ""
-        if a.isEmpty || a == "photo" { return "\u{1F98A}" }
+        if a.isEmpty { return "\u{1F98A}" }
+        if a == "photo" {
+            // Same as the start screen: a photo avatar shows the player's initial in pills.
+            let n = (UserDefaults.standard.string(forKey: "lantern.playerName") ?? "D").trimmingCharacters(in: .whitespaces)
+            return n.isEmpty ? "D" : String(n.prefix(1)).uppercased()
+        }
         return a
     }
 

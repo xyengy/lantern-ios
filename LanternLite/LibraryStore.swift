@@ -83,12 +83,29 @@ final class LibraryStore: ObservableObject {
         if let acc = prof["accent"] as? String, !acc.isEmpty { d.set(acc, forKey: "lantern.accentHex") }
         if let av = prof["avatar"] as? String, !av.isEmpty { d.set(av, forKey: "lantern.avatar") }
         if let personas = prof["personas"] as? [[String: Any]], !personas.isEmpty {
+            // The PC profile keeps persona portraits as data:image/...;base64 URLs. Decode them next to
+            // the phone's own portraits (Documents/profile/<id>.<ext>) so the roster shows the same faces.
+            let dir = Self.docs.appendingPathComponent("profile", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             var clean: [[String: String]] = []
             for p in personas {
                 let id = StoryLogic.str(p["id"])
                 if id.isEmpty { continue }
+                var imgName = ""
+                let raw = StoryLogic.str(p["image"])
+                if raw.hasPrefix("data:image/"), let comma = raw.firstIndex(of: ",") {
+                    let b64 = String(raw[raw.index(after: comma)...])
+                    if let data = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), data.count > 200 {
+                        let ext = raw.hasPrefix("data:image/png") ? "png" : (raw.hasPrefix("data:image/webp") ? "webp" : "jpg")
+                        let safe = id.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "..", with: "_")
+                        let fname = safe + "." + ext
+                        if (try? data.write(to: dir.appendingPathComponent(fname), options: .atomic)) != nil { imgName = fname }
+                    }
+                } else if !raw.isEmpty, FileManager.default.fileExists(atPath: dir.appendingPathComponent(raw).path) {
+                    imgName = raw
+                }
                 clean.append(["id": id, "name": StoryLogic.str(p["name"]), "pronouns": StoryLogic.str(p["pronouns"]),
-                              "desc": StoryLogic.str(p["desc"]), "image": ""])
+                              "desc": StoryLogic.str(p["desc"]), "image": imgName])
             }
             if !clean.isEmpty, let data = try? JSONSerialization.data(withJSONObject: clean) {
                 // ProfileView reads/writes this key as Data (JSON) - keep the same format.

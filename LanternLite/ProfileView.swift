@@ -1406,6 +1406,7 @@ struct ProfileView: View {
         bgMotion = true
         textEngine = "phone"
         playerName = ""
+    }
 }
 
 // MARK: - Rainbow hue slider (custom accent colour)

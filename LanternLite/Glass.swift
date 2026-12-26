@@ -123,24 +123,7 @@ extension View {
             .background(GlassCircleFill(tint: tint, tintOpacity: tintOpacity, border: border))
     }
 
-/// Round glass fill for icon buttons; re-evaluates when the Liquid Glass option is toggled.
-struct GlassCircleFill: View {
-    @AppStorage("lantern.liquidGlass") var liquidGlass = true
-    var tint: Color = glassTint
-    var tintOpacity: Double = 0.44
-    var border: Color = Color.white.opacity(0.10)
-    var body: some View {
-        ZStack {
-            Circle().fill(lanternMaterialStyle(liquidGlass: liquidGlass))
-            Circle().fill(tint.opacity(tintOpacity))
-        }
-        .overlay(Circle().strokeBorder(border, lineWidth: 1))
-        .compositingGroup()
-        .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
-    }
-}
-
-/// PC `.quick-card` / `.char-card`: lighter white gradient card on the backdrop, no blur.
+    /// PC `.quick-card` / `.char-card`: lighter white gradient card on the backdrop, no blur.
     func glassCard(radius: CGFloat = 22, shadowOpacity: Double = 0.24) -> some View {
         background(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -176,6 +159,23 @@ struct GlassCircleFill: View {
     /// PC `pop-in` / `check-in` / `sheet-up`: fade + rise + tiny scale with cubic-bezier(.2,.8,.2,1).
     func appearRise(delay: Double = 0.0, distance: CGFloat = 10, scale: CGFloat = 0.985) -> some View {
         modifier(AppearRiseModifier(delay: delay, distance: distance, scale: scale))
+    }
+}
+
+/// Round glass fill for icon buttons; re-evaluates when the Liquid Glass option is toggled.
+struct GlassCircleFill: View {
+    @AppStorage("lantern.liquidGlass") var liquidGlass = true
+    var tint: Color = glassTint
+    var tintOpacity: Double = 0.44
+    var border: Color = Color.white.opacity(0.10)
+    var body: some View {
+        ZStack {
+            Circle().fill(lanternMaterialStyle(liquidGlass: liquidGlass))
+            Circle().fill(tint.opacity(tintOpacity))
+        }
+        .overlay(Circle().strokeBorder(border, lineWidth: 1))
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
     }
 }
 

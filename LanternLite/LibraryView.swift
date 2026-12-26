@@ -603,6 +603,14 @@ struct LibraryView: View {
     }
 
     private var syncCard: some View {
+        syncCardContent
+            .padding(16)
+            .background(StaticGlassSurface(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.09),
+                                           shadowOpacity: 0.22, shadowRadius: 16, shadowY: 8, topHighlight: true))
+            .appearRise()
+    }
+
+    private var syncCardContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Pulls your saved stories, presets, painted covers and profile (name, accent, fonts) over Wi-Fi. Passcode = your Lantern passcode.")
                 .font(.caption).foregroundStyle(.white.opacity(0.55))
@@ -635,10 +643,6 @@ struct LibraryView: View {
                 Text(err).font(.caption).foregroundStyle(lanternRed)
             }
         }
-        .padding(16)
-        .staticGlass(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.09),
-                      shadowOpacity: 0.22, shadowRadius: 16, shadowY: 8, topHighlight: true)
-        .appearRise()
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {

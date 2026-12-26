@@ -118,7 +118,46 @@ extension View {
             )
     }
 
-    /// Blur-free glass for scrolling content (start screen panels, pills, cards): static translucent
+/// PC `.quick-card` / `.char-card`: lighter white gradient card on the backdrop, no blur.
+    func glassCard(radius: CGFloat = 22, shadowOpacity: Double = 0.24) -> some View {
+        background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(LinearGradient(colors: [Color.white.opacity(0.075), Color.white.opacity(0.025)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.085), lineWidth: 1))
+                .compositingGroup()
+                .shadow(color: .black.opacity(shadowOpacity), radius: 14, x: 0, y: 8)
+        )
+    }
+
+    /// PC `.field input` / `.switch-row`: subtle white fill + hairline.
+    func glassField(radius: CGFloat = 12) -> some View {
+        background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Color.white.opacity(0.06))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 1))
+        )
+    }
+
+    /// PC `.p-acc` / `.sp-section` / `.switch-row`: inner card on the glass panel.
+    func innerCard(radius: CGFloat = 16, open: Bool = false) -> some View {
+        background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Color.white.opacity(open ? 0.06 : 0.045))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(open ? 0.12 : 0.07), lineWidth: 1))
+        )
+    }
+
+    /// PC `pop-in` / `check-in` / `sheet-up`: fade + rise + tiny scale with cubic-bezier(.2,.8,.2,1).
+    func appearRise(delay: Double = 0.0, distance: CGFloat = 10, scale: CGFloat = 0.985) -> some View {
+        modifier(AppearRiseModifier(delay: delay, distance: distance, scale: scale))
+    }
+}
+
+/// Blur-free glass for scrolling content (start screen panels, pills, cards): static translucent
 /// gradient + hairline + highlight + shadow. Same dark-glass look over the smooth backdrop, with
 /// no live `UIVisualEffectView` re-sampling the animated blobs every frame while the list scrolls.
 struct StaticGlassSurface: View {
@@ -183,45 +222,6 @@ extension View {
                 .compositingGroup()
                 .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
             )
-    }
-}
-
-/// PC `.quick-card` / `.char-card`: lighter white gradient card on the backdrop, no blur.
-    func glassCard(radius: CGFloat = 22, shadowOpacity: Double = 0.24) -> some View {
-        background(
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(LinearGradient(colors: [Color.white.opacity(0.075), Color.white.opacity(0.025)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.085), lineWidth: 1))
-                .compositingGroup()
-                .shadow(color: .black.opacity(shadowOpacity), radius: 14, x: 0, y: 8)
-        )
-    }
-
-    /// PC `.field input` / `.switch-row`: subtle white fill + hairline.
-    func glassField(radius: CGFloat = 12) -> some View {
-        background(
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color.white.opacity(0.06))
-                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 1))
-        )
-    }
-
-    /// PC `.p-acc` / `.sp-section` / `.switch-row`: inner card on the glass panel.
-    func innerCard(radius: CGFloat = 16, open: Bool = false) -> some View {
-        background(
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color.white.opacity(open ? 0.06 : 0.045))
-                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(open ? 0.12 : 0.07), lineWidth: 1))
-        )
-    }
-
-    /// PC `pop-in` / `check-in` / `sheet-up`: fade + rise + tiny scale with cubic-bezier(.2,.8,.2,1).
-    func appearRise(delay: Double = 0.0, distance: CGFloat = 10, scale: CGFloat = 0.985) -> some View {
-        modifier(AppearRiseModifier(delay: delay, distance: distance, scale: scale))
     }
 }
 

@@ -16,6 +16,11 @@ struct StoryScreenView: View {
     @StateObject private var onDevice = OnDeviceImageEngine.shared
 
     @State private var actionText = ""
+    @State private var phoneSeen = 0
+    @State private var sceneCard = ""
+    @State private var sceneCardKicker = "Scene"
+    @State private var sceneCardVisible = false
+    @State private var sceneCardSeq = 0
     @State private var stageIn = false
     @State private var guestIn = false
     @State private var showBacklog = false
@@ -30,13 +35,13 @@ struct StoryScreenView: View {
 
     @AppStorage("lantern.theme") private var theme = "glass"
     @AppStorage("lantern.mood") private var backdropMood = "dusk"
-    @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
+    @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
     @AppStorage("lantern.fontSize") private var fontSize = 16.0
     @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.78
     @AppStorage("lantern.bgMotion") private var bgMotion = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("lantern.fontDesign") private var fontDesign = "bold"
-    @AppStorage("lantern.textSpeed") private var textSpeed = "instant"
+    @AppStorage("lantern.textSpeed") private var textSpeed = "normal"
     @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
     @AppStorage("lantern.autoCharacters") private var autoCharacters = true
     @AppStorage("lantern.showChoices") private var showChoices = false
@@ -137,6 +142,40 @@ struct StoryScreenView: View {
         return "\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(images.version)|\(StoryLogic.str(b?["speaker"]))|\(StoryLogic.str(b?["mood"]))|\(autoBackgrounds)|\(autoCharacters)"
     }
     private var beatStamp: Int { StoryLogic.intVal(player.beat?["ts"]) ?? 0 }
+    // MARK: Scene title card / phone unread (Windows announceScene + phone badge)
+
+    private func announceScene(_ stamp: Int) {
+        guard stamp != 0, let beat = player.beat else { return }
+        let name = storyString(beat["scene_name"])
+        guard !name.isEmpty else { return }
+        let arrName = storyString((beat["arrive"] as? [String: Any])?["name"])
+        sceneCard = name
+        sceneCardKicker = arrName.isEmpty ? "Scene" : "A new face \u{00B7} \(arrName)"
+        sceneCardSeq += 1
+        let seq = sceneCardSeq
+        withoutAnimation { sceneCardVisible = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            if sceneCardSeq == seq { withoutAnimation { sceneCardVisible = false } }
+        }
+    }
+
+    private var themMessageCount: Int {
+        player.phoneMessages.filter { storyString($0["from"]) == "them" }.count
+    }
+    private var hasUnreadPhone: Bool {
+        player.features["phone"] == true && themMessageCount > phoneSeen
+    }
+    private func loadPhoneSeen() {
+        let map = (UserDefaults.standard.dictionary(forKey: "lantern.phoneSeenMap") as? [String: Int]) ?? [:]
+        phoneSeen = map[player.storyID] ?? 0
+    }
+    private func markPhoneSeen() {
+        phoneSeen = themMessageCount
+        var map = (UserDefaults.standard.dictionary(forKey: "lantern.phoneSeenMap") as? [String: Int]) ?? [:]
+        map[player.storyID] = phoneSeen
+        UserDefaults.standard.set(map, forKey: "lantern.phoneSeenMap")
+    }
+
     /// PC `char-in` / `char-pop` / `guest-in`: reset without animation, then let the sprite rise in.
     private func playStageIn() {
         withoutAnimation {
@@ -196,6 +235,21 @@ struct StoryScreenView: View {
                     topBar
                     if !inputFocused { calendarAndStatus }
                     if !busyLine.isEmpty { paintingPill.padding(.horizontal, 14).padding(.top, 6) }
+                    if sceneCardVisible && !inputFocused {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(sceneCardKicker.uppercased())
+                                .font(.caption2.weight(.bold)).tracking(1.4).foregroundStyle(accent)
+                            Text(sceneCard)
+                                .font(.headline.weight(.semibold)).foregroundStyle(.white)
+                                .lineLimit(2)
+                        }
+                        .padding(.horizontal, 18).padding(.vertical, 12)
+                        .glassSurface(radius: 18, tintOpacity: 0.62, border: Color.white.opacity(0.10),
+                                      shadowOpacity: 0.34, shadowRadius: 20, shadowY: 10, topHighlight: true)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 12)
+                        .transition(.opacity)
+                    }
                     // PC dialogue-box behaviour: the beat sits at the bottom just above the composer
                     // (bottom-anchored, scrolling up only when it's taller than the space), and the
                     // bottom is re-pinned when the keyboard opens or the box grows.
@@ -235,8 +289,16 @@ struct StoryScreenView: View {
             director.refresh(player: player, beat: player.beat,
                              allowBackground: autoBackgrounds, allowCharacter: autoCharacters)
         }
-        .onAppear { playStageIn() }
+        .onAppear {
+            playStageIn()
+            loadPhoneSeen()
+            announceScene(beatStamp)
+        }
         .onChange(of: refreshKey) { _, _ in playStageIn() }
+        .onChange(of: beatStamp) { _, stamp in announceScene(stamp) }
+        .onChange(of: showPhone) { _, open in
+            if open { markPhoneSeen() }
+        }
         .onChange(of: photoItem) { _, item in loadPhoto(item) }
         .sheet(isPresented: $showBacklog) { BacklogView(player: player).noImplicitAnimations().glassSheet() }
         .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner).noImplicitAnimations().glassSheet() }
@@ -314,7 +376,10 @@ struct StoryScreenView: View {
     private var topBar: some View {
         HStack(spacing: 6) {
             circleButton("line.3.horizontal", action: { showMenu = true })
-            circleButton("house", action: { withoutAnimation { inStory = false } })
+            circleButton("house", action: {
+                guard !busyNow else { return }
+                withoutAnimation { inStory = false }
+            }, disabled: busyNow)
             HStack(spacing: 5) {
                 Circle().fill(accent).frame(width: 6, height: 6)
                 Text(sceneName).font(.caption2.weight(.semibold)).foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.82))
@@ -332,6 +397,16 @@ struct StoryScreenView: View {
             .glassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
             .onTapGesture { showProfile = true }
             .fixedSize()
+            if player.features["phone"] == true {
+                circleButton("message.fill", action: { showPhone = true })
+                    .overlay(alignment: .topTrailing) {
+                        if hasUnreadPhone {
+                            Circle().fill(accent).frame(width: 8, height: 8)
+                                .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 1.5))
+                                .offset(x: 1, y: -1)
+                        }
+                    }
+            }
             circleButton("arrow.uturn.backward", action: { player.undo() }, disabled: busyNow || player.turns.count <= 1)
             PhotosPicker(selection: $photoItem, matching: .images) {
                 Image(systemName: "photo").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.88))
@@ -479,7 +554,7 @@ struct StoryScreenView: View {
                 Button {
                     actionText = ""
                     inputFocused = false
-                    player.sendAction(item.element, using: runner)
+                    player.sendAction(item.element, using: runner, isChoice: true)
                 } label: {
                     HStack(spacing: 10) {
                         Text("\(item.offset + 1)")
@@ -644,16 +719,40 @@ struct StoryScreenView: View {
     // MARK: Bottom bar (Act freely composer + undo/regenerate row)
 
     private var bottomBar: some View {
-        VStack(spacing: 8) {
+        let choices = (player.beat?["choices"] as? [String]) ?? []
+        return VStack(spacing: 8) {
+            if showChoices, !hasPending, !busyNow, !choices.isEmpty, let beat = player.beat,
+               beat["choices"] is [String] {
+                ideasRow(choices)
+            }
             if let beat = player.beat, !player.busy {
                 actionRow
                     .padding(.horizontal, 10)
             }
             HStack(spacing: 8) {
-                Image(systemName: "pencil.tip").font(.footnote).foregroundStyle(.white.opacity(0.5))
-                TextField("Act freely", text: $actionText, axis: .vertical)
+                // PC free-typing `*` button: wrap / unwrap the input in *asterisks* (italic).
+                Button {
+                    let t = actionText
+                    if t.count >= 2, t.hasPrefix("*"), t.hasSuffix("*") {
+                        actionText = String(t.dropFirst().dropLast())
+                    } else if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        actionText = "*" + t + "*"
+                    }
+                    inputFocused = true
+                } label: {
+                    Image(systemName: "italic").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.62))
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityLabel("Italicise")
+                TextField("Act freely", text: $actionText)
                     .focused($inputFocused)
-                    .lineLimit(1...4)
+                    .lineLimit(1)
+                    .submitLabel(.send)
+                    .onSubmit { sendTyped() }
+                    .onChange(of: actionText) { _, v in
+                        if v.count > 300 { actionText = String(v.prefix(300)) }
+                        if v.contains("\n") { actionText = v.replacingOccurrences(of: "\n", with: " ") }
+                    }
                     .font(.subheadline)
                     .foregroundStyle(.white)
                     .textInputAutocapitalization(.sentences)
@@ -673,23 +772,54 @@ struct StoryScreenView: View {
                     .opacity((busyNow || player.beat == nil || hasPending) ? 0.45 : 1)
                 } else {
                     Button {
-                        let a = trimmedInput
-                        actionText = ""
-                        inputFocused = false
-                        player.sendAction(a, using: runner)
+                        sendTyped()
                     } label: {
                         Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(accent)
                     }
                     .buttonStyle(PressableButtonStyle())
-                    .disabled(busyNow)
+                    .disabled(busyNow || hasPending)
+                    .opacity((busyNow || hasPending) ? 0.4 : 1)
                 }
             }
-            .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
+            .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 8)
             .glassCapsule(tintOpacity: 0.55, border: Color.white.opacity(0.11),
                           shadowOpacity: 0.3, shadowRadius: 18, shadowY: 8)
             .padding(.horizontal, 10)
         }
         .padding(.bottom, 4)
+    }
+
+    private func sendTyped() {
+        let a = trimmedInput
+        guard !a.isEmpty, !busyNow, !hasPending else { return }
+        actionText = ""
+        inputFocused = false
+        player.sendAction(a, using: runner)
+    }
+
+    /// PC "ideas": tappable suggestions from the beat's choices that fill the input for editing.
+    private func ideasRow(_ choices: [String]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Image(systemName: "lightbulb").font(.caption2).foregroundStyle(accent.opacity(0.9))
+                ForEach(Array(choices.prefix(4).enumerated()), id: \.offset) { item in
+                    Button {
+                        actionText = String(item.element.prefix(300))
+                        inputFocused = true
+                    } label: {
+                        Text(item.element).font(.caption.weight(.medium))
+                            .foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09),
+                                          shadowOpacity: 0.14, shadowRadius: 8, shadowY: 3)
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+        .scrollClipDisabled()
+        .padding(.horizontal, 4)
     }
 
     private var actionRow: some View {
@@ -791,12 +921,32 @@ struct StoryScreenView: View {
         ZStack {
             GlassSheetBackdrop()
             VStack(alignment: .leading, spacing: 10) {
-                Text((player.story["title"] as? String) ?? "Story").font(.headline.weight(.bold)).foregroundStyle(.white)
-                    .padding(.bottom, 4)
-                menuRow("chevron.left", "Library", "Back to your stories") { showMenu = false; withoutAnimation { inStory = false } }
+                HStack {
+                    Text((player.story["title"] as? String) ?? "Story").font(.headline.weight(.bold)).foregroundStyle(.white)
+                    Spacer()
+                    Button { showMenu = false } label: {
+                        Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                            .glassCircle(size: 32, tintOpacity: 0.36)
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                }
+                .padding(.bottom, 2)
+                menuRow("play.fill", "Resume", "Back to the story") { showMenu = false }
+                menuRow("chevron.left", "Library", busyNow ? "Hold on \u{2014} the story is still writing." : "Back to your stories") {
+                    guard !busyNow else { return }
+                    showMenu = false; withoutAnimation { inStory = false }
+                }
                 menuRow("text.alignleft", "Story log", "Everything that happened so far") { showMenu = false; showBacklog = true }
                 if player.features["phone"] == true {
                     menuRow("message.fill", "Phone", "Texts with \(storyString(player.story["character_name"]))") { showMenu = false; showPhone = true }
+                }
+                menuRow("arrow.uturn.backward", "Undo last beat", "Remove the newest beat") {
+                    guard !busyNow, player.turns.count > 1 else { return }
+                    showMenu = false; player.undo()
+                }
+                menuRow("arrow.clockwise", "Regenerate", "Rewrite the last beat") {
+                    guard !busyNow, player.turns.count >= 2 else { return }
+                    showMenu = false; player.regenerate(using: runner)
                 }
                 menuRow("bookmark.fill", "Save points", "\(player.saves.count) of \(StoryLogic.saveLimit) used") { showMenu = false; showSaves = true }
                 menuRow("slider.horizontal.3", "Story settings", "Title, features, input assist, start over") { showMenu = false; showSettings = true }
@@ -904,13 +1054,19 @@ struct BacklogView: View {
         NavigationStack {
             ZStack {
                 GlassSheetBackdrop()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(Array(player.turns.enumerated()), id: \.offset) { item in
-                            turnBlock(index: item.offset + 1, turn: item.element)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(Array(player.turns.enumerated()), id: \.offset) { item in
+                                turnBlock(index: item.offset + 1, turn: item.element)
+                            }
+                            Color.clear.frame(height: 1).id("log-bottom")
                         }
+                        .padding(16)
                     }
-                    .padding(16)
+                    .onAppear {
+                        DispatchQueue.main.async { proxy.scrollTo("log-bottom", anchor: .bottom) }
+                    }
                 }
             }
             .navigationTitle("Story log")
@@ -930,9 +1086,21 @@ struct BacklogView: View {
         let speaker = storyString(turn["speaker"])
         let dlg = storyString(turn["dialogue"])
         let res = StoryLogic.resolvedCheck(turn)
+        let action = storyString(turn["player_action"])
+        let playerName = storyString(player.story["player_name"])
+        let arriveName = storyString((turn["arrive"] as? [String: Any])?["name"])
+        let arriveRole = storyString((turn["arrive"] as? [String: Any])?["role"])
         return VStack(alignment: .leading, spacing: 6) {
             Text("#\(index) \u{00B7} \(scene)\(cal.isEmpty ? "" : " \u{00B7} \(cal)")")
                 .font(.caption2.weight(.semibold)).foregroundStyle(lanternAccent.opacity(0.8))
+            if !action.isEmpty && action != say && action != StoryLogic.continueInstruction {
+                Text("\(playerName.isEmpty ? "You" : playerName): \(action)")
+                    .font(.caption).foregroundStyle(lanternAccent.opacity(0.9))
+            }
+            if !arriveName.isEmpty {
+                Text("\(arriveName) enters the scene\(arriveRole.isEmpty ? "" : " \u{2014} \(arriveRole)")")
+                    .font(.caption).foregroundStyle(lanternAccent.opacity(0.9))
+            }
             if !say.isEmpty {
                 Text(say).font(.subheadline).foregroundStyle(.white.opacity(0.9))
             }
@@ -1000,22 +1168,30 @@ struct PhoneView: View {
                         }
                     }
                     Divider().background(.white.opacity(0.1))
+                    if let err = player.error {
+                        Text(err).font(.caption).foregroundStyle(lanternRed)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14).padding(.top, 6)
+                    }
                     HStack(spacing: 8) {
-                        TextField("Text \(charName)…", text: $draft, axis: .vertical)
-                            .lineLimit(1...4)
+                        TextField("Text \(charName)…", text: $draft)
+                            .lineLimit(1)
+                            .submitLabel(.send)
+                            .onSubmit { sendText() }
                             .padding(10)
                             .glassField(radius: 14)
                             .foregroundStyle(.white)
                         Button {
-                            let t = draft
-                            draft = ""
-                            player.sendPhone(t, using: runner)
+                            sendText()
                         } label: {
-                            Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
-                                .foregroundStyle(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .white.opacity(0.2) : lanternAccent)
+                            Text("Send").font(.caption.weight(.bold))
+                                .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                                .padding(.horizontal, 14).padding(.vertical, 9)
+                                .background(Capsule().fill(lanternAccent))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                         .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || player.phoneBusy || runner.generating)
+                        .opacity((draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || player.phoneBusy || runner.generating) ? 0.45 : 1)
                     }
                     .padding(12)
                 }
@@ -1028,6 +1204,13 @@ struct PhoneView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private func sendText() {
+        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !player.phoneBusy, !runner.generating else { return }
+        draft = ""
+        player.sendPhone(t, using: runner)
     }
 
     private func bubble(_ m: [String: Any]) -> some View {
@@ -1075,10 +1258,15 @@ struct SavesView: View {
                             .buttonStyle(.plain)
                             .disabled(player.busy)
                         }
-                        Text("\(player.saves.count) / \(StoryLogic.saveLimit) save points")
+                        Text("\(player.saves.count) / \(StoryLogic.saveLimit) save points \u{00B7} autosave is always on")
                             .font(.caption).foregroundStyle(.white.opacity(0.45))
                         if let err = player.error {
                             Text(err).font(.caption).foregroundStyle(lanternRed)
+                        }
+                        if player.saves.isEmpty {
+                            Text("No save points yet. Use the field above to bookmark this moment; your progress is saved automatically too.")
+                                .font(.footnote).foregroundStyle(.white.opacity(0.55))
+                                .padding(.vertical, 8)
                         }
                         ForEach(Array(player.saves.reversed().enumerated()), id: \.offset) { item in
                             saveRow(item.element)
@@ -1106,10 +1294,20 @@ struct SavesView: View {
         df.dateStyle = .short
         df.timeStyle = .short
         let confirming = pendingDelete == id
+        let bgRef = storyString(s["background_image"])
         return VStack(alignment: .leading, spacing: 8) {
-            Text(storyString(s["label"])).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-            Text("\(storyString(s["scene_name"])) \u{00B7} beat \(s["turn_count"] ?? 0) \u{00B7} \(df.string(from: date))")
-                .font(.caption).foregroundStyle(.white.opacity(0.5))
+            HStack(alignment: .top, spacing: 10) {
+                if !bgRef.isEmpty, let img = ImageStore.uiImage(ref: bgRef, maxPixel: 160) {
+                    Image(uiImage: img).resizable().scaledToFill()
+                        .frame(width: 64, height: 40).clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.12), lineWidth: 1))
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(storyString(s["label"])).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    Text("\(storyString(s["scene_name"])) \u{00B7} beat \(s["turn_count"] ?? 0) \u{00B7} \(df.string(from: date))")
+                        .font(.caption).foregroundStyle(.white.opacity(0.5))
+                }
+            }
             HStack(spacing: 10) {
                 Button {
                     player.loadSave(id)
@@ -1158,6 +1356,7 @@ struct StorySettingsView: View {
     @State private var status = false
     @State private var assist = false
     @State private var loaded = false
+    @State private var showStartOver = false
 
     var body: some View {
         NavigationStack {
@@ -1192,10 +1391,7 @@ struct StorySettingsView: View {
 
                         section("DANGER ZONE") {
                             Button(role: .destructive) {
-                                dismiss()
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                    player.writeOpening(using: runner, rewrite: true)
-                                }
+                                showStartOver = true
                             } label: {
                                 Text("Start over (rewrite opening)").font(.footnote.weight(.semibold))
                                     .frame(maxWidth: .infinity).padding(.vertical, 9)
@@ -1216,6 +1412,17 @@ struct StorySettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            }
+            .confirmationDialog("Start over and rewrite the opening?", isPresented: $showStartOver, titleVisibility: .visible) {
+                Button("Start over", role: .destructive) {
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        player.writeOpening(using: runner, rewrite: true)
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The current beats are replaced by a new opening. This cannot be undone.")
             }
             .onAppear {
                 guard !loaded else { return }
@@ -1334,7 +1541,7 @@ struct SceneSettingsView: View {
                         }
                         HStack(spacing: 8) {
                             actionBtn("\u{21BB} Redo background", primary: true, disabled: !busy.isEmpty) {
-                                redoBg(tier: "standard", applyStyle: false, thenChar: false)
+                                redoBg(tier: "auto", applyStyle: false, thenChar: false)
                             }
                             actionBtn("\u{2726} High-detail render", primary: false, disabled: !busy.isEmpty) {
                                 redoBg(tier: "advanced", applyStyle: false, thenChar: false)
@@ -1349,7 +1556,7 @@ struct SceneSettingsView: View {
                             }
                         }
                         actionBtn("Apply style & redo both", primary: false, disabled: !busy.isEmpty) {
-                            redoBg(tier: "standard", applyStyle: true, thenChar: true)
+                            redoBg(tier: "auto", applyStyle: true, thenChar: true)
                         }
                         Text("Manual renders run on your PC's ComfyUI over Wi-Fi. Redo background paints the current scene again; High-detail adds the 1.5\u{00D7} refine pass.")
                             .font(.caption2).foregroundStyle(.white.opacity(0.45))
@@ -1418,18 +1625,31 @@ struct SceneSettingsView: View {
                     let acc = storyString(st["accent"])
                     if !acc.isEmpty { updated["accent"] = acc }
                     if let pal = st["palette"] as? [String], !pal.isEmpty { updated["palette"] = pal }
-                } else if styleID.isEmpty {
-                    // keep the story's own art style
                 }
+                // PC handle_style_change: old-style sprites are dropped and the prompt rebuilt.
+                updated["character_images"] = [String: Any]()
+                updated["character_image"] = ""
+                updated["character_mood"] = ""
                 StoryLogic.rebuildStoryPrompt(&updated)
                 player.applyStoryEdit(updated)
+                if !styleID.isEmpty {
+                    // Keep the PC copy in step when it has this story (phone-only stories just 404).
+                    _ = try? await ImageStore.shared.pcPost("api/game/style",
+                                                            ["story_id": player.storyID, "art_style": styleID], timeout: 20)
+                }
             }
-            let override = applyStyle ? styleID : ""
-            if let url = await ImageStore.shared.repaintBackground(storyID: player.storyID, turnTS: ts, bgPrompt: prompt,
+            let override = applyStyle ? styleID : storyString(player.story["art_style_id"])
+            if let res = await ImageStore.shared.repaintBackground(storyID: player.storyID, turnTS: ts, bgPrompt: prompt,
                                                                    sceneTag: storyString(beat["scene_tag"]), tier: tier, styleID: override) {
-                player.setBackgroundImage(url, turnTS: ts)
+                player.setBackgroundImage(res.url, turnTS: ts, renderTier: res.tier)
                 player.setBackgroundPrompt(prompt, turnTS: ts)
-                note = tier == "advanced" ? "High-detail background ready." : "Background updated."
+                if tier == "advanced" && res.tier != "advanced" {
+                    note = "High-detail pass failed \u{2014} painted the standard background instead."
+                } else if tier == "advanced" {
+                    note = "High-detail background ready."
+                } else {
+                    note = "Background updated."
+                }
             } else {
                 note = "The PC couldn't paint that \u{2014} check that ComfyUI is running."
             }
@@ -1457,14 +1677,19 @@ struct SceneSettingsView: View {
 
     private func paintCharacterNow() async {
         let st = player.story
+        // PC storyBaseMood(): calm when painted, else the first painted mood.
+        let imgs = (st["character_images"] as? [String: Any]) ?? [:]
+        let baseMood: String
+        if imgs["calm"] != nil { baseMood = "calm" }
+        else { baseMood = imgs.keys.sorted().first ?? "calm" }
         let res = await ImageStore.shared.paintCharacter(
-            storyID: player.storyID, mood: "calm", guestID: nil, force: true,
+            storyID: player.storyID, mood: baseMood, guestID: nil, force: true,
             draftName: storyString(st["character_name"]), draftRole: storyString(st["character_role"]),
             draftLook: storyString(st["character_look"]), draftStyleID: storyString(st["art_style_id"]),
             allowDraft: true)
         if let res {
             if let serverStory = res.story {
-                player.applyCharacterImage(res.url, mood: "calm", guestID: nil, serverStory: serverStory)
+                player.applyCharacterImage(res.url, mood: baseMood, guestID: nil, serverStory: serverStory)
             } else {
                 player.replaceCharacterArt(res.url)
             }

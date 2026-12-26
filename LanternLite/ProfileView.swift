@@ -11,17 +11,17 @@ struct ProfileView: View {
     @StateObject private var onDevice = OnDeviceImageEngine.shared
     @Environment(\.dismiss) private var dismiss
 
-    @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
+    @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
     @AppStorage("lantern.fontSize") private var fontSize = 16.0
     @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.78
     @AppStorage("lantern.fontDesign") private var fontDesign = "bold"
     @AppStorage("lantern.textSize") private var textSize = "medium"
-    @AppStorage("lantern.textSpeed") private var textSpeed = "instant"
+    @AppStorage("lantern.textSpeed") private var textSpeed = "normal"
     @AppStorage("lantern.mood") private var mood = "dusk"
     @AppStorage("lantern.theme") private var theme = "glass"
     @AppStorage("lantern.inputAssist") private var inputAssist = false
     @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
-    @AppStorage("lantern.autoAdvancedBg") private var autoAdvancedBg = false
+    @AppStorage("lantern.autoAdvancedBg") private var autoAdvancedBg = true
     @AppStorage("lantern.autoCharacters") private var autoCharacters = true
     @AppStorage("lantern.showChoices") private var showChoices = false
     @AppStorage("lantern.storyColors") private var storyColors = true
@@ -61,9 +61,10 @@ struct ProfileView: View {
     @State private var loadedPersonas = false
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
-    private let swatches = ["#ec6a9a", "#f0a75a", "#9bd47a", "#6fd6c3", "#6fa8f0", "#8f6cf0"]
-    private let avatars = ["\u{1F98A}", "\u{1F431}", "\u{1F9D1}\u{200D}\u{1F3A4}", "\u{1F409}", "\u{1F319}", "\u{2B50}", "\u{1F3EE}", "\u{1F525}", "\u{1F43A}", "\u{1F3AD}", "\u{1F989}", "\u{1F9D9}"]
-    private let pronounOptions = ["", "he/him", "she/her", "they/them", "he/they", "she/they"]
+    private let swatches = ["#ff7a9c", "#f0a75a", "#9fd67a", "#5fd4c4", "#6ea8ff", "#a99bff"]
+    private let avatars = ["\u{1F98A}", "\u{1F431}", "\u{1F9D1}\u{200D}\u{1F3A4}", "\u{1F409}", "\u{1F319}", "\u{2B50}", "\u{1F3EE}", "\u{1F525}", "\u{1F43A}", "\u{1F3AD}", "\u{1F989}", "\u{1F9D9}", "\u{1F989}", "\u{1F30A}", "\u{1F342}"]
+    private let pronounOptions = ["", "she/her", "he/him", "they/them", "it/its"]
+    private let personaPronounOptions = ["", "she/her", "he/him", "they/them", "it/its"]
     private let moods: [(id: String, label: String, color: Color)] = [
         ("dusk", "Dusk", Color(red: 0.42, green: 0.3, blue: 0.75)),
         ("ember", "Ember", Color(red: 0.62, green: 0.28, blue: 0.2)),
@@ -920,7 +921,7 @@ struct ProfileView: View {
                     Spacer()
                     Text("\(Int(boxOpacity * 100))%").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
                 }
-                Slider(value: $boxOpacity, in: 0.15...0.95).tint(accent)
+                Slider(value: $boxOpacity, in: 0.35...0.96).tint(accent)
             }
             toggleRow("Stories recolour the interface", "Each story sets its own accent & mood. Off = keep your theme", isOn: $storyColors)
             toggleRow("Subtle background motion", "Slowly drift the painted scene behind the dialogue", isOn: $bgMotion)
@@ -1133,12 +1134,12 @@ struct ProfileView: View {
                 Text("Sign-in passcode").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
                 Text("Passcode protects your PC's Lantern on Wi-Fi. Change it here (saved on the PC).")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
-                TextField("Current passcode", text: $passCurrent)
+                SecureField("Current passcode", text: $passCurrent)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     .glassField(radius: 9)
                     .foregroundStyle(.white)
-                TextField("New passcode (4+ characters)", text: $passNew)
+                SecureField("New passcode (4+ characters)", text: $passNew)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     .glassField(radius: 9)
@@ -1147,7 +1148,7 @@ struct ProfileView: View {
                     Button {
                         Task {
                             do {
-                                _ = try await images.pcPost("api/auth/password", ["action": "change", "current": passCurrent, "new": passNew], timeout: 20)
+                                _ = try await images.pcPost("api/auth/password", ["action": "change", "current": passCurrent, "new_password": passNew], timeout: 20)
                                 passMsg = "Passcode changed on your PC."
                                 passCurrent = ""; passNew = ""
                             } catch {
@@ -1210,8 +1211,9 @@ struct ProfileView: View {
         for s in library.stories {
             if let d = library.storyDict(id: s.id) { arr.append(d) }
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: arr, options: [.prettyPrinted]) else { return }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("lantern-stories-export.json")
+        let doc: [String: Any] = ["exported_at": Int(Date().timeIntervalSince1970), "stories": arr]
+        guard let data = try? JSONSerialization.data(withJSONObject: doc, options: [.prettyPrinted]) else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("lantern-stories.json")
         if (try? data.write(to: url, options: .atomic)) != nil { exportURL = url }
     }
 
@@ -1240,16 +1242,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 3.0" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 3.1" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 3.0 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 3.1 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v3.0")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v3.1")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1309,8 +1311,11 @@ struct ProfileView: View {
             .buttonStyle(PressableButtonStyle())
             Spacer()
             Button {
-                // Phone settings stay on the phone: never push them over the PC's profile
-                // (PC is the master; Sync from PC pulls its changes down).
+                // Same as the Windows UI: saving the profile pushes the merged values to the
+                // PC's /api/profile so both sides stay in step.
+                if let payload = mergedProfilePayload() {
+                    Task { await library.pushProfile(payload) }
+                }
                 dismiss()
             } label: {
                 Text("Done").font(.caption.weight(.bold)).foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
@@ -1325,24 +1330,82 @@ struct ProfileView: View {
         .padding(.bottom, 10)
     }
 
+    /// Photo avatar as a data URL for the PC profile (max ~280 KB, matching the PC's 400 KB cap).
+    private func avatarPayloadValue() -> String? {
+        if avatar == "photo" {
+            guard let img = profilePhoto(),
+                  let d = ImageStore.downsample(img, maxW: 160, maxH: 160).jpegData(compressionQuality: 0.8) else { return nil }
+            let s = "data:image/jpeg;base64," + d.base64EncodedString()
+            return s.count <= 380_000 ? s : nil
+        }
+        return avatar
+    }
+
+    private func personasPayload() -> [[String: Any]] {
+        let existing = (library.profile["personas"] as? [[String: Any]]) ?? []
+        return personas.map { p in
+            let id = p["id"] ?? ""
+            var out: [String: Any] = ["id": id, "name": p["name"] ?? "", "pronouns": p["pronouns"] ?? "", "desc": p["desc"] ?? ""]
+            var sent = ""
+            if p["image"]?.isEmpty == false, let img = personaImage(p),
+               let d = ImageStore.downsample(img, maxW: 240, maxH: 240).jpegData(compressionQuality: 0.82) {
+                let s = "data:image/jpeg;base64," + d.base64EncodedString()
+                if s.count <= 380_000 { sent = s }
+            }
+            if sent.isEmpty, let ex = existing.first(where: { storyString($0["id"]) == id }), let im = ex["image"] as? String {
+                sent = im
+            }
+            out["image"] = sent
+            return out
+        }
+    }
+
+    /// The last synced PC profile with this screen's edits applied (the PC replaces the whole dict on save).
+    private func mergedProfilePayload() -> [String: Any]? {
+        var p = library.profile
+        guard images.canPaint, !p.isEmpty else { return nil }
+        p["name"] = playerName
+        p["pronouns"] = pronouns
+        if let av = avatarPayloadValue() { p["avatar"] = av }
+        p["accent"] = accentHex
+        p["theme"] = mood
+        p["font"] = fontDesign
+        p["textSize"] = textSize == "small" ? "sm" : (textSize == "large" ? "lg" : "md")
+        p["boxOpacity"] = min(96, max(35, Int((boxOpacity * 100).rounded())))
+        p["typeSpeed"] = textSpeed
+        p["inputAssist"] = inputAssist
+        p["autoBackgrounds"] = autoBackgrounds
+        p["autoAdvancedBg"] = autoAdvancedBg
+        p["autoCharacter"] = autoCharacters
+        p["showChoices"] = showChoices
+        p["storyColors"] = storyColors
+        p["bgMotion"] = bgMotion
+        p["imageModel"] = ["unet": selUnet, "clip": selClip, "vae": selVae]
+        if !personas.isEmpty {
+            p["personas"] = personasPayload()
+            p["activePersona"] = activeID
+        }
+        return p
+    }
+
     private func resetDefaults() {
-        accentHex = "#805bf1"
+        accentHex = "#f0a75a"
         mood = "dusk"
         theme = "glass"
         fontDesign = "bold"
         textSize = "medium"
         fontSize = 16
         boxOpacity = 0.78
-        textSpeed = "instant"
+        textSpeed = "normal"
         inputAssist = false
         autoBackgrounds = true
-        autoAdvancedBg = false
+        autoAdvancedBg = true
         autoCharacters = true
         showChoices = false
         storyColors = true
         bgMotion = true
         textEngine = "phone"
-    }
+        playerName = ""
 }
 
 // MARK: - Rainbow hue slider (custom accent colour)

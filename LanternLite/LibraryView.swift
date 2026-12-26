@@ -12,7 +12,7 @@ struct LibraryView: View {
 
     @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
-    @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
+    @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
     @ObservedObject private var images = ImageStore.shared
     @State private var passcode = ""
     @State private var search = ""
@@ -29,19 +29,46 @@ struct LibraryView: View {
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var q: String { search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
+    /// PC search: every word must appear somewhere in the haystack.
+    private func matchesAll(_ hay: String, _ query: String) -> Bool {
+        let words = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !words.isEmpty else { return true }
+        let low = hay.lowercased()
+        return words.allSatisfy { low.contains($0.lowercased()) }
+    }
+
     private var filteredStories: [StorySummary] {
         guard !q.isEmpty else { return library.stories }
-        return library.stories.filter {
-            $0.title.lowercased().contains(q) || ($0.character_name ?? "").lowercased().contains(q) || ($0.description ?? "").lowercased().contains(q)
+        return library.stories.filter { s in
+            var hay = [s.title, s.character_name ?? "", s.description ?? ""].joined(separator: " ")
+            if let d = library.storyDict(id: s.id) {
+                hay += " " + storyString(d["player_name"]) + " " + storyString(d["character_role"]) + " " + storyString(d["current_scene"])
+                if let last = (d["turns"] as? [[String: Any]])?.last {
+                    hay += " " + storyString(last["scene_name"])
+                }
+            }
+            return matchesAll(hay, q)
         }
     }
 
     private var filteredPresets: [[String: Any]] {
         guard !q.isEmpty else { return library.presets }
-        return library.presets.filter {
-            storyString($0["title"]).lowercased().contains(q) || storyString($0["tagline"]).lowercased().contains(q)
-                || storyString(($0["character"] as? [String: Any])?["name"]).lowercased().contains(q)
+        return library.presets.filter { p in
+            let ch = (p["character"] as? [String: Any]) ?? [:]
+            var hay = [storyString(p["title"]), storyString(p["tagline"]), storyString(p["premise"]),
+                       storyString(p["player_role"]), storyString(ch["name"]), storyString(ch["role"])].joined(separator: " ")
+            if let st = (library.artStyles.first { storyString($0["id"]) == storyString(p["art_style"]) }) {
+                hay += " " + storyString(st["label"]) + " " + storyString(st["prompt"])
+            }
+            return matchesAll(hay, q)
         }
+    }
+
+    /// PC `lastStory`: the story most recently opened, else the newest one with beats.
+    private var continueStory: StorySummary? {
+        let lastID = UserDefaults.standard.string(forKey: "lantern.lastStoryID") ?? ""
+        if !lastID.isEmpty, let s = library.stories.first(where: { $0.id == lastID }) { return s }
+        return library.stories.first(where: { ($0.turns ?? 0) > 0 })
     }
 
     var body: some View {
@@ -109,7 +136,7 @@ struct LibraryView: View {
     private var pillsRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                if let latest = library.stories.first(where: { ($0.turns ?? 0) > 0 }) {
+                if let latest = continueStory {
                     Button {
                         if let d = library.storyDict(id: latest.id) { onOpenStory(d) }
                     } label: {
@@ -242,7 +269,8 @@ struct LibraryView: View {
             .buttonStyle(.plain)
             if startersOpen {
                 if filteredPresets.isEmpty {
-                    Text("Sync from your PC to bring the 25 painted starter cards over.")
+                    Text(q.isEmpty ? "Sync from your PC to bring the 25 painted starter cards over."
+                                   : "No starter stories match \u{201C}\(search)\u{201D}.")
                         .font(.footnote).foregroundStyle(.white.opacity(0.6))
                         .padding(.horizontal, 16).padding(.bottom, 14)
                 } else {
@@ -292,6 +320,19 @@ struct LibraryView: View {
                         }
                         ForEach(q.isEmpty ? Array(filteredStories.dropFirst()) : filteredStories) { s in
                             storyRow(s)
+                        }
+                        if q.isEmpty && library.stories.count > 1 {
+                            Button(role: .destructive) {
+                                library.deleteAllStories()
+                            } label: {
+                                Text("Delete all saved stories").font(.caption.weight(.semibold))
+                                    .foregroundStyle(lanternRed.opacity(0.9))
+                                    .frame(maxWidth: .infinity).padding(.vertical, 9)
+                                    .background(Capsule().fill(Color.red.opacity(0.1)))
+                                    .overlay(Capsule().strokeBorder(lanternRed.opacity(0.25), lineWidth: 1))
+                            }
+                            .buttonStyle(PressableButtonStyle())
+                            .padding(.top, 4)
                         }
                     }
                     .padding(.horizontal, 10)
@@ -345,7 +386,7 @@ struct LibraryView: View {
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 4) {
                     Image(systemName: "bubble.left").font(.system(size: 8, weight: .semibold))
-                    Text("\(library.stories.filter { $0.preset_id == pid }.count)").font(.caption2.weight(.semibold))
+                    Text("\(library.stories.filter { $0.preset_id == pid }.reduce(0) { $0 + ($1.turns ?? 0) })").font(.caption2.weight(.semibold))
                 }
                 .foregroundStyle(.white.opacity(0.9))
                 .padding(.horizontal, 8).padding(.vertical, 4)
@@ -391,8 +432,11 @@ struct LibraryView: View {
                     storyThumb(s, accent: tint, size: 42, radius: 9)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                        Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                            .font(.caption).foregroundStyle(.white.opacity(0.55))
+                        if let desc = s.description, !desc.isEmpty {
+                            Text(desc).font(.caption2).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                        }
+                        Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")", savedDateText(s)].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                            .font(.caption).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
@@ -419,6 +463,13 @@ struct LibraryView: View {
             RoundedRectangle(cornerRadius: 2).fill(tint)
                 .frame(width: 3).padding(.vertical, 7)
         }
+    }
+
+    private func savedDateText(_ s: StorySummary) -> String? {
+        guard let u = s.updated, u > 0 else { return nil }
+        let df = DateFormatter()
+        df.dateFormat = "MMM d"
+        return df.string(from: Date(timeIntervalSince1970: TimeInterval(u)))
     }
 
     /// Cover for a saved story: its own cover_image (custom upload / AI cover) first, then the starter cover.

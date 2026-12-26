@@ -453,6 +453,18 @@ final class LibraryStore: ObservableObject {
         reload()
     }
 
+    /// Windows Saved stories toolbar "Delete all".
+    func deleteAllStories() {
+        let fm = FileManager.default
+        if let files = try? fm.contentsOfDirectory(at: Self.storiesDir, includingPropertiesForKeys: nil) {
+            for u in files where u.pathExtension.lowercased() == "json" {
+                try? fm.removeItem(at: u)
+            }
+        }
+        defaults.removeObject(forKey: "lantern.lastStoryID")
+        reload()
+    }
+
     private func normalize(_ raw: String) -> String {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while s.hasSuffix("/") { s.removeLast() }
@@ -471,23 +483,45 @@ final class LibraryStore: ObservableObject {
         guard let baseURL = URL(string: base) else { error = "That server address doesn't look right."; return }
         var token = ""
         do {
-            var req = URLRequest(url: baseURL.appendingPathComponent("api/auth/login"))
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try JSONSerialization.data(withJSONObject: ["password": passcode, "remember": true])
-            req.timeoutInterval = 20
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse else { throw NSError(domain: "Lantern", code: 1, userInfo: [NSLocalizedDescriptionKey: "No response from the PC."]) }
-            guard http.statusCode == 200 else {
-                var msg = "Sign in failed (\(http.statusCode))."
-                if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let e = j["error"] as? String { msg = e }
-                throw NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
+            // First ask whether the PC has a passcode at all. Without one the server lets LAN
+            // clients straight in (Windows `_authed` is true when no passcode is configured).
+            var stReq = URLRequest(url: baseURL.appendingPathComponent("api/auth/status"))
+            stReq.timeoutInterval = 15
+            let (stData, stResp) = try await URLSession.shared.data(for: stReq)
+            guard let stHttp = stResp as? HTTPURLResponse, stHttp.statusCode == 200,
+                  let stJson = try? JSONSerialization.jsonObject(with: stData) as? [String: Any] else {
+                throw NSError(domain: "Lantern", code: 1, userInfo: [NSLocalizedDescriptionKey: "No response from the PC at \(base)."])
             }
-            if let sc = http.value(forHTTPHeaderField: "Set-Cookie"),
-               let part = sc.components(separatedBy: ";").first(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("lantern_session=") }) {
-                token = String(part.trimmingCharacters(in: .whitespaces).dropFirst("lantern_session=".count))
+            let configured = (stJson["configured"] as? Bool) ?? true
+            if !configured {
+                token = "open"
+            } else {
+                if passcode.isEmpty {
+                    throw NSError(domain: "Lantern", code: 2, userInfo: [NSLocalizedDescriptionKey: "This PC is protected — enter its passcode."])
+                }
+                var req = URLRequest(url: baseURL.appendingPathComponent("api/auth/login"))
+                req.httpMethod = "POST"
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.httpBody = try JSONSerialization.data(withJSONObject: ["password": passcode, "remember": true])
+                req.timeoutInterval = 20
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                guard let http = resp as? HTTPURLResponse else { throw NSError(domain: "Lantern", code: 1, userInfo: [NSLocalizedDescriptionKey: "No response from the PC."]) }
+                guard http.statusCode == 200 else {
+                    var msg = "Sign in failed (\(http.statusCode))."
+                    if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let e = j["error"] as? String { msg = e }
+                    throw NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
+                }
+                if let sc = http.value(forHTTPHeaderField: "Set-Cookie"),
+                   let part = sc.components(separatedBy: ";").first(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("lantern_session=") }) {
+                    token = String(part.trimmingCharacters(in: .whitespaces).dropFirst("lantern_session=".count))
+                }
+                if token.isEmpty {
+                    // Fall back to the shared cookie jar when Set-Cookie isn't exposed.
+                    token = HTTPCookieStorage.shared.cookies(for: baseURL)?
+                        .first(where: { $0.name == "lantern_session" })?.value ?? ""
+                }
+                if token.isEmpty { throw NSError(domain: "Lantern", code: 2, userInfo: [NSLocalizedDescriptionKey: "Signed in but no session came back."]) }
             }
-            if token.isEmpty { throw NSError(domain: "Lantern", code: 2, userInfo: [NSLocalizedDescriptionKey: "Signed in but no session came back."]) }
         } catch {
             self.error = error.localizedDescription
             status = ""
@@ -515,9 +549,22 @@ final class LibraryStore: ObservableObject {
                     if let obj = try? JSONSerialization.jsonObject(with: sd) as? [String: Any],
                        let story = obj["story"] as? [String: Any] {
                         let dest = Self.storiesDir.appendingPathComponent(sid + ".json")
-                        let storyData = try JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted])
-                        try? storyData.write(to: dest, options: .atomic)
-                        imported += 1
+                        // Never clobber a local copy that has newer plays than the PC copy
+                        // (phone-only progress would otherwise be lost on Sync).
+                        var keepLocal = false
+                        if let ld = try? Data(contentsOf: dest),
+                           let lo = try? JSONSerialization.jsonObject(with: ld) as? [String: Any] {
+                            let lu = StoryLogic.intVal(lo["updated"]) ?? 0
+                            let ru = StoryLogic.intVal(story["updated"]) ?? 0
+                            let lt = (lo["turns"] as? [[String: Any]])?.count ?? 0
+                            let rt = (story["turns"] as? [[String: Any]])?.count ?? 0
+                            if lu > ru || (lu == ru && lt > rt) { keepLocal = true }
+                        }
+                        if !keepLocal {
+                            let storyData = try JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted])
+                            try? storyData.write(to: dest, options: .atomic)
+                            imported += 1
+                        }
                     }
                 } catch { /* skip a story that fails */ }
             }

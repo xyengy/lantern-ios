@@ -139,7 +139,7 @@ struct ContentView: View {
     @StateObject private var library = LibraryStore()
 
     @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
-    @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
+    @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
     @AppStorage("lantern.mood") private var backdropMood = "dusk"
     @AppStorage("lantern.textEngine") private var textEngine = "phone"
     @State private var passcode = ""
@@ -222,6 +222,7 @@ struct ContentView: View {
         library.storeStory(story)
         withoutAnimation { inStory = true }
         let sid = storyString(story["id"])
+        if !sid.isEmpty { UserDefaults.standard.set(sid, forKey: "lantern.lastStoryID") }
         let pid = storyString(story["preset_id"])
         let hasCharArt = !(((story["character_images"] as? [String: Any]) ?? [:]).isEmpty)
         if !pid.isEmpty, pid != "custom", !hasCharArt {

@@ -13,7 +13,7 @@ struct NewStoryView: View {
 
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.pronouns") private var playerPronouns = ""
-    @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
+    @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
     @AppStorage("lantern.textEngine") private var textEngine = "phone"
 
     // Draft is remembered on the device for next time (like the PC creator).
@@ -502,14 +502,27 @@ struct NewStoryView: View {
         }
         let sized: UIImage
         switch kind {
-        case "cover": sized = prepared(img, maxW: 1280, maxH: 720)
-        case "bg": sized = prepared(img, maxW: 1920, maxH: 1080)
-        default: sized = prepared(img, maxW: 768, maxH: 1024)
+        case "cover": sized = cropped(img, width: 768, height: 432)
+        case "bg": sized = cropped(img, width: 1280, height: 720)
+        default: sized = prepared(img, maxW: 576, maxH: 1024)
         }
         if let ref = await upload(sized, kind: kind) {
             setRef(kind, ref)
         } else {
             mediaMsg = "Couldn't save that image. Try a smaller one."
+        }
+    }
+
+    /// Center-crop to the PC's media dimensions (cover 768×432, background 1280×720).
+    private func cropped(_ img: UIImage, width: CGFloat, height: CGFloat) -> UIImage {
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        fmt.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: fmt).image { _ in
+            let iw = max(1, img.size.width), ih = max(1, img.size.height)
+            let scale = max(width / iw, height / ih)
+            let dw = iw * scale, dh = ih * scale
+            img.draw(in: CGRect(x: (width - dw) / 2, y: (height - dh) / 2, width: dw, height: dh))
         }
     }
 
@@ -531,9 +544,11 @@ struct NewStoryView: View {
 
     private func upload(_ img: UIImage, kind: String) async -> String? {
         guard let png = img.pngData() else { return nil }
+        // Windows `/api/upload` knows "cover" / "background" / "character" (not "bg"/"char").
+        let apiKind = kind == "bg" ? "background" : (kind == "char" ? "character" : kind)
         if images.canPaint {
             let dataURL = "data:image/png;base64," + png.base64EncodedString()
-            if let r = try? await images.pcPost("api/upload", ["kind": kind, "data_url": dataURL], timeout: 90),
+            if let r = try? await images.pcPost("api/upload", ["kind": apiKind, "data_url": dataURL], timeout: 90),
                StoryLogic.boolVal(r["ok"]), let url = r["url"] as? String, !url.isEmpty {
                 _ = await images.downloadRef(url)
                 return url
@@ -566,19 +581,26 @@ struct NewStoryView: View {
         var path = ""
         switch kind {
         case "cover":
+            // PC: title · summary · setting joined with ". ", capped at 420 characters.
             let bits = [title, summary, setting].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-            body["prompt"] = bits.isEmpty ? fill : bits.joined(separator: ", ")
+            let raw = bits.isEmpty ? fill : bits.joined(separator: ". ")
+            body["prompt"] = String(raw.prefix(420))
             path = "api/cover/draft"
         case "bg":
+            // PC: the background draft prompt is just the opening scene setting.
             let st = setting.trimmingCharacters(in: .whitespacesAndNewlines)
-            let ob = openingBrief.trimmingCharacters(in: .whitespacesAndNewlines)
-            body["prompt"] = [st.isEmpty ? fill : st, ob].filter { !$0.isEmpty }.joined(separator: ". ")
+            body["prompt"] = st.isEmpty ? fill : st
             path = "api/background/draft"
         default:
             let cn = charName.trimmingCharacters(in: .whitespacesAndNewlines)
             let cr = charRole.trimmingCharacters(in: .whitespacesAndNewlines)
-            body["name"] = cn.isEmpty ? "The Stranger" : cn
-            body["role"] = cr.isEmpty ? fill : cr
+            guard !cn.isEmpty, !cr.isEmpty else {
+                busyKind = ""
+                mediaMsg = "Fill in their name and who they are first, then paint the character."
+                return
+            }
+            body["name"] = cn
+            body["role"] = cr
             body["look"] = charLook
             path = "api/character/draft"
         }

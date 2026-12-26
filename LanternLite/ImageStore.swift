@@ -237,29 +237,34 @@ final class ImageStore: ObservableObject {
 
     // MARK: PC painting (B)
 
-    func paintBackground(storyID: String, turnTS: Int, bgPrompt: String, sceneTag: String, force: Bool = false) async -> String? {
+    func paintBackground(storyID: String, turnTS: Int, bgPrompt: String, sceneTag: String, force: Bool = false,
+                         styleID: String = "") async -> (url: String, tier: String)? {
         guard canPaint, !bgPrompt.isEmpty else { return nil }
         var body: [String: Any] = [
             "story_id": storyID, "turn_ts": turnTS, "bg_prompt": bgPrompt, "scene_tag": sceneTag,
             "force": force, "save_prompt": false, "tier": "auto", "auto_advanced": true,
         ]
+        // Phone-created stories aren't on the PC, so send the story's art style explicitly
+        // (PC `_story_style` reads it from the server copy only when present).
+        if !styleID.isEmpty { body["style_override"] = styleID }
         for (k, v) in selectedModels() { body[k] = v }
         if let auto = defaults.object(forKey: "lantern.autoAdvancedBg") as? Bool { body["auto_advanced"] = auto }
         do {
             let data = try await pcPost("api/background", body)
             guard StoryLogic.boolVal(data["ok"]), let url = data["url"] as? String, !url.isEmpty else { return nil }
             _ = await downloadRef(url)
-            return url
+            return (url, (data["tier"] as? String) ?? "standard")
         } catch { return nil }
     }
 
     /// Manual "Redo background" / "High-detail render" from the in-game scene panel (force repaint).
+    /// `tier` mirrors the PC's `updateBackgroundFor`: "auto" for Redo, "advanced" for High-detail.
     func repaintBackground(storyID: String, turnTS: Int, bgPrompt: String, sceneTag: String,
-                           tier: String = "standard", styleID: String = "") async -> String? {
+                           tier: String = "auto", styleID: String = "") async -> (url: String, tier: String, fallback: Bool)? {
         guard canPaint, !bgPrompt.isEmpty else { return nil }
         var body: [String: Any] = [
             "story_id": storyID, "turn_ts": turnTS, "bg_prompt": bgPrompt, "scene_tag": sceneTag,
-            "force": true, "save_prompt": true, "tier": tier, "auto_advanced": false,
+            "force": true, "save_prompt": true, "tier": tier, "auto_advanced": tier == "auto",
         ]
         if !styleID.isEmpty { body["style_override"] = styleID }
         for (k, v) in selectedModels() { body[k] = v }
@@ -267,7 +272,7 @@ final class ImageStore: ObservableObject {
             let data = try await pcPost("api/background", body)
             guard StoryLogic.boolVal(data["ok"]), let url = data["url"] as? String, !url.isEmpty else { return nil }
             _ = await downloadRef(url)
-            return url
+            return (url, (data["tier"] as? String) ?? "standard", StoryLogic.boolVal(data["fallback"]))
         } catch { return nil }
     }
 
@@ -514,40 +519,46 @@ final class ImageDirector: ObservableObject {
             }
         }
         // ---- Character sprite ----
-        guard allowCharacter else { return }
-        let dialogue = StoryLogic.str(beat["dialogue"])
-        guard !dialogue.isEmpty, !charBusy else { return }
+        guard allowCharacter, !charBusy else { return }
         let speaker = StoryLogic.str(beat["speaker"])
         let leadName = StoryLogic.str(story["character_name"])
-        let mood = StoryLogic.str(beat["mood"]).isEmpty ? "calm" : StoryLogic.str(beat["mood"])
         let styleID = StoryLogic.str(story["art_style_id"])
-        var guestID: String? = nil
-        var imagesMap: [String: Any] = [:]
+        let guests = (story["guests"] as? [[String: Any]]) ?? []
+        var targetGuest: [String: Any]? = nil
+        if !speaker.isEmpty && speaker.lowercased() != leadName.lowercased() {
+            targetGuest = guests.first(where: { StoryLogic.str($0["name"]).lowercased() == speaker.lowercased() })
+        }
+        // PC `syncGuestStage`: a guest who just walked in (`arrive.id`) is on stage even silently.
+        if targetGuest == nil, let arr = beat["arrive"] as? [String: Any] {
+            let gid = StoryLogic.str(arr["id"])
+            if !gid.isEmpty { targetGuest = guests.first(where: { StoryLogic.str($0["id"]) == gid }) }
+        }
+        let guestID: String? = targetGuest.map { StoryLogic.str($0["id"]) }
+        let imagesMap: [String: Any] = guestID != nil ? ((targetGuest?["images"] as? [String: Any]) ?? [:])
+                                                      : ((story["character_images"] as? [String: Any]) ?? [:])
         var targetName = leadName
         var draftRole = StoryLogic.str(story["character_role"])
         var draftLook = StoryLogic.str(story["character_look"])
-        if !speaker.isEmpty && speaker.lowercased() != leadName.lowercased() {
-            if let g = (story["guests"] as? [[String: Any]])?.first(where: { StoryLogic.str($0["name"]).lowercased() == speaker.lowercased() }) {
-                guestID = StoryLogic.str(g["id"])
-                imagesMap = (g["images"] as? [String: Any]) ?? [:]
-                targetName = StoryLogic.str(g["name"])
-                if !StoryLogic.str(g["role"]).isEmpty { draftRole = StoryLogic.str(g["role"]) }
-                draftLook = StoryLogic.str(g["look"])
+        if let g = targetGuest {
+            targetName = StoryLogic.str(g["name"])
+            draftRole = StoryLogic.str(g["role"])
+            draftLook = StoryLogic.str(g["look"])
+        }
+        // Windows never invents a new expression for a missing mood: it reuses the beat's mood
+        // sprite, else calm, else any painted mood, else the base image. Only a character with NO
+        // art at all gets its base `calm` portrait painted, once.
+        var existingRefs: [String] = []
+        for (_, v) in imagesMap { let s = StoryLogic.str(v); if !s.isEmpty { existingRefs.append(s) } }
+        let baseRef = targetGuest != nil ? StoryLogic.str(targetGuest?["image"]) : StoryLogic.str(story["character_image"])
+        if !baseRef.isEmpty { existingRefs.append(baseRef) }
+        for ref in existingRefs {
+            if !ImageStore.exists(ref), images.canPaint, !attempted.contains("dl|" + ref) {
+                attempted.insert("dl|" + ref)
+                _ = await images.downloadRef(ref)
             }
-        } else {
-            imagesMap = (story["character_images"] as? [String: Any]) ?? [:]
         }
-        if let existing = imagesMap[mood] as? String, !existing.isEmpty {
-            if !ImageStore.exists(existing), images.canPaint, !attempted.contains("dl|" + existing) {
-                attempted.insert("dl|" + existing)
-                _ = await images.downloadRef(existing)
-            }
-            return
-        }
-        let hasAny = imagesMap.values.contains { ImageStore.exists($0 as? String) }
-        if hasAny && guestID == nil && !force {
-            // Lead already has a painted sprite (another mood): paint this mood on the PC if reachable.
-        }
+        if !existingRefs.isEmpty { return }
+        let mood = "calm"
         let key = "char|\(guestID ?? "lead")|\(mood)|\(ts)"
         if !force && attempted.contains(key) { return }
         attempted.insert(key)
@@ -555,10 +566,6 @@ final class ImageDirector: ObservableObject {
             charBusy = true
             status = "Painting \(targetName.isEmpty ? "character" : targetName) on your PC\u{2026}"
             let sid = StoryLogic.str(story["id"])
-            // A draft paints the character once (calm) for custom stories. If this character already has
-            // art (e.g. uploaded in the creator, or another mood painted before) don't invent a
-            // different-looking sprite; the UI falls back to the existing picture for moods that have
-            // none. Starter stories use the preset-character cache instead (ContentView.openStory).
             let presetID = StoryLogic.str(story["preset_id"])
             let isCustomStory = presetID.isEmpty || presetID == "custom"
             let res = await images.paintCharacter(storyID: sid, mood: mood, guestID: guestID, force: false,
@@ -573,13 +580,9 @@ final class ImageDirector: ObservableObject {
         }
         // Fallback A: on-device small diffusion sprite.
         if onDevice.isInstalled {
-            let look = StoryLogic.str(story["character_look"])
-            var role = StoryLogic.str(story["character_role"])
-            if let gid = guestID,
-               let g = (story["guests"] as? [[String: Any]])?.first(where: { StoryLogic.str($0["id"]) == gid }) {
-                role = StoryLogic.str(g["look"]).isEmpty ? StoryLogic.str(g["role"]) : StoryLogic.str(g["look"])
-            }
-            let prompt = "anime visual novel character portrait, upper body, plain pure white background, \(mood) expression, \(targetName), \(role), \(look), single person, clean lineart"
+            let look = draftLook
+            let role = draftRole
+            let prompt = "anime visual novel character portrait, upper body, plain pure white background, calm expression, \(targetName), \(role), \(look), single person, clean lineart"
             let negative = "multiple people, scenery, background, text, watermark, blurry"
             if let img = await onDevice.generate(prompt: prompt, negative: negative, seed: UInt32.random(in: 1...999999), steps: 10) {
                 let cut = ImageStore.matteWhiteBackground(img) ?? img
@@ -596,10 +599,11 @@ final class ImageDirector: ObservableObject {
         defer { bgBusy = false }
         let sid = StoryLogic.str(story["id"])
         let tag = StoryLogic.str(beat["scene_tag"])
+        let styleID = StoryLogic.str(story["art_style_id"])
         if images.canPaint {
             status = "Painting background on your PC\u{2026} (~30\u{2013}100 s)"
-            if let url = await images.paintBackground(storyID: sid, turnTS: ts, bgPrompt: prompt, sceneTag: tag, force: false) {
-                player.setBackgroundImage(url, turnTS: ts, fromDirector: true)
+            if let res = await images.paintBackground(storyID: sid, turnTS: ts, bgPrompt: prompt, sceneTag: tag, force: false, styleID: styleID) {
+                player.setBackgroundImage(res.url, turnTS: ts, fromDirector: true, renderTier: res.tier)
                 status = ""
                 return
             }

@@ -28,7 +28,7 @@ struct StoryDetailView: View {
 
     @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
     @AppStorage("lantern.autoCharacters") private var autoCharacters = true
-    @AppStorage("lantern.autoAdvancedBg") private var autoAdvancedBg = false
+    @AppStorage("lantern.autoAdvancedBg") private var autoAdvancedBg = true
     @AppStorage("lantern.playerName") private var profileName = "Traveler"
     @AppStorage("lantern.pronouns") private var profilePronouns = ""
     @AppStorage("lantern.avatar") private var profileAvatar = "\u{1F98A}"
@@ -680,12 +680,12 @@ struct StoryDetailView: View {
 
     private func begin() {
         if isPreset {
-            let pronouns = profilePronouns
-            let intro = library.introFor(presetID: presetID, playerName: profileName, pronouns: pronouns)
+            // Windows starter stories ignore profile pronouns (cache key is name + "|").
+            let intro = library.introFor(presetID: presetID, playerName: profileName, pronouns: "")
             let imgs = library.cachedPresetCharacter(presetID: presetID)
             guard let s = StoryLogic.makePresetStory(preset: preset, playerName: profileName,
                                                      introTurn: intro?.turn, introBg: intro?.bg ?? "",
-                                                     characterImages: imgs, playerPronouns: pronouns) else { return }
+                                                     characterImages: imgs, playerPronouns: "") else { return }
             library.storeStory(s)
             onStart(s)
             dismiss()

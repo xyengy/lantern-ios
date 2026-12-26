@@ -69,13 +69,21 @@ final class StoryPlayer: ObservableObject {
         pendingActionText = ""
         // The profile's "AI input assist" may have changed since this object was created.
         inputAssist = UserDefaults.standard.bool(forKey: "lantern.inputAssist")
-        save()
+        // Windows `load_story`: older stories get a calendar and a rebuilt prompt on open; opening
+        // a story does not change its `updated` timestamp.
+        if (story["calendar"] as? [String: Any]) == nil { story["calendar"] = StoryLogic.nowCalendar() }
+        if !StoryLogic.str(story["premise"]).isEmpty, !StoryLogic.str(story["character_role"]).isEmpty,
+           (StoryLogic.intVal(story["prompt_version"]) ?? 0) < StoryLogic.promptVersion {
+            StoryLogic.rebuildStoryPrompt(&story)
+        }
+        beat = turns.last
+        save(touch: false)
         return true
     }
 
-    func save() {
+    func save(touch: Bool = true) {
         guard !story.isEmpty else { return }
-        story["updated"] = Int(Date().timeIntervalSince1970)
+        if touch { story["updated"] = Int(Date().timeIntervalSince1970) }
         if let data = try? JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: currentURL, options: .atomic)
             let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -88,7 +96,7 @@ final class StoryPlayer: ObservableObject {
     // MARK: - Generation with server.py-style retries
 
     private func generateWithRetry(runner: LlamaRunner, messages: [(role: String, content: String)],
-                                   expectReplyTo: String = "", maxTokens: Int = 900,
+                                   expectReplyTo: String = "", maxTokens: Int = 520,
                                    completion: @escaping (String, Int) -> Void) {
         let firstPrompt = StoryLogic.renderChatML(messages: messages)
         runner.generate(prompt: firstPrompt, maxTokens: maxTokens) { [weak self] text, _, _ in
@@ -111,8 +119,19 @@ final class StoryPlayer: ObservableObject {
 
     func writeOpening(using runner: LlamaRunner, rewrite: Bool = false) {
         guard !busy, !runner.generating, !runner.loading else { return }
+        let backupStory = story
+        let backupBeat = beat
         if rewrite {
+            // Fresh start: drop the old opening's background/scene/phone/guests/status too, so
+            // nothing from the previous run leaks into the new one. Restored below if it fails.
             story["turns"] = [[String: Any]]()
+            story.removeValue(forKey: "background_image")
+            story.removeValue(forKey: "current_scene")
+            story.removeValue(forKey: "opening_reused")
+            story["phone"] = ["messages": [Any]()]
+            story["guests"] = [Any]()
+            story["status"] = [String: Any]()
+            story["calendar"] = StoryLogic.nowCalendar()
             beat = nil
             save()
         }
@@ -126,7 +145,7 @@ final class StoryPlayer: ObservableObject {
         lastStats = ""
         let storySnapshot = story
         let msgs = StoryLogic.openingMessages(story)
-        generateWithRetry(runner: runner, messages: [("system", msgs.system), ("user", msgs.user)], maxTokens: 900) { [weak self] text, attempt in
+        generateWithRetry(runner: runner, messages: [("system", msgs.system), ("user", msgs.user)], maxTokens: 520) { [weak self] text, attempt in
             guard let self else { return }
             self.rawOutput = text
             do {
@@ -176,11 +195,21 @@ final class StoryPlayer: ObservableObject {
                             self.lastStats = runner.stats
                             self.error = nil
                         } catch {
+                            if rewrite {
+                                self.story = backupStory
+                                self.beat = backupBeat
+                                self.save(touch: false)
+                            }
                             self.error = "The model didn't return a usable story beat: \(error.localizedDescription)"
                         }
                         self.busy = false
                     }
                 } else {
+                    if rewrite {
+                        self.story = backupStory
+                        self.beat = backupBeat
+                        self.save(touch: false)
+                    }
                     self.error = "The model didn't return a usable story beat: \(error.localizedDescription)"
                     self.busy = false
                 }
@@ -201,8 +230,8 @@ final class StoryPlayer: ObservableObject {
 
     // MARK: - Player action / Continue / dice outcome
 
-    func sendAction(_ raw: String, using runner: LlamaRunner, isContinue: Bool = false) {
-        let action = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    func sendAction(_ raw: String, using runner: LlamaRunner, isContinue: Bool = false, isChoice: Bool = false) {
+        let action = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
         guard !isContinue else {
             guard action.isEmpty else { return }
             advance(action: "", llmAction: StoryLogic.continueInstruction, verbatim: false, resolved: nil,
@@ -210,7 +239,10 @@ final class StoryPlayer: ObservableObject {
             return
         }
         guard !action.isEmpty else { return }
-        advance(action: action, llmAction: nil, verbatim: !inputAssist, resolved: nil, isContinue: false, using: runner)
+        // Windows only forces typed free text verbatim when input assist is off; tapped choices
+        // let the model write the player's spoken line.
+        let verbatim = !inputAssist && !isChoice
+        advance(action: action, llmAction: nil, verbatim: verbatim, resolved: nil, isContinue: false, using: runner)
     }
 
     /// Roll the pending check. First call rolls and locks the roll on the last beat; later calls return it.
@@ -274,7 +306,7 @@ final class StoryPlayer: ObservableObject {
         let baseTurns = snapshotTurns.count
         let expects = (resolved == nil && !isContinue) ? action : ""
         let msgs = StoryLogic.actionMessages(storySnapshot, action: action, llmAction: llmAction, verbatimInput: verbatim)
-        generateWithRetry(runner: runner, messages: msgs.messages, expectReplyTo: StoryLogic.playerExpectsReply(expects) ? expects : "", maxTokens: 900) { [weak self] text, _ in
+        generateWithRetry(runner: runner, messages: msgs.messages, expectReplyTo: StoryLogic.playerExpectsReply(expects) ? expects : "", maxTokens: 520) { [weak self] text, _ in
             guard let self else { return }
             self.pendingActionText = ""
             self.rawOutput = text
@@ -381,7 +413,8 @@ final class StoryPlayer: ObservableObject {
         error = nil
         rawOutput = nil
         lastStats = ""
-        generateWithRetry(runner: runner, messages: msgs.messages, expectReplyTo: "", maxTokens: 900) { [weak self] text, _ in
+        generateWithRetry(runner: runner, messages: msgs.messages,
+                          expectReplyTo: StoryLogic.playerExpectsReply(act) ? act : "", maxTokens: 520) { [weak self] text, _ in
             guard let self else { return }
             self.rawOutput = text
             do {
@@ -513,17 +546,19 @@ final class StoryPlayer: ObservableObject {
     /// Attach a painted/uploaded background to the beat it was made for (never to a newer beat).
     /// `fromDirector` is true for automatic paints of the live beat, so a starter story's opening
     /// background is remembered in the local intro cache (PC preset_cache_store_bg equivalent).
-    func setBackgroundImage(_ url: String, turnTS: Int, fromDirector: Bool = false) {
+    func setBackgroundImage(_ url: String, turnTS: Int, fromDirector: Bool = false, renderTier: String = "") {
         guard !url.isEmpty else { return }
         var updated = story
         var ts = (updated["turns"] as? [[String: Any]]) ?? []
         if let i = ts.firstIndex(where: { StoryLogic.intVal($0["ts"]) == turnTS }) {
             ts[i]["bg_image"] = url
+            if !renderTier.isEmpty { ts[i]["bg_render"] = renderTier }
             updated["turns"] = ts
             if i == ts.count - 1 { updated["background_image"] = url }
         } else if !ts.isEmpty {
             let i = ts.count - 1
             ts[i]["bg_image"] = url
+            if !renderTier.isEmpty { ts[i]["bg_render"] = renderTier }
             updated["turns"] = ts
             updated["background_image"] = url
         } else {

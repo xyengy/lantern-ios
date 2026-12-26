@@ -116,7 +116,8 @@ enum StoryLogic {
             presetID: pid,
             premise: str(preset["premise"]),
             playerName: playerName,
-            playerPronouns: String(playerPronouns.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20)),
+            // Windows presets never carry the profile's pronouns (only custom stories do).
+            playerPronouns: "",
             playerRole: str(preset["player_role"]),
             charName: charName,
             charRole: str(char["role"]),
@@ -927,7 +928,7 @@ enum StoryLogic {
         let sceneName = String(rawScene.prefix(80))
         let rawTag = str(obj["scene_tag"]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let newBgPrompt = str(obj["bg_prompt"]).trimmingCharacters(in: .whitespacesAndNewlines)
-        let moodRaw = str(obj["mood"]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let moodRaw = str(obj["mood"]).lowercased().filter { $0.isLetter }
         let mood = moodValues.contains(moodRaw) ? moodRaw : "calm"
         let rawTier = str(obj["bg_tier"]).lowercased()
         let bgTier = ["advanced", "high", "hires", "detailed"].contains(rawTier) ? "advanced" : "standard"
@@ -1072,8 +1073,9 @@ enum StoryLogic {
             return
         }
         let gid = "g" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(8)
+        let rawRole = str(arr["role"]).trimmingCharacters(in: .whitespacesAndNewlines)
         let g: [String: Any] = ["id": gid, "name": name,
-                                "role": String(str(arr["role"]).prefix(300)),
+                                "role": String((rawRole.isEmpty ? "a new face" : rawRole).prefix(300)),
                                 "look": String(str(arr["look"]).prefix(300)),
                                 "images": [String: Any](), "image": "", "mood": ""]
         guests.append(g)
@@ -1241,27 +1243,80 @@ enum StoryLogic {
 
     // MARK: - Same-scene detection (server.py _same_scene, compact port)
 
+    // Port of server.py `_SCENE_STOP` / `_SCENE_TIME_CANON` / `_SCENE_SIDE_CANON` / `_SCENE_FLAVOR`.
     private static let sceneStopwords: Set<String> = [
-        "the", "a", "an", "of", "at", "in", "on", "to", "and", "or", "by", "with", "near", "into",
-        "interior", "exterior", "inside", "outside", "night", "day", "morning", "evening", "afternoon",
-        "dusk", "dawn", "noon", "midnight", "late", "early", "sunrise", "sunset", "twilight", "time", "scene",
+        "the", "a", "an", "of", "at", "in", "on", "to", "and", "with", "by", "near", "from", "for",
+        "into", "onto", "over", "under", "here", "there", "this", "that", "its", "his", "her", "their",
     ]
+    private static let sceneTimeCanon: [String: String] = [
+        "night": "night", "nighttime": "night", "midnight": "night", "evening": "night", "dusk": "night",
+        "twilight": "night", "sunset": "night",
+        "day": "day", "daytime": "day", "morning": "day", "afternoon": "day", "noon": "day",
+        "sunrise": "day", "dawn": "day",
+    ]
+    private static let sceneSideCanon: [String: String] = [
+        "interior": "interior", "inside": "interior", "indoor": "interior", "indoors": "interior",
+        "exterior": "exterior", "outside": "exterior", "outdoor": "exterior", "outdoors": "exterior",
+    ]
+    private static let sceneFlavor: Set<String> = [
+        "interior", "exterior", "inside", "outside", "indoor", "indoors", "outdoor", "outdoors",
+        "room", "chamber", "area", "space", "spot", "place", "scene", "setting", "view",
+        "entrance", "entry", "exit", "door", "doorway", "doorstep", "threshold", "hallway", "corridor",
+        "passage", "landing", "foyer", "lobby",
+        "night", "day", "morning", "afternoon", "evening", "dusk", "dawn", "noon", "midnight", "sunset",
+        "sunrise", "nighttime", "daytime", "twilight", "late", "early", "now", "today", "tonight",
+        "still", "again", "open", "closed",
+    ]
+
+    private static func sceneTokens(_ values: [String]) -> [String] {
+        var out: [String] = []
+        for v in values {
+            let parts = v.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+            for t in parts {
+                if t.count > 3 && t.hasSuffix("s") && !t.hasSuffix("ss") { out.append(String(t.dropLast())) }
+                else { out.append(t) }
+            }
+        }
+        return out
+    }
 
     private static func sceneCore(_ text: String?) -> Set<String> {
         guard let text, !text.isEmpty else { return [] }
-        var words = text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { $0.count > 1 }
-        words = words.map { w in
-            if w.count > 3 && w.hasSuffix("s") && !w.hasSuffix("ss") { return String(w.dropLast()) }
-            return w
+        let norm = sceneTokens([text])
+        let core = norm.filter { !sceneStopwords.contains($0) && !sceneFlavor.contains($0) }
+        if !core.isEmpty { return Set(core) }
+        return Set(norm.filter { !sceneStopwords.contains($0) })
+    }
+
+    private static func sceneNorm(_ text: String?) -> String {
+        guard let text else { return "" }
+        let norm = text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        return norm.joined(separator: " ")
+    }
+
+    private static func sceneFlags(_ values: [String]) -> (Set<String>, Set<String>) {
+        var times = Set<String>(); var sides = Set<String>()
+        for v in values {
+            for t in v.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted) where !t.isEmpty {
+                if let c = sceneTimeCanon[t] { times.insert(c) }
+                if let c = sceneSideCanon[t] { sides.insert(c) }
+            }
         }
-        return Set(words.filter { !sceneStopwords.contains($0) })
+        return (times, sides)
     }
 
     private static func sameScene(_ prev: [String: Any], tag: String, name: String) -> Bool {
         let prevTag = str(prev["scene_tag"])
         let prevName = str(prev["scene_name"])
-        if !tag.isEmpty, tag == prevTag { return true }
+        if !tag.isEmpty, !prevTag.isEmpty, tag == prevTag { return true }
+        // A real time-of-day flip (day <-> night) or step inside/outside is a new background even
+        // when the place name is the same.
+        let (pt, ps) = sceneFlags([prevTag, prevName])
+        let (nt, ns) = sceneFlags([tag, name])
+        if !pt.isEmpty && !nt.isEmpty && pt.isDisjoint(with: nt) { return false }
+        if !ps.isEmpty && !ns.isEmpty && ps.isDisjoint(with: ns) { return false }
+        let pn = sceneNorm(prevName), nn = sceneNorm(name)
+        if !pn.isEmpty && !nn.isEmpty && pn == nn { return true }
         let prevSets = [sceneCore(prevTag), sceneCore(prevName)].filter { !$0.isEmpty }
         let newSets = [sceneCore(tag), sceneCore(name)].filter { !$0.isEmpty }
         for a in prevSets {

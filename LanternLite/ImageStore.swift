@@ -537,12 +537,15 @@ final class ImageDirector: ObservableObject {
             charBusy = true
             status = "Painting \(targetName.isEmpty ? "character" : targetName) on your PC\u{2026}"
             let sid = StoryLogic.str(story["id"])
-            // A draft paints the character once (calm). If this character already has art (e.g. uploaded
-            // in the creator, or another mood painted before) don't invent a different-looking sprite;
-            // the UI falls back to the existing picture for moods that have none.
+            // A draft paints the character once (calm) for custom stories. If this character already has
+            // art (e.g. uploaded in the creator, or another mood painted before) don't invent a
+            // different-looking sprite; the UI falls back to the existing picture for moods that have
+            // none. Starter stories use the preset-character cache instead (ContentView.openStory).
+            let presetID = StoryLogic.str(story["preset_id"])
+            let isCustomStory = presetID.isEmpty || presetID == "custom"
             let res = await images.paintCharacter(storyID: sid, mood: mood, guestID: guestID, force: false,
                                                   draftName: targetName, draftRole: draftRole, draftLook: draftLook,
-                                                  draftStyleID: styleID, allowDraft: imagesMap.isEmpty)
+                                                  draftStyleID: styleID, allowDraft: imagesMap.isEmpty && isCustomStory)
             charBusy = false
             if let res {
                 player.applyCharacterImage(res.url, mood: mood, guestID: guestID, serverStory: res.story)

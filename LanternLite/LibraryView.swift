@@ -24,6 +24,7 @@ struct LibraryView: View {
     @State private var ollamaModels: [String] = []
     @State private var comfyReady = false
     @State private var pendingDelete: StorySummary?
+    @State private var detailTarget: StoryDetailTarget?
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var q: String { search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -60,6 +61,11 @@ struct LibraryView: View {
                 .padding(.top, 6)
         }
         .noImplicitAnimations()
+        .fullScreenCover(item: $detailTarget) { target in
+            StoryDetailView(library: library, target: target) { story in
+                onOpenStory(story)
+            }
+        }
         .confirmationDialog(
             pendingDelete.map { "Delete \u{201C}\($0.title)\u{201D} from this phone? Its story file is removed from Documents/Stories." } ?? "",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
@@ -307,7 +313,8 @@ struct LibraryView: View {
         let tint = Color(hex: storyString(p["accent"]), fallback: accent)
         let coverPath = library.coverFile(pid)?.path
         return Button {
-            openPreset(p)
+            // Like the PC: a starter card opens the story details page first.
+            detailTarget = .preset(p)
         } label: {
             ZStack(alignment: .bottomLeading) {
                 if let coverPath, let img = ImageStore.decodedImage(path: coverPath, maxPixel: 260) {
@@ -350,7 +357,7 @@ struct LibraryView: View {
     private func continueCard(_ s: StorySummary) -> some View {
         let tint = Color(hex: s.accent ?? "", fallback: accent)
         return Button {
-            if let d = library.storyDict(id: s.id) { onOpenStory(d) }
+            detailTarget = .story(s.id)
         } label: {
             HStack(spacing: 12) {
                 storyThumb(s, accent: tint, size: 54, radius: 12)
@@ -375,7 +382,7 @@ struct LibraryView: View {
         let tint = Color(hex: s.accent ?? "", fallback: accent)
         return HStack(spacing: 10) {
             Button {
-                if let d = library.storyDict(id: s.id) { onOpenStory(d) }
+                detailTarget = .story(s.id)
             } label: {
                 HStack(spacing: 10) {
                     storyThumb(s, accent: tint, size: 42, radius: 9)
@@ -430,28 +437,6 @@ struct LibraryView: View {
             RoundedRectangle(cornerRadius: radius).fill(tint.opacity(0.25))
                 .frame(width: size, height: size)
                 .overlay(Image(systemName: "sparkles").foregroundStyle(tint))
-        }
-    }
-
-    private func openPreset(_ p: [String: Any]) {
-        let pid = storyString(p["id"])
-        let pronouns = UserDefaults.standard.string(forKey: "lantern.pronouns") ?? ""
-        let intro = library.introFor(presetID: pid, playerName: playerName, pronouns: pronouns)
-        let imgs = library.cachedPresetCharacter(presetID: pid)
-        guard let story = StoryLogic.makePresetStory(preset: p, playerName: playerName,
-                                                     introTurn: intro?.turn, introBg: intro?.bg ?? "",
-                                                     characterImages: imgs, playerPronouns: pronouns) else { return }
-        library.storeStory(story)
-        onOpenStory(story)
-        let sid = storyString(story["id"])
-        Task {
-            if let url = await ImageStore.shared.paintPresetCharacter(presetID: pid),
-               var saved = library.storyDict(id: sid) {
-                saved["character_images"] = ["calm": url]
-                saved["character_image"] = url
-                saved["character_mood"] = "calm"
-                library.storeStory(saved)
-            }
         }
     }
 

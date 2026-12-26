@@ -211,6 +211,27 @@ struct ContentView: View {
         guard player.open(story) else { return }
         library.storeStory(story)
         withoutAnimation { inStory = true }
+        let sid = storyString(story["id"])
+        let pid = storyString(story["preset_id"])
+        let hasCharArt = !(((story["character_images"] as? [String: Any]) ?? [:]).isEmpty)
+        if !pid.isEmpty, pid != "custom", !hasCharArt {
+            // Starter story with no sprite yet: paint it through the PC's preset-character cache
+            // (same as the PC's ensurePresetCharacter) and attach it once it's ready.
+            Task {
+                guard let url = await ImageStore.shared.paintPresetCharacter(presetID: pid) else { return }
+                if (player.story["id"] as? String) == sid {
+                    player.applyCharacterImage(url, mood: "calm", guestID: nil, serverStory: nil)
+                }
+                if var saved = library.storyDict(id: sid) {
+                    var imgs = (saved["character_images"] as? [String: Any]) ?? [:]
+                    imgs["calm"] = url
+                    saved["character_images"] = imgs
+                    if storyString(saved["character_image"]).isEmpty { saved["character_image"] = url }
+                    if storyString(saved["character_mood"]).isEmpty { saved["character_mood"] = "calm" }
+                    library.storeStory(saved)
+                }
+            }
+        }
         guard (story["turns"] as? [Any])?.isEmpty ?? true else { return }
         if textEngine != "pc" && runner.loading {
             // Phone engine still loading the GGUF: write the opening as soon as it is ready.

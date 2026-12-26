@@ -7,6 +7,7 @@ import UIKit
 struct StoryScreenView: View {
     @ObservedObject var player: StoryPlayer
     @ObservedObject var runner: LlamaRunner
+    @ObservedObject var library: LibraryStore
     @Binding var inStory: Bool
 
     @StateObject private var director = ImageDirector()
@@ -18,6 +19,7 @@ struct StoryScreenView: View {
     @State private var showPhone = false
     @State private var showSaves = false
     @State private var showSettings = false
+    @State private var showScene = false
     @State private var showMenu = false
     @State private var photoItem: PhotosPickerItem?
     @FocusState private var inputFocused: Bool
@@ -166,6 +168,7 @@ struct StoryScreenView: View {
         .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner).noImplicitAnimations() }
         .sheet(isPresented: $showSaves) { SavesView(player: player).noImplicitAnimations() }
         .sheet(isPresented: $showSettings) { StorySettingsView(player: player, runner: runner, inStory: $inStory).noImplicitAnimations() }
+        .sheet(isPresented: $showScene) { SceneSettingsView(player: player, library: library).noImplicitAnimations() }
         .sheet(isPresented: $showMenu) { gameMenu.noImplicitAnimations() }
     }
 
@@ -685,6 +688,7 @@ struct StoryScreenView: View {
                 }
                 menuRow("bookmark.fill", "Save points", "\(player.saves.count) of \(StoryLogic.saveLimit) used") { showMenu = false; showSaves = true }
                 menuRow("slider.horizontal.3", "Story settings", "Title, features, input assist, start over") { showMenu = false; showSettings = true }
+                menuRow("photo.on.rectangle.angled", "Scene, style & character", "Redo background, high-detail, repaint character") { showMenu = false; showScene = true }
                 Spacer()
             }
             .padding(20)
@@ -1142,5 +1146,221 @@ struct StorySettingsView: View {
             Text(label).font(.footnote).foregroundStyle(.white.opacity(0.85))
         }
         .tint(lanternAccent)
+    }
+}
+
+// MARK: - Scene, style & character (PC #modal-scene)
+
+struct SceneSettingsView: View {
+    @ObservedObject var player: StoryPlayer
+    @ObservedObject var library: LibraryStore
+    @Environment(\.dismiss) private var dismiss
+
+    @AppStorage("lantern.autoCharacters") private var autoCharacters = true
+    @State private var styleID = ""
+    @State private var bgPrompt = ""
+    @State private var busy = ""
+    @State private var note = ""
+    @State private var loaded = false
+
+    private var styles: [[String: Any]] { library.artStyles }
+    private var accent: Color {
+        let s = storyString(player.story["accent"])
+        return s.hasPrefix("#") ? Color(hex: s) : lanternAccent
+    }
+    private var styleLabel: String {
+        if let hit = styles.first(where: { storyString($0["id"]) == styleID }), !storyString(hit["label"]).isEmpty {
+            return storyString(hit["label"])
+        }
+        return styleID.isEmpty ? "Story's own art style" : styleID
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                lanternBg.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("ART STYLE").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.45))
+                            Menu {
+                                Button("Story's own art style (Auto)") { styleID = "" }
+                                ForEach(Array(styles.enumerated()), id: \.offset) { item in
+                                    Button(storyString(item.element["label"])) { styleID = storyString(item.element["id"]) }
+                                }
+                            } label: {
+                                HStack {
+                                    Text(styleLabel).font(.footnote.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                                    Spacer()
+                                    Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 10)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 4) {
+                                Text("Background prompt").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
+                                Text("edit to guide the next repaint").font(.caption2).foregroundStyle(.white.opacity(0.4)).lineLimit(1)
+                            }
+                            TextField("Describe the scene backdrop.", text: $bgPrompt, axis: .vertical)
+                                .lineLimit(3...6)
+                                .font(.footnote)
+                                .padding(10)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+                                .foregroundStyle(.white)
+                                .textInputAutocapitalization(.sentences)
+                        }
+                        if !busy.isEmpty {
+                            HStack(spacing: 8) {
+                                ProgressView().tint(.white)
+                                Text(busy).font(.caption).foregroundStyle(.white.opacity(0.8))
+                            }
+                        }
+                        if !note.isEmpty {
+                            Text(note).font(.caption).foregroundStyle(.white.opacity(0.65))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        HStack(spacing: 8) {
+                            actionBtn("\u{21BB} Redo background", primary: true, disabled: !busy.isEmpty) {
+                                redoBg(tier: "standard", applyStyle: false, thenChar: false)
+                            }
+                            actionBtn("\u{2726} High-detail render", primary: false, disabled: !busy.isEmpty) {
+                                redoBg(tier: "advanced", applyStyle: false, thenChar: false)
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            actionBtn("\u{2728} Paint / redo character", primary: false, disabled: !busy.isEmpty) {
+                                redoChar()
+                            }
+                            actionBtn(autoCharacters ? "Hide character" : "Show character", primary: false, disabled: false) {
+                                autoCharacters.toggle()
+                            }
+                        }
+                        actionBtn("Apply style & redo both", primary: false, disabled: !busy.isEmpty) {
+                            redoBg(tier: "standard", applyStyle: true, thenChar: true)
+                        }
+                        Text("Manual renders run on your PC's ComfyUI over Wi-Fi. Redo background paints the current scene again; High-detail adds the 1.5\u{00D7} refine pass.")
+                            .font(.caption2).foregroundStyle(.white.opacity(0.45))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(16)
+                    .dismissKeyboardOnTap()
+                }
+                .scrollDismissesKeyboard(.immediately)
+            }
+            .navigationTitle("Scene, style & character")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            }
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                let sid = storyString(player.story["art_style_id"])
+                styleID = styles.contains(where: { storyString($0["id"]) == sid }) ? sid : ""
+                let b = player.beat ?? [:]
+                bgPrompt = storyString(b["bg_prompt"]).isEmpty ? storyString(player.story["background_prompt"]) : storyString(b["bg_prompt"])
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func actionBtn(_ label: String, primary: Bool, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(.footnote.weight(.semibold))
+                .foregroundStyle(primary ? .white : .white.opacity(disabled ? 0.4 : 0.9))
+                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 12).fill(primary ? accent : .white.opacity(0.07)))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(primary ? .clear : .white.opacity(0.1), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+    }
+
+    private func redoBg(tier: String, applyStyle: Bool, thenChar: Bool) {
+        guard busy.isEmpty else { return }
+        guard ImageStore.shared.canPaint else {
+            note = "Connect to your PC first (Sync from PC on the start screen) so Lantern can paint."
+            return
+        }
+        guard let beat = player.beat else {
+            note = "There's no scene yet \u{2014} write the opening beat first."
+            return
+        }
+        let ts = StoryLogic.intVal(beat["ts"]) ?? 0
+        let typed = bgPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prompt = typed.isEmpty ? storyString(beat["bg_prompt"]) : typed
+        guard !prompt.isEmpty else {
+            note = "No background prompt yet \u{2014} write one above."
+            return
+        }
+        busy = tier == "advanced" ? "Rendering high-detail background\u{2026} (~60\u{2013}100 s)" : "Redrawing the background\u{2026}"
+        note = ""
+        Task {
+            if applyStyle {
+                var updated = player.story
+                if let st = styles.first(where: { storyString($0["id"]) == styleID }) {
+                    updated["art_style"] = storyString(st["prompt"])
+                    updated["art_style_id"] = styleID
+                    let acc = storyString(st["accent"])
+                    if !acc.isEmpty { updated["accent"] = acc }
+                    if let pal = st["palette"] as? [String], !pal.isEmpty { updated["palette"] = pal }
+                } else if styleID.isEmpty {
+                    // keep the story's own art style
+                }
+                StoryLogic.rebuildStoryPrompt(&updated)
+                player.applyStoryEdit(updated)
+            }
+            let override = applyStyle ? styleID : ""
+            if let url = await ImageStore.shared.repaintBackground(storyID: player.storyID, turnTS: ts, bgPrompt: prompt,
+                                                                   sceneTag: storyString(beat["scene_tag"]), tier: tier, styleID: override) {
+                player.setBackgroundImage(url, turnTS: ts)
+                player.setBackgroundPrompt(prompt, turnTS: ts)
+                note = tier == "advanced" ? "High-detail background ready." : "Background updated."
+            } else {
+                note = "The PC couldn't paint that \u{2014} check that ComfyUI is running."
+            }
+            if thenChar {
+                await paintCharacterNow()
+            }
+            busy = ""
+        }
+    }
+
+    private func redoChar() {
+        guard busy.isEmpty else { return }
+        guard ImageStore.shared.canPaint else {
+            note = "Connect to your PC first (Sync from PC on the start screen) so Lantern can paint."
+            return
+        }
+        autoCharacters = true
+        busy = "Painting the character\u{2026} (~60 s)"
+        note = ""
+        Task {
+            await paintCharacterNow()
+            busy = ""
+        }
+    }
+
+    private func paintCharacterNow() async {
+        let st = player.story
+        let res = await ImageStore.shared.paintCharacter(
+            storyID: player.storyID, mood: "calm", guestID: nil, force: true,
+            draftName: storyString(st["character_name"]), draftRole: storyString(st["character_role"]),
+            draftLook: storyString(st["character_look"]), draftStyleID: storyString(st["art_style_id"]),
+            allowDraft: true)
+        if let res {
+            if let serverStory = res.story {
+                player.applyCharacterImage(res.url, mood: "calm", guestID: nil, serverStory: serverStory)
+            } else {
+                player.replaceCharacterArt(res.url)
+            }
+            note = "Character updated."
+        } else {
+            note = "The PC couldn't paint the character \u{2014} check that ComfyUI is running."
+        }
     }
 }

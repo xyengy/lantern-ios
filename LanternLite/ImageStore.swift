@@ -253,6 +253,24 @@ final class ImageStore: ObservableObject {
         } catch { return nil }
     }
 
+    /// Manual "Redo background" / "High-detail render" from the in-game scene panel (force repaint).
+    func repaintBackground(storyID: String, turnTS: Int, bgPrompt: String, sceneTag: String,
+                           tier: String = "standard", styleID: String = "") async -> String? {
+        guard canPaint, !bgPrompt.isEmpty else { return nil }
+        var body: [String: Any] = [
+            "story_id": storyID, "turn_ts": turnTS, "bg_prompt": bgPrompt, "scene_tag": sceneTag,
+            "force": true, "save_prompt": true, "tier": tier, "auto_advanced": false,
+        ]
+        if !styleID.isEmpty { body["style_override"] = styleID }
+        for (k, v) in selectedModels() { body[k] = v }
+        do {
+            let data = try await pcPost("api/background", body)
+            guard StoryLogic.boolVal(data["ok"]), let url = data["url"] as? String, !url.isEmpty else { return nil }
+            _ = await downloadRef(url)
+            return url
+        } catch { return nil }
+    }
+
     func paintCharacter(storyID: String, mood: String, guestID: String?, force: Bool = false,
                         draftName: String = "", draftRole: String = "", draftLook: String = "",
                         draftStyleID: String = "", allowDraft: Bool = true) async -> (url: String, story: [String: Any]?)? {

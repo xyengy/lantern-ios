@@ -154,7 +154,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             if storyActive {
-                StoryScreenView(player: player, runner: runner, inStory: $inStory)
+                StoryScreenView(player: player, runner: runner, library: library, inStory: $inStory)
                     .transition(.opacity)
             } else {
                 LanternBackdrop(mood: backdropMood)

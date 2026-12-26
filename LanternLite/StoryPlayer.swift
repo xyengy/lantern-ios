@@ -554,6 +554,37 @@ final class StoryPlayer: ObservableObject {
         save()
     }
 
+    /// Replace the lead character's art (redo character from the scene panel): new base picture,
+    /// older mood sprites dropped so every mood falls back to the fresh one.
+    func replaceCharacterArt(_ url: String) {
+        guard !url.isEmpty else { return }
+        var updated = story
+        updated["character_images"] = ["calm": url]
+        updated["character_image"] = url
+        updated["character_mood"] = "calm"
+        story = updated
+        save()
+    }
+
+    /// Save an edited background prompt into the beat it belongs to.
+    func setBackgroundPrompt(_ prompt: String, turnTS: Int) {
+        var updated = story
+        var ts = (updated["turns"] as? [[String: Any]]) ?? []
+        if let i = ts.firstIndex(where: { StoryLogic.intVal($0["ts"]) == turnTS }) {
+            ts[i]["bg_prompt"] = prompt
+            updated["turns"] = ts
+        }
+        story = updated
+        save()
+    }
+
+    /// Patch story-level fields (art style / accent / palette after "Apply style").
+    func applyStoryEdit(_ updated: [String: Any]) {
+        guard !updated.isEmpty else { return }
+        story = updated
+        save()
+    }
+
     // MARK: - Story meta (server.py handle_story_meta)
 
     func updateMeta(title: String? = nil, description: String? = nil, features: [String: Bool]? = nil) {

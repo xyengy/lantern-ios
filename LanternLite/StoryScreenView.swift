@@ -673,16 +673,39 @@ struct StoryScreenView: View {
 
     private func boxView(_ beat: [String: Any], instant: Bool = false) -> some View {
         let speed = instant ? "instant" : textSpeed
-        return VStack(alignment: .leading, spacing: 12) {
+        let sayChunks = chunkText(beat["player_say"] as? String, lines: 3, charsPerLine: 32)
+        let narrChunks = chunkText(beat["narration"] as? String, lines: 3, charsPerLine: 40)
+        let dialogChunks = chunkText(beat["dialogue"] as? String, lines: 4, charsPerLine: 38)
+        return VStack(alignment: .leading, spacing: 10) {
+            mainBox(beat: beat, speed: speed, say: sayChunks,
+                    narration: narrChunks.first, dialogue: dialogChunks.first)
+            // Long text carries on in its own chat bubble underneath instead of ending in "…".
+            if narrChunks.count > 1 {
+                ForEach(1..<narrChunks.count, id: \.self) { i in
+                    narrationBubble(narrChunks[i], speed: speed)
+                }
+            }
+            if dialogChunks.count > 1 {
+                let sp = beat["speaker"] as? String ?? ""
+                ForEach(1..<dialogChunks.count, id: \.self) { i in
+                    dialogueBubble(dialogChunks[i], speaker: sp, beat: beat, speed: speed)
+                }
+            }
+        }
+    }
+
+    private func mainBox(beat: [String: Any], speed: String, say: [String],
+                         narration: String?, dialogue: String?) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
             if let arr = beat["arrive"] as? [String: Any], !storyString(arr["name"]).isEmpty {
                 let extra = storyString(arr["role"]).isEmpty ? "" : " \u{2014} \(storyString(arr["role"]))"
                 Text("\(storyString(arr["name"])) enters the scene\(extra)")
                     .font(.caption).foregroundStyle(accent.opacity(0.95))
             }
-            if let say = beat["player_say"] as? String, !say.isEmpty {
-                playerSayBubble(say, speed: speed)
+            ForEach(say.indices, id: \.self) { i in
+                playerSayBubble(say[i], speed: speed)
             }
-            if let narration = beat["narration"] as? String, !narration.isEmpty {
+            if let narration, !narration.isEmpty {
                 RevealText(text: narration, speed: speed, markdown: true)
                     .font(readerFont)
                     .foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62))
@@ -692,7 +715,7 @@ struct StoryScreenView: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let dialogue = beat["dialogue"] as? String, !dialogue.isEmpty {
+            if let dialogue, !dialogue.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     let sp = beat["speaker"] as? String ?? ""
                     if !sp.isEmpty { speakerHeader(sp, beat: beat) }
@@ -726,6 +749,78 @@ struct StoryScreenView: View {
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DialogueGlassBackground(boxOpacity: boxOpacity))
+    }
+
+    /// Continuation of long narration: its own bubble in the same style as the main box.
+    private func narrationBubble(_ text: String, speed: String) -> some View {
+        RevealText(text: text, speed: speed, markdown: true)
+            .font(readerFont)
+            .foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62))
+            .lineSpacing(5)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18).padding(.vertical, 16)
+            .background(DialogueGlassBackground(boxOpacity: boxOpacity))
+    }
+
+    /// Continuation of long spoken dialogue: next bubble, speaker chip repeated so it stays clear
+    /// who is talking.
+    private func dialogueBubble(_ text: String, speaker sp: String, beat: [String: Any], speed: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !sp.isEmpty { speakerHeader(sp, beat: beat) }
+            RevealAttributedText(text: speechAttributed(text), speed: speed)
+                .font(dialogueFont)
+                .lineSpacing(4)
+                .textSelection(.enabled)
+        }
+        .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DialogueGlassBackground(boxOpacity: boxOpacity))
+    }
+
+    /// Split a long text into bubble-sized chunks (conservative width estimate for the current
+    /// text size). Breaks prefer a sentence end in the second half, never split a word or an
+    /// `*italic*` span.
+    private func chunkText(_ raw: String?, lines: Int, charsPerLine: Int) -> [String] {
+        guard let raw else { return [] }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return [] }
+        let scale = 16.0 / Double(max(12, bodyPoint))
+        let budget = max(28, Int(Double(charsPerLine * max(1, lines)) * scale))
+        guard text.count > budget else { return [text] }
+        var chunks: [String] = []
+        var rest = text[...]
+        while rest.count > budget {
+            let cut = chunkBreakIndex(in: rest, budget: budget)
+            let head = rest[..<cut].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !head.isEmpty { chunks.append(head) }
+            rest = rest[cut...].drop(while: { $0.isWhitespace })
+        }
+        let tail = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tail.isEmpty { chunks.append(tail) }
+        return chunks.isEmpty ? [text] : chunks
+    }
+
+    private func chunkBreakIndex(in text: Substring, budget: Int) -> Substring.Index {
+        var idx = text.index(text.startIndex, offsetBy: min(budget, text.count))
+        while idx < text.endIndex, !text[idx].isWhitespace { idx = text.index(after: idx) }
+        if idx >= text.endIndex { return text.endIndex }
+        let head = text[text.startIndex..<idx]
+        if let p = head.lastIndex(where: { ".!?\u{2026}".contains($0) }) {
+            let after = text.index(after: p)
+            let len = text.distance(from: text.startIndex, to: after)
+            if len >= budget / 2, after < text.endIndex, text[after].isWhitespace { idx = after }
+        }
+        // Never cut through an *italic* / **bold** span (odd number of asterisks in the head).
+        let stars = text[text.startIndex..<idx].filter { $0 == "*" }.count
+        if stars % 2 == 1, let open = text[text.startIndex..<idx].lastIndex(of: "*"),
+           open > text.startIndex {
+            idx = open
+        }
+        if idx <= text.startIndex {
+            idx = text.index(text.startIndex, offsetBy: min(budget, text.count))
+        }
+        return idx
     }
 
     /// Player's own line: right-aligned accent glass bubble with the avatar + "YOU" chip (PC `player_say`).

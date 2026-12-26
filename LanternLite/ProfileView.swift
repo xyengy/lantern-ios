@@ -1346,11 +1346,10 @@ struct ProfileView: View {
                 }
             }
         }
-        let lib = LibraryStore.shared
         var localRaw: Any = [String: Any]()
         if let d = try? Data(contentsOf: LibraryStore.localIntrosURL),
            let j = try? JSONSerialization.jsonObject(with: d) { localRaw = j }
-        for obj in [lib.introsRaw as Any, localRaw] {
+        for obj in [library.introsRaw as Any, localRaw] {
             for ref in LibraryStore.allMediaRefs(in: obj) {
                 let rel = String(ref.dropFirst("/media/".count))
                 if !rel.contains("/") { keep.insert(rel) }

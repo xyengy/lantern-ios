@@ -36,6 +36,17 @@ extension View {
             t.disablesAnimations = true
         }
     }
+
+    /// Tap anywhere that isn't a control (buttons, fields, sliders still win) to put the keyboard away.
+    func dismissKeyboardOnTap() -> some View {
+        contentShape(Rectangle())
+            .onTapGesture { dismissKeyboard() }
+    }
+}
+
+/// Close the software keyboard (resign the current first responder).
+func dismissKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
 func storyString(_ v: Any?) -> String {
@@ -147,8 +158,9 @@ struct ContentView: View {
                     .padding(.horizontal, 18)
                     .padding(.top, 10)
                     .padding(.bottom, 44)
+                    .dismissKeyboardOnTap()
                 }
-                .scrollDismissesKeyboard(.interactively)
+                .scrollDismissesKeyboard(.immediately)
             }
         }
         .preferredColorScheme(.dark)

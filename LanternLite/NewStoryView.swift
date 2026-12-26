@@ -84,10 +84,12 @@ struct NewStoryView: View {
                     .padding(.horizontal, 14)
                     .padding(.top, 6)
                     .padding(.bottom, 24)
+                    .dismissKeyboardOnTap()
                 }
-                .scrollDismissesKeyboard(.interactively)
+                .scrollDismissesKeyboard(.immediately)
                 footer
             }
+            .dismissKeyboardOnTap()
         }
         .preferredColorScheme(.dark)
         .noImplicitAnimations()

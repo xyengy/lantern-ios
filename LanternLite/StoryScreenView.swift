@@ -135,11 +135,13 @@ struct StoryScreenView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.bottom, 16)
+                        .dismissKeyboardOnTap()
                     }
-                    .scrollDismissesKeyboard(.interactively)
+                    .scrollDismissesKeyboard(.immediately)
                     bottomBar
                 }
             }
+            .dismissKeyboardOnTap()
             .noImplicitAnimations()
         }
         .task(id: refreshKey) {
@@ -850,7 +852,9 @@ struct PhoneView: View {
                                 }
                             }
                             .padding(14)
+                            .dismissKeyboardOnTap()
                         }
+                        .scrollDismissesKeyboard(.immediately)
                         .onChange(of: messages.count) { _, newValue in
                             if newValue > 0 {
                                 withAnimation { proxy.scrollTo(newValue - 1, anchor: .bottom) }
@@ -878,6 +882,7 @@ struct PhoneView: View {
                     .padding(12)
                 }
             }
+            .dismissKeyboardOnTap()
             .navigationTitle(charName.isEmpty ? "Phone" : charName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -942,7 +947,9 @@ struct SavesView: View {
                         }
                     }
                     .padding(16)
+                    .dismissKeyboardOnTap()
                 }
+                .scrollDismissesKeyboard(.immediately)
             }
             .navigationTitle("Save points")
             .navigationBarTitleDisplayMode(.inline)
@@ -1063,7 +1070,9 @@ struct StorySettingsView: View {
                         }
                     }
                     .padding(16)
+                    .dismissKeyboardOnTap()
                 }
+                .scrollDismissesKeyboard(.immediately)
             }
             .navigationTitle("Story settings")
             .navigationBarTitleDisplayMode(.inline)

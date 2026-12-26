@@ -188,6 +188,21 @@ final class ScreenshotTests: XCTestCase {
         snap("06-start-import", tree: true)
     }
 
+    /// Undo the newest beat via the in-game hamburger menu (the bottom Undo/Regenerate strip and
+    /// top-bar Undo/Regenerate buttons were removed in v3.3).
+    private func undoViaMenu() {
+        tapWhenReady(app.buttons["story-menu"])
+        pause(0.8)
+        let item = app.buttons["menu-undo"]
+        if item.waitForExistence(timeout: 5) {
+            item.tap()
+            pause(1.0)
+        } else {
+            snap("MISSING-menu-undo")
+            closeSheet()
+        }
+    }
+
     // MARK: In-game screen, dice, typing, phone, menu sheets, history, back home
 
     func testInGame() {
@@ -310,11 +325,10 @@ final class ScreenshotTests: XCTestCase {
             snap("MISSING-history-prev")
         }
 
-        // Undo back through earlier live beats
-        let undo = app.buttons["story-undo"]
-        if undo.exists { undo.tap(); pause(1.0); snap("64-turn3-live-resolved-dice", tree: true) }
-        if undo.exists { undo.tap(); pause(1.0); snap("65-turn2-live-guest-arrival", tree: true) }
-        if undo.exists { undo.tap(); pause(1.0); snap("66-turn1-live-choices", tree: true) }
+        // Undo back through earlier live beats (Undo now lives in the game menu only)
+        undoViaMenu(); snap("64-turn3-live-resolved-dice", tree: true)
+        undoViaMenu(); snap("65-turn2-live-guest-arrival", tree: true)
+        undoViaMenu(); snap("66-turn1-live-choices", tree: true)
 
         // "Act freely" switch replaces the composer while choices are shown
         let free = app.buttons["choices-act-freely"]

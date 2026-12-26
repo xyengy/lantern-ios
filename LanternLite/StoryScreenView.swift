@@ -344,13 +344,17 @@ struct StoryScreenView: View {
             LanternBackdrop(mood: theme == "gray" ? "gray" : (theme == "black" ? "black" : backdropMood),
                             palette: storyColors ? ((player.story["palette"] as? [String]) ?? []) : [])
             if let ui = bgImage {
-                DriftingImage(image: ui, width: geo.size.width, height: geo.size.height,
-                              enabled: bgMotion && !reduceMotion)
+                GeometryReader { g in
+                    DriftingImage(image: ui, width: g.size.width, height: g.size.height,
+                                  enabled: bgMotion && !reduceMotion)
+                }
+                .ignoresSafeArea()
                 LinearGradient(colors: [Color.black.opacity(0.42), Color.black.opacity(0.05), Color.black.opacity(0.12), Color.black.opacity(0.62)],
                                startPoint: .top, endPoint: .bottom)
             }
         }
-        .frame(width: geo.size.width, height: geo.size.height)
+        // Full-bleed: the palette/background must paint under the home-indicator safe area too,
+        // otherwise the bottom inset shows as a black bar behind the composer.
         .ignoresSafeArea()
     }
 
@@ -436,14 +440,12 @@ struct StoryScreenView: View {
                         }
                     }
             }
-            circleButton("arrow.uturn.backward", id: "story-undo", action: { player.undo() }, disabled: busyNow || player.turns.count <= 1)
             PhotosPicker(selection: $photoItem, matching: .images) {
                 Image(systemName: "photo").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.88))
                     .glassCircle(size: 32)
             }
             .buttonStyle(PressableButtonStyle())
             .accessibilityIdentifier("story-photo")
-            circleButton("arrow.clockwise", id: "story-regen", action: { player.regenerate(using: runner) }, disabled: busyNow || player.turns.count < 2)
         }
         .padding(.horizontal, 10)
         .padding(.top, 6)
@@ -683,6 +685,8 @@ struct StoryScreenView: View {
                     .font(readerFont)
                     .foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62))
                     .lineSpacing(5)
+                    .lineLimit(3)
+                    .truncationMode(.tail)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -693,6 +697,8 @@ struct StoryScreenView: View {
                     RevealAttributedText(text: speechAttributed(dialogue), speed: speed)
                         .font(dialogueFont)
                         .lineSpacing(4)
+                        .lineLimit(4)
+                        .truncationMode(.tail)
                         .textSelection(.enabled)
                         .accessibilityIdentifier("story-dialogue")
                 }
@@ -737,6 +743,8 @@ struct StoryScreenView: View {
                 .font(readerFont)
                 .foregroundStyle(.white.opacity(0.95))
                 .lineSpacing(4)
+                .lineLimit(3)
+                .truncationMode(.tail)
                 .padding(11)
                 .glassSurface(radius: 12, tint: accent, tintOpacity: 0.22,
                               border: accent.opacity(0.32), shadowOpacity: 0.14,
@@ -904,10 +912,6 @@ struct StoryScreenView: View {
                    beat["choices"] is [String] {
                     ideasRow(choices)
                 }
-                if let beat = player.beat, !player.busy {
-                    actionRow
-                        .padding(.horizontal, 10)
-                }
                 composerRow
             }
         }
@@ -1008,30 +1012,6 @@ struct StoryScreenView: View {
         }
         .scrollClipDisabled()
         .padding(.horizontal, 4)
-    }
-
-    private var actionRow: some View {
-        HStack(spacing: 14) {
-            Button {
-                player.undo()
-            } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.82))
-            }
-            .buttonStyle(PressableButtonStyle())
-            .disabled(busyNow || player.turns.count <= 1)
-            Button {
-                player.regenerate(using: runner)
-            } label: {
-                Label("Regenerate", systemImage: "arrow.clockwise").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.82))
-            }
-            .buttonStyle(PressableButtonStyle())
-            .disabled(busyNow || player.turns.count < 2)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .glassSurface(radius: 15, tint: Color(red: 14.0 / 255.0, green: 14.0 / 255.0, blue: 22.0 / 255.0),
-                      tintOpacity: 0.55, border: Color.white.opacity(0.08),
-                      shadowOpacity: 0.26, shadowRadius: 12, shadowY: 7)
     }
 
     private var writingPill: some View {

@@ -361,60 +361,77 @@ struct LibraryView: View {
         let title = storyString(p["title"])
         let tagline = storyString(p["tagline"])
         let tint = Color(hex: storyString(p["accent"]), fallback: accent)
-        let coverPath = library.coverFile(pid)?.path
         return Button {
             // Like the PC: a starter card opens the story details page first.
             detailTarget = .preset(p)
         } label: {
-            ZStack(alignment: .bottomLeading) {
-                if let coverPath, let img = ImageStore.decodedImage(path: coverPath, maxPixel: 260) {
-                    Color.clear.overlay(
-                        Image(uiImage: img).resizable().scaledToFill()
-                    ).clipped()
-                } else {
-                    LinearGradient(colors: [tint.opacity(0.45), Color(red: 0.10, green: 0.09, blue: 0.20)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Image(systemName: "sparkles").font(.title2).foregroundStyle(tint.opacity(0.55))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                LinearGradient(stops: [
-                    .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.0), location: 0.0),
-                    .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.14), location: 0.30),
-                    .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.50), location: 0.52),
-                    .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.84), location: 0.76),
-                    .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.95), location: 1.0)
-                ], startPoint: .top, endPoint: .bottom)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.footnote.weight(.bold)).foregroundStyle(.white).lineLimit(1)
-                    if !tagline.isEmpty {
-                        Text(tagline).font(.caption2).foregroundStyle(.white.opacity(0.78)).lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                    }
-                }
-                .padding(10)
-            }
-            .frame(height: 118)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.09), lineWidth: 1))
-            .overlay(alignment: .topLeading) {
-                HStack(spacing: 4) {
-                    Image(systemName: "bubble.left").font(.system(size: 8, weight: .semibold))
-                    Text("\(library.stories.filter { $0.preset_id == pid }.reduce(0) { $0 + ($1.turns ?? 0) })").font(.caption2.weight(.semibold))
-                }
-                .foregroundStyle(.white.opacity(0.9))
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                // Lightweight badge over the cover: a full material blur per card made grid scrolling
-                // stutter; a solid dark pill reads the same on top of the art.
-                .background(Capsule().fill(Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.55)))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-                .padding(7)
-            }
-            // Composite the cover + scrim + labels first so the soft shadow is rasterised once.
-            .compositingGroup()
-            .shadow(color: .black.opacity(0.28), radius: 12, x: 0, y: 7)
+            starterCardLabel(pid: pid, title: title, tagline: tagline, tint: tint)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
         .accessibilityIdentifier("starter-\(pid)")
+    }
+
+    // Split into small typed pieces: one giant ZStack expression hit the SwiftUI type-checker timeout.
+    private func starterCardLabel(pid: String, title: String, tagline: String, tint: Color) -> some View {
+        let count = library.stories.filter { $0.preset_id == pid }.reduce(0) { $0 + ($1.turns ?? 0) }
+        return ZStack(alignment: .bottomLeading) {
+            starterCardCover(pid: pid, tint: tint)
+            starterCardScrim
+            starterCardText(title: title, tagline: tagline)
+        }
+        .frame(height: 118)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.09), lineWidth: 1))
+        .overlay(alignment: .topLeading) { starterCardBadge(count) }
+        // Composite cover + scrim + labels first so the soft shadow is rasterised once.
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.28), radius: 12, x: 0, y: 7)
+    }
+
+    @ViewBuilder
+    private func starterCardCover(pid: String, tint: Color) -> some View {
+        if let coverPath = library.coverFile(pid)?.path, let img = ImageStore.decodedImage(path: coverPath, maxPixel: 260) {
+            Color.clear.overlay(Image(uiImage: img).resizable().scaledToFill()).clipped()
+        } else {
+            LinearGradient(colors: [tint.opacity(0.45), Color(red: 0.10, green: 0.09, blue: 0.20)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            Image(systemName: "sparkles").font(.title2).foregroundStyle(tint.opacity(0.55))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var starterCardScrim: some View {
+        LinearGradient(stops: [
+            .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.0), location: 0.0),
+            .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.14), location: 0.30),
+            .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.50), location: 0.52),
+            .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.84), location: 0.76),
+            .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.95), location: 1.0),
+        ], startPoint: .top, endPoint: .bottom)
+    }
+
+    private func starterCardText(title: String, tagline: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.footnote.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+            if !tagline.isEmpty {
+                Text(tagline).font(.caption2).foregroundStyle(.white.opacity(0.78)).lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+        }
+        .padding(10)
+    }
+
+    /// Lightweight badge over the cover: a full material blur per card made grid scrolling stutter.
+    private func starterCardBadge(_ count: Int) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "bubble.left").font(.system(size: 8, weight: .semibold))
+            Text("\(count)").font(.caption2.weight(.semibold))
+        }
+        .foregroundStyle(.white.opacity(0.9))
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(Capsule().fill(Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.55)))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+        .padding(7)
     }
 
     private func continueCard(_ s: StorySummary) -> some View {

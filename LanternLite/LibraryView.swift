@@ -123,11 +123,11 @@ struct LibraryView: View {
 
     private func presentDetail(_ target: StoryDetailTarget) {
         guard detailTarget == nil else { return }
-        withAnimation(.easeInOut(duration: 0.30)) { detailTarget = target }
+        withAnimation(.easeInOut(duration: 0.32)) { detailTarget = target }
     }
 
     private func closeDetail() {
-        withAnimation(.easeInOut(duration: 0.24)) { detailTarget = nil }
+        withAnimation(.easeInOut(duration: 0.26)) { detailTarget = nil }
     }
 
     // MARK: Hero

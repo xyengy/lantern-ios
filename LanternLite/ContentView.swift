@@ -175,24 +175,25 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             if storyActive {
-                // Transform-only transition (no opacity group): the in-game screen is full of
-                // live blur materials, and a material inside a fading group loses its backdrop
-                // and snaps to a different color when the animation ends. Zoom only.
+                // Native push/pop: the in-game screen slides in from the right and back out
+                // (it is full of live blur materials, so it must stay opaque the whole time -
+                // no opacity group, no scale that lets the page behind show through). The start
+                // screen shifts 120 pt left underneath like iOS navigation.
                 StoryScreenView(player: player, runner: runner, library: library, store: store,
                                 inStory: $inStory, onOpenProfile: presentProfile)
-                    .transition(.asymmetric(insertion: .scale(scale: 0.94),
-                                            removal: .scale(scale: 1.06)))
+                    .transition(.asymmetric(insertion: .move(edge: .trailing),
+                                            removal: .move(edge: .trailing)))
                     .zIndex(1)
             } else {
                 startScreen
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .offset(x: -120, y: 0),
+                                            removal: .offset(x: -120, y: 0)))
                     .zIndex(0)
             }
-            // Story details page: zoom over the start screen (was a plain fullScreenCover).
-            // Zoom only, NO opacity on the page: a cross-fade let the purple start page show
-            // through the detail backdrop/card mid-animation, so the background color visibly
-            // shifted when the fade finished and the card's hairline read as a bright rim. The
-            // scrim behind is a plain black fill (no material), safe to fade.
+            // Story details page: pushed in from the right (opaque slide, no fade) over a black
+            // scrim that dims the start page; slides back out on Back. Plain-colour scrim may
+            // fade; the page itself must not (a fading page shows the start page through its
+            // backdrop and card -> colour shift + bright rim, and materials lose their backdrop).
             if let target = detailTarget {
                 Color.black.opacity(0.34)
                     .ignoresSafeArea()
@@ -203,21 +204,25 @@ struct ContentView: View {
                     openStory(story)
                 }, onClose: { closeDetail() })
                 .zIndex(10)
-                .transition(.asymmetric(insertion: .scale(scale: 0.94),
-                                        removal: .scale(scale: 1.03)))
+                .transition(.asymmetric(insertion: .move(edge: .trailing),
+                                        removal: .move(edge: .trailing)))
             }
+            // Creator: slides up from the bottom like a modal sheet, back down on close.
             if showNewStory {
+                Color.black.opacity(0.30)
+                    .ignoresSafeArea()
+                    .zIndex(14)
+                    .transition(.opacity)
                 NewStoryView(library: library, onClose: { closeNewStory() }) { story in
                     closeNewStory(then: { openStory(story) })
                 }
-                // Zoom only (the creator form has live glass fields; no opacity group).
                 .zIndex(15)
-                .transition(.asymmetric(insertion: .scale(scale: 0.95),
-                                        removal: .scale(scale: 0.97)))
+                .transition(.asymmetric(insertion: .move(edge: .bottom),
+                                        removal: .move(edge: .bottom)))
             }
             if showProfile {
-                // No whole-view transition: ProfileDialogBackdrop's blur stays opaque and the
-                // card + dim animate themselves inside ProfileView (cardIn).
+                // No whole-view transition: the blur, dim and card animate themselves inside
+                // ProfileView (backdropOn + cardIn) so the blur can fade via UIKit.
                 ProfileView(library: library, store: store, runner: runner, onClose: { closeProfile() })
                     .zIndex(20)
             }
@@ -278,7 +283,7 @@ struct ContentView: View {
     }
 
     private func closeDetail() {
-        withAnimation(.easeInOut(duration: 0.24)) { detailTarget = nil }
+        withAnimation(.easeInOut(duration: 0.26)) { detailTarget = nil }
     }
 
     private func closeProfile() {
@@ -288,9 +293,9 @@ struct ContentView: View {
 
     /// Creator overlay: animate it out, then run `after` (e.g. open the story just created).
     private func closeNewStory(then after: (() -> Void)? = nil) {
-        withAnimation(.easeInOut(duration: 0.26)) { showNewStory = false }
+        withAnimation(.easeInOut(duration: 0.28)) { showNewStory = false }
         guard let after else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { after() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) { after() }
     }
 
     /// Screenshot loop only: scroll the start page to a section without synthesizing gestures

@@ -11,6 +11,7 @@ struct ProfileView: View {
     let onClose: () -> Void
     @ObservedObject private var images = ImageStore.shared
     @StateObject private var onDevice = OnDeviceImageEngine.shared
+    @State private var backdropOn = false
     @State private var cardIn = false
 
     @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
@@ -97,22 +98,24 @@ struct ProfileView: View {
 
     var body: some View {
         // Windows profile dialog: the page behind stays visible, blurred + dimmed, with the dark
-        // glass card floating on top (spring scale-in on open; the card scales/fades out on close).
-        // The blur layer itself is never faded (fading a live material makes it lose its backdrop
-        // and snap back to a different color when the animation ends); only the dim + card animate.
+        // glass card floating on top. Everything (blur, dim, card) fades in together; the card
+        // springs up from 94%. The blur is a UIKit UIVisualEffectView that fades itself with
+        // UIKit alpha animation - SwiftUI materials inside a fading group lose their backdrop and
+        // snap to grey, which is what made this look glitchy before.
         ZStack {
-            ProfileDialogBackdrop(dim: cardIn ? 1 : 0)
+            ProfileDialogBackdrop(shown: backdropOn)
                 .ignoresSafeArea()
             dialogCard
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
                 .padding(.bottom, 8)
-                .scaleEffect(cardIn ? 1 : 0.92)
+                .scaleEffect(cardIn ? 1 : 0.94)
                 .opacity(cardIn ? 1 : 0)
         }
         .preferredColorScheme(.dark)
         .onAppear {
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { cardIn = true }
+            withAnimation(.easeOut(duration: 0.22)) { backdropOn = true }
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { cardIn = true }
             loadPersonas()
             if !ioLoaded {
                 ioLoaded = true
@@ -132,11 +135,12 @@ struct ProfileView: View {
         }
     }
 
-    /// Close the dialog: scale/fade the card + dim out, then let ContentView remove the overlay
-    /// (the blur layer is removed instantly, never faded).
+    /// Close the dialog: card scales/fades out while the blur + dim fade away, then ContentView
+    /// removes the overlay.
     private func dismissDialog() {
         guard cardIn else { return }
-        withAnimation(.easeInOut(duration: 0.20)) { cardIn = false }
+        withAnimation(.easeIn(duration: 0.16)) { cardIn = false }
+        withAnimation(.easeIn(duration: 0.20)) { backdropOn = false }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { onClose() }
     }
 
@@ -1331,16 +1335,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 3.8" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 3.9" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 3.8 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 3.9 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v3.8")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v3.9")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1553,20 +1557,43 @@ struct RainbowSlider: View {
 }
 
 /// PC `.modal-backdrop`: the page behind the profile dialog stays visible through a heavy blur +
-/// dim. Real blur material on device; `-lantern.uitest` uses solid dark glass for fast snapshots.
+/// dim. The blur itself is a UIKit `UIVisualEffectView` (fades with `UIView.animate` alpha);
+/// `-lantern.uitest` swaps it for solid dark glass so snapshots stay fast and deterministic.
 private struct ProfileDialogBackdrop: View {
-    /// 0...1 dim amount (animated with the card). The blur material itself is constant so it
-    /// never sits inside a fading group.
-    var dim: Double = 1
+    var shown: Bool = true
     var body: some View {
         ZStack {
-            Rectangle().fill(lanternUITestMode ? AnyShapeStyle(glassDark) : AnyShapeStyle(.regularMaterial))
-            glassDark.opacity((lanternUITestMode ? 0.72 : 0.46) * dim)
+            if lanternUITestMode {
+                glassDark
+            } else {
+                BlurBackdrop(shown: shown)
+            }
+            glassDark.opacity((lanternUITestMode ? 0.72 : 0.46) * (shown ? 1 : 0))
             LinearGradient(colors: [Color.black.opacity(0.10), Color.black.opacity(0.32)],
                            startPoint: .top, endPoint: .bottom)
-                .opacity(dim)
+                .opacity(shown ? 1 : 0)
         }
         .contentShape(Rectangle())
         .onTapGesture { } // swallow taps so the page behind doesn't react
+    }
+}
+
+/// UIKit blur that can fade smoothly: SwiftUI `.opacity` on a Material (or a group containing
+/// one) makes the material drop its backdrop and flash grey, so the alpha is animated in UIKit.
+private struct BlurBackdrop: UIViewRepresentable {
+    var shown: Bool
+    func makeUIView(context: Context) -> UIVisualEffectView {
+        let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterialDark))
+        v.alpha = 0
+        v.isUserInteractionEnabled = false
+        return v
+    }
+    func updateUIView(_ v: UIVisualEffectView, context: Context) {
+        let target: CGFloat = shown ? 1 : 0
+        guard abs(v.alpha - target) > 0.001 else { return }
+        UIView.animate(withDuration: shown ? 0.22 : 0.20, delay: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
+            v.alpha = target
+        }
     }
 }

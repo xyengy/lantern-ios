@@ -403,9 +403,14 @@ struct LibraryView: View {
                 }
                 .foregroundStyle(.white.opacity(0.9))
                 .padding(.horizontal, 8).padding(.vertical, 4)
-                .glassCapsule(tintOpacity: 0.34, border: Color.white.opacity(0.10), shadowOpacity: 0.0, shadowRadius: 0, shadowY: 0)
+                // Lightweight badge over the cover: a full material blur per card made grid scrolling
+                // stutter; a solid dark pill reads the same on top of the art.
+                .background(Capsule().fill(Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.55)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
                 .padding(7)
             }
+            // Composite the cover + scrim + labels first so the soft shadow is rasterised once.
+            .compositingGroup()
             .shadow(color: .black.opacity(0.28), radius: 12, x: 0, y: 7)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))

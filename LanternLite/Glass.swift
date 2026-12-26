@@ -216,80 +216,80 @@ extension View {
 
 // MARK: - Ambient motion (PC `.bg-img` drift + `.bg-blobs span` float)
 
-/// Slow 48 s alternate drift of the painted background (PC `@keyframes drift`).
+/// Slow ~48 s alternate drift of the painted background (PC `@keyframes drift`).
+/// Runs as a Core Animation transform (scale/offset only) on the render server — the old
+/// `TimelineView(.animation)` re-evaluated the SwiftUI body 20×/s, which made scrolling and every
+/// other animation feel laggy on device.
 struct DriftingImage: View {
     let image: UIImage
     let width: CGFloat
     let height: CGFloat
     var enabled: Bool = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drift = false
 
-    /// 0…1…0 ease-in-out triangle over 48 s (`animation: drift 48s ease-in-out infinite alternate`).
-    private func phase(_ date: Date) -> Double {
-        let t = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 48.0) / 48.0
-        return 0.5 - 0.5 * cos(t * 2.0 * .pi)
-    }
-
-    private var active: Bool { enabled && !lanternUITestMode }
+    private var live: Bool { enabled && !reduceMotion && !lanternUITestMode }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !active)) { ctx in
-            let p = active ? phase(ctx.date) : 0
-            let scale = 1.04 + 0.07 * p
-            let dx = (-0.006 + 0.012 * p) * width
-            let dy = (-0.004 + 0.009 * p) * height
-            ZStack {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: width, height: height)
-                    .scaleEffect(scale)
-                    .offset(x: dx, y: dy)
-            }
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFill()
+            .frame(width: width, height: height)
+            .scaleEffect(1.04 + 0.07 * (drift ? 1 : 0))
+            .offset(x: width * (-0.006 + 0.012 * (drift ? 1 : 0)),
+                    y: height * (-0.004 + 0.009 * (drift ? 1 : 0)))
+            .animation(live ? .easeInOut(duration: 24).repeatForever(autoreverses: true) : nil, value: drift)
             .frame(width: width, height: height)
             .clipped()
-        }
+            .onAppear { if live { drift = true } }
     }
 }
 
-/// Three slow blurred colour blobs floating behind the start screen (PC `.bg-blobs`).
+/// Three slow floating colour glows behind the start screen / sheets (PC `.bg-blobs`).
+/// Soft radial gradients animated by Core Animation transforms: no `TimelineView` body churn and
+/// no full-screen live `.blur(radius: 60)` (the old version was a constant main-thread + GPU tax).
 struct FloatingBlobs: View {
     var enabled: Bool = true
     var accent: Color = lanternAccent
     var g2: Color = Color(red: 0.23, green: 0.12, blue: 0.31)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var p1 = false
+    @State private var p2 = false
+    @State private var p3 = false
 
-    private func phase(_ date: Date, period: Double, shift: Double = 0) -> Double {
-        let t = (date.timeIntervalSinceReferenceDate + shift).truncatingRemainder(dividingBy: period) / period
-        return 0.5 - 0.5 * cos(t * 2.0 * .pi)
-    }
+    private var live: Bool { enabled && !reduceMotion && !lanternUITestMode }
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
             let big = max(w, h)
-            TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !(enabled && !lanternUITestMode))) { ctx in
-                let live = enabled && !lanternUITestMode
-                let p1 = live ? phase(ctx.date, period: 28) : 0
-                let p2 = live ? phase(ctx.date, period: 34, shift: 5) : 0.5
-                let p3 = live ? phase(ctx.date, period: 40, shift: 11) : 0.25
-                ZStack {
-                    blob(color: g2, size: big * 0.62)
-                        .position(x: w * 0.08, y: h * 0.10)
-                        .offset(x: big * 0.06 * p1, y: big * 0.05 * p1)
-                        .scaleEffect(1.0 + 0.12 * p1)
-                    blob(color: accent.opacity(0.7), size: big * 0.58)
-                        .position(x: w * 0.95, y: h * 0.92)
-                        .offset(x: -big * 0.07 * (1 - p2), y: -big * 0.05 * (1 - p2))
-                        .scaleEffect(1.12 - 0.12 * p2)
-                    blob(color: Color(red: 0.37, green: 0.44, blue: 1.0).opacity(0.5), size: big * 0.42)
-                        .position(x: w * 0.62, y: h * 0.42)
-                        .offset(x: big * 0.05 * p3, y: -big * 0.05 * p3)
-                        .scaleEffect(1.0 + 0.12 * p3)
+            ZStack {
+                blob(color: g2, size: big * 0.62)
+                    .position(x: w * 0.08, y: h * 0.10)
+                    .offset(x: big * 0.06 * (p1 ? 1 : 0), y: big * 0.05 * (p1 ? 1 : 0))
+                    .scaleEffect(p1 ? 1.12 : 1.0)
+                    .animation(live ? .easeInOut(duration: 18).repeatForever(autoreverses: true) : nil, value: p1)
+                blob(color: accent.opacity(0.7), size: big * 0.58)
+                    .position(x: w * 0.95, y: h * 0.92)
+                    .offset(x: -big * 0.07 * (p2 ? 1 : 0), y: -big * 0.05 * (p2 ? 1 : 0))
+                    .scaleEffect(p2 ? 1.0 : 1.12)
+                    .animation(live ? .easeInOut(duration: 21).repeatForever(autoreverses: true) : nil, value: p2)
+                blob(color: Color(red: 0.37, green: 0.44, blue: 1.0).opacity(0.5), size: big * 0.42)
+                    .position(x: w * 0.62, y: h * 0.42)
+                    .offset(x: big * 0.05 * (p3 ? 1 : 0), y: -big * 0.05 * (p3 ? 1 : 0))
+                    .scaleEffect(p3 ? 1.12 : 1.0)
+                    .animation(live ? .easeInOut(duration: 24).repeatForever(autoreverses: true) : nil, value: p3)
+            }
+            .frame(width: w, height: h)
+            .blendMode(.screen)
+            .opacity(0.62)
+            .onAppear {
+                if live {
+                    p1 = true
+                    p2 = true
+                    p3 = true
                 }
-                .frame(width: w, height: h)
-                .blur(radius: 60)
-                .blendMode(.screen)
-                .opacity(0.55)
             }
         }
         .allowsHitTesting(false)
@@ -298,7 +298,7 @@ struct FloatingBlobs: View {
 
     private func blob(color: Color, size: CGFloat) -> some View {
         Circle()
-            .fill(RadialGradient(colors: [color, color.opacity(0.5), .clear],
+            .fill(RadialGradient(colors: [color, color.opacity(0.55), color.opacity(0.18), .clear],
                                  center: .center, startRadius: size * 0.05, endRadius: size * 0.5))
             .frame(width: size, height: size)
     }

@@ -97,11 +97,17 @@ final class ScreenshotTests: XCTestCase {
             search.typeText("lantern")
             pause(0.5)
             snap("02-start-search")
+            // Submit (hides the keyboard) then dismiss any remaining focus before swiping: XCUITest
+            // waits for idle and a focused text field's blinking caret can stall synthesized events.
+            search.typeText("\n")
+            pause(0.8)
             if app.keyboards.count > 0 {
-                search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7))
-                app.swipeDown(velocity: 1.5)
+                let title = app.staticTexts["Lantern Lite"].firstMatch
+                if title.exists { title.tap() } else { app.tap() }
                 pause(0.6)
             }
+            if app.keyboards.count > 0 { search.typeText("\n"); pause(0.6) }
+            snap("02b-start-after-search")
         }
 
         // Saved stories panel (scrolled down the start page)
@@ -222,7 +228,12 @@ final class ScreenshotTests: XCTestCase {
                 input.tap()
                 pause(0.8)
                 snap("42-story-typing")
-                if app.keyboards.count > 0 { app.swipeDown(velocity: 1.5); pause(0.6) }
+                if app.keyboards.count > 0 { input.typeText("\n"); pause(0.8) }
+                if app.keyboards.count > 0 {
+                    // tapping the top bar area dismisses the keyboard (dismissKeyboardOnTap)
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+                    pause(0.7)
+                }
             }
 
             // Phone sheet
@@ -280,6 +291,7 @@ final class ScreenshotTests: XCTestCase {
         app.launchArguments = [
             "-lantern.uitest", "1",
             "-lantern.textEngine", "phone",
+            "-lantern.bgMotion", "NO",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ]

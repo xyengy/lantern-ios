@@ -223,9 +223,11 @@ struct DriftingImage: View {
         return 0.5 - 0.5 * cos(t * 2.0 * .pi)
     }
 
+    private var active: Bool { enabled && !lanternUITestMode }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !enabled)) { ctx in
-            let p = enabled ? phase(ctx.date) : 0
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !active)) { ctx in
+            let p = active ? phase(ctx.date) : 0
             let scale = 1.04 + 0.07 * p
             let dx = (-0.006 + 0.012 * p) * width
             let dy = (-0.004 + 0.009 * p) * height
@@ -259,10 +261,11 @@ struct FloatingBlobs: View {
             let w = geo.size.width
             let h = geo.size.height
             let big = max(w, h)
-            TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !enabled)) { ctx in
-                let p1 = enabled ? phase(ctx.date, period: 28) : 0
-                let p2 = enabled ? phase(ctx.date, period: 34, shift: 5) : 0.5
-                let p3 = enabled ? phase(ctx.date, period: 40, shift: 11) : 0.25
+            TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !(enabled && !lanternUITestMode))) { ctx in
+                let live = enabled && !lanternUITestMode
+                let p1 = live ? phase(ctx.date, period: 28) : 0
+                let p2 = live ? phase(ctx.date, period: 34, shift: 5) : 0.5
+                let p3 = live ? phase(ctx.date, period: 40, shift: 11) : 0.25
                 ZStack {
                     blob(color: g2, size: big * 0.62)
                         .position(x: w * 0.08, y: h * 0.10)

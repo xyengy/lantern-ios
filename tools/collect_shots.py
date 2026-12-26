@@ -2,10 +2,12 @@
 
 Usage: python3 tools/collect_shots.py <raw_export_dir> <out_dir>
 
-Reads manifest.json (list of test runs with `attachments`: `exportedFileName`,
-`suggestedHumanReadableName`), copies each PNG to `<out_dir>/<name>.png`
-(text attachments to `<out_dir>/trees/<name>.txt`) and writes a small
-`index.html` gallery so the CI artifact is browsable without Xcode.
+XCUITest exports each XCTAttachment as `<UUID>.<ext>` in `manifest.json`, with
+`suggestedHumanReadableName` like `01-start_0_<UUID>.png` (test name 0 UUID.ext).
+We keep only our named screenshot (`*.png`) and accessibility tree (`*__tree*.txt`)
+attachments — dropping Xcode's automatic UI snapshots / synthesized events / recordings —
+and copy them to `<out_dir>/<NN-name>.png` and `<out_dir>/trees/<NN-name>.txt`.
+Also writes a browsable `index.html`.
 """
 import html
 import json
@@ -14,10 +16,31 @@ import shutil
 import sys
 from pathlib import Path
 
+UUID = r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
+NAME_RE = re.compile(rf"^(?P<name>.+?)(?:@\d+x)?(?:_\d+)?(?:_\d+_)?(?:{UUID})?(?P<ext>\.(?:png|txt))$")
 
-def sanitize(name: str) -> str:
-    name = re.sub(r"[^A-Za-z0-9._-]+", "-", name.strip()).strip("-")
-    return name or "attachment"
+
+def clean_name(suggested: str):
+    s = suggested.strip()
+    m = NAME_RE.match(s)
+    if not m:
+        return None
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", m.group("name")).strip("-")
+    ext = m.group("ext").lower()
+    if not name:
+        return None
+    low = name.lower()
+    if low.startswith(("ui-snapshot", "synthesized-event", "screen-recording", "attachment", "spindump")):
+        return None
+    if re.match(r"^\d{4}-\d{2}-\d{2}-", low):
+        return None
+    if "tree" in low and ext == ".txt":
+        return name, "tree"
+    if ext == ".png":
+        return name, "shot"
+    if ext == ".txt":
+        return name, "tree"
+    return None
 
 
 def iter_attachments(obj):
@@ -42,7 +65,7 @@ def main() -> int:
     trees.mkdir(exist_ok=True)
 
     manifest = raw / "manifest.json"
-    entries = []
+    shots, seen = [], {}
     if manifest.exists():
         try:
             data = json.loads(manifest.read_text(encoding="utf-8"))
@@ -50,52 +73,53 @@ def main() -> int:
                 fn = str(att.get("exportedFileName") or "")
                 if not fn:
                     continue
+                cleaned = clean_name(str(att.get("suggestedHumanReadableName") or ""))
+                if not cleaned:
+                    continue
+                name, kind = cleaned
+                if kind == "tree" and name.endswith("__tree"):
+                    name = name[: -len("__tree")]
+                base = name
+                if (base, kind) in seen:
+                    seen[(base, kind)] += 1
+                    base = f"{name}-{seen[(base, kind)]}"
+                else:
+                    seen[(base, kind)] = 0
                 src = raw / fn
                 if not src.exists():
-                    # exported files sometimes sit right next to the manifest under their own name
                     hits = list(raw.rglob(fn))
                     if not hits:
                         continue
                     src = hits[0]
-                name = sanitize(str(att.get("suggestedHumanReadableName") or src.stem))
-                entries.append((name, src, str(att.get("attachmentType") or "")))
+                if kind == "shot":
+                    dest = out / (base + ".png")
+                    shutil.copyfile(src, dest)
+                    shots.append({"name": base, "file": dest.name, "tree": None})
+                else:
+                    dest = trees / (base + ".txt")
+                    shutil.copyfile(src, dest)
+                    shots.append({"name": base, "file": None, "tree": "trees/" + dest.name})
         except Exception as e:  # pragma: no cover - best effort export
             print("manifest parse failed:", e)
 
-    if not entries:
-        # Fallback: no manifest, copy whatever was exported in name order.
-        for src in sorted(raw.rglob("*")):
-            if src.is_file() and src.suffix.lower() in (".png", ".jpg", ".jpeg"):
-                entries.append((sanitize(src.stem), src, "image"))
-
-    shots, seen = [], {}
-    for name, src, _ in entries:
-        base = name
-        if name in seen:
-            seen[name] += 1
-            base = f"{name}-{seen[name]}"
-        else:
-            seen[name] = 0
-        ext = src.suffix.lower()
-        if ext in (".txt", ".log", ".json"):
-            dest = trees / (base + ".txt")
-            shutil.copyfile(src, dest)
-            shots.append({"file": None, "name": base, "tree": "trees/" + dest.name})
-        elif ext in (".png", ".jpg", ".jpeg"):
-            dest = out / (base + ext)
-            shutil.copyfile(src, dest)
-            shots.append({"file": dest.name, "name": base, "tree": None})
-        else:
-            dest = out / (base + ext)
-            shutil.copyfile(src, dest)
-            shots.append({"file": dest.name, "name": base, "tree": None})
-
-    shots.sort(key=lambda s: s["name"])
-    rows = []
+    # Merge tree entries into their matching screenshot row.
+    merged = {}
     for s in shots:
+        row = merged.setdefault(s["name"], {"name": s["name"], "file": None, "tree": None})
+        if s["file"]:
+            row["file"] = s["file"]
+        if s["tree"]:
+            row["tree"] = s["tree"]
+    rows_sorted = sorted(merged.values(), key=lambda s: s["name"])
+
+    html_rows = []
+    for s in rows_sorted:
         tree_link = f' <a href="{html.escape(s["tree"])}">tree</a>' if s.get("tree") else ""
-        img = f'<a href="{html.escape(s["file"])}"><img src="{html.escape(s["file"])}" loading="lazy" alt="{html.escape(s["name"])}"></a>' if s.get("file") else "<em>(no image)</em>"
-        rows.append(
+        if s.get("file"):
+            img = f'<a href="{html.escape(s["file"])}"><img src="{html.escape(s["file"])}" loading="lazy" alt="{html.escape(s["name"])}"></a>'
+        else:
+            img = "<em>(tree only)</em>"
+        html_rows.append(
             f'<figure><figcaption><b>{html.escape(s["name"])}</b>{tree_link}</figcaption>{img}</figure>'
         )
     page = (
@@ -104,14 +128,14 @@ def main() -> int:
         "figure{margin:0 0 26px}figcaption{margin-bottom:6px;font-size:14px}"
         "img{max-width:390px;width:100%;border-radius:12px;border:1px solid #333}"
         "a{color:#f0a75a}</style><h1>Lantern Lite — simulator screenshots</h1>"
-        + "\n".join(rows)
+        + "\n".join(html_rows)
         + "\n"
     )
     (out / "index.html").write_text(page, encoding="utf-8")
-    pngs = [s for s in shots if s.get("file")]
-    print(f"collected {len(pngs)} images and {len(shots) - len(pngs)} text dumps into {out}")
-    for s in shots:
-        print(" -", s["name"], s["file"] or s.get("tree"))
+    pngs = [s for s in rows_sorted if s.get("file")]
+    print(f"collected {len(pngs)} images and {len(rows_sorted) - len(pngs)} tree-only entries into {out}")
+    for s in rows_sorted:
+        print(" -", s["name"], s["file"] or "(tree)", s.get("tree") or "")
     return 0
 
 

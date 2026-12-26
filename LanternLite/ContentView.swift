@@ -13,6 +13,11 @@ extension Color {
     }
 }
 
+/// Simulator screenshot loop (`-lantern.uitest 1`): XCUITest waits for the app to idle before every
+/// event, and forever-running ambient animations (TimelineView blobs/drift) or UIKit animations
+/// would make every tap/swipe time out. Gate them off only for that launch argument.
+let lanternUITestMode = ProcessInfo.processInfo.arguments.contains("-lantern.uitest")
+
 let lanternBg = Color(red: 0.06, green: 0.05, blue: 0.13)
 let lanternAccent = Color(red: 0.50, green: 0.36, blue: 0.95)
 let lanternRed = Color(red: 0.95, green: 0.5, blue: 0.5)

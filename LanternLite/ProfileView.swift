@@ -29,6 +29,7 @@ struct ProfileView: View {
     @AppStorage("lantern.showChoices") private var showChoices = false
     @AppStorage("lantern.storyColors") private var storyColors = true
     @AppStorage("lantern.bgMotion") private var bgMotion = true
+    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.pronouns") private var pronouns = ""
     @AppStorage("lantern.avatar") private var avatar = "\u{1F98A}"
@@ -1018,6 +1019,7 @@ struct ProfileView: View {
             }
             toggleRow("Stories recolour the interface", "Each story sets its own accent & mood. Off = keep your theme", isOn: $storyColors)
             toggleRow("Subtle background motion", "Slowly drift the painted scene behind the dialogue", isOn: $bgMotion)
+            toggleRow("Liquid Glass", "Live frosted blur behind the dialogue box, pills, buttons and dialogs. Off = flat tinted glass, the smoothest and lightest option", isOn: $liquidGlass)
             toggleRow("Keep running when the window closes", "Desktop app only: closing the Lantern window hides it to the tray and the server keeps running (phone stays connected). Off = closing quits Lantern", isOn: .constant(true), disabled: true)
         }
     }
@@ -1335,16 +1337,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 4.5" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 4.6" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.5 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.6 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.5")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.6")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1499,6 +1501,7 @@ struct ProfileView: View {
         showChoices = false
         storyColors = true
         bgMotion = true
+        liquidGlass = true
         textEngine = "phone"
         playerName = ""
     }
@@ -1561,14 +1564,16 @@ struct RainbowSlider: View {
 /// `-lantern.uitest` swaps it for solid dark glass so snapshots stay fast and deterministic.
 private struct ProfileDialogBackdrop: View {
     var shown: Bool = true
+    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
+    private var flat: Bool { lanternUITestMode || !liquidGlass }
     var body: some View {
         ZStack {
-            if lanternUITestMode {
+            if flat {
                 glassDark
             } else {
                 BlurBackdrop(shown: shown)
             }
-            glassDark.opacity((lanternUITestMode ? 0.72 : 0.46) * (shown ? 1 : 0))
+            glassDark.opacity((flat ? 0.72 : 0.46) * (shown ? 1 : 0))
             LinearGradient(colors: [Color.black.opacity(0.10), Color.black.opacity(0.32)],
                            startPoint: .top, endPoint: .bottom)
                 .opacity(shown ? 1 : 0)

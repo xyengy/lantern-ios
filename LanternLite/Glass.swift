@@ -9,15 +9,26 @@ import UIKit
 let glassTint = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 34.0 / 255.0)
 let glassDark = Color(red: 30.0 / 255.0, green: 30.0 / 255.0, blue: 36.0 / 255.0)
 
-/// Backdrop-blur material in the real app; solid dark glass under -lantern.uitest because
-/// live UIVisualEffectView blur makes XCUITest event synthesis crawl on the CI simulator.
-func lanternMaterialStyle() -> AnyShapeStyle {
-    lanternUITestMode ? AnyShapeStyle(glassDark) : AnyShapeStyle(.ultraThinMaterial)
+/// "Interface → Liquid Glass" option (default on). Off = flat tinted glass everywhere: no live
+/// UIVisualEffectView re-sampling the drifting background / floating blobs every frame, which is
+/// the biggest GPU cost on older phones and the smoothest option while scrolling.
+func lanternLiquidGlassOn() -> Bool {
+    if lanternUITestMode { return false }
+    if UserDefaults.standard.object(forKey: "lantern.liquidGlass") == nil { return true }
+    return UserDefaults.standard.bool(forKey: "lantern.liquidGlass")
+}
+
+/// Backdrop-blur material in the real app; solid dark glass under -lantern.uitest (live
+/// UIVisualEffectView blur makes XCUITest event synthesis crawl on the CI simulator) or when the
+/// Liquid Glass option is turned off.
+func lanternMaterialStyle(liquidGlass: Bool = lanternLiquidGlassOn()) -> AnyShapeStyle {
+    (liquidGlass && !lanternUITestMode) ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(glassDark)
 }
 
 /// Blurred material + dark tint + hairline border + soft drop shadow (PC `.panel`, `.modal-card`,
 /// `.dialogue-box`, `.choice-btn` …). Uses SwiftUI materials so it really blurs the scene behind.
 struct GlassSurface: View {
+    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
     var radius: CGFloat = 20
     var tint: Color = glassTint
     var tintOpacity: Double = 0.44
@@ -31,7 +42,7 @@ struct GlassSurface: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack {
-            shape.fill(lanternUITestMode ? AnyShapeStyle(glassDark) : AnyShapeStyle(material))
+            shape.fill((liquidGlass && !lanternUITestMode) ? AnyShapeStyle(material) : AnyShapeStyle(glassDark))
             shape.fill(tint.opacity(tintOpacity))
             if topHighlight {
                 shape.fill(LinearGradient(colors: [Color.white.opacity(0.075), Color.clear],
@@ -46,6 +57,7 @@ struct GlassSurface: View {
 
 /// Capsule version for pills, chips and the composer.
 struct GlassCapsuleSurface: View {
+    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
     var tint: Color = glassTint
     var tintOpacity: Double = 0.42
     var border: Color = Color.white.opacity(0.10)
@@ -55,7 +67,7 @@ struct GlassCapsuleSurface: View {
 
     var body: some View {
         ZStack {
-            Capsule().fill(lanternMaterialStyle())
+            Capsule().fill(lanternMaterialStyle(liquidGlass: liquidGlass))
             Capsule().fill(tint.opacity(tintOpacity))
         }
         .overlay(Capsule().strokeBorder(border, lineWidth: 1))
@@ -67,12 +79,13 @@ struct GlassCapsuleSurface: View {
 /// PC `.dialogue-box`: dark gradient at the profile's box opacity over a 30 px-style blur,
 /// 24 pt corners, deep shadow + 1 px inner top highlight.
 struct DialogueGlassBackground: View {
+    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
     var boxOpacity: Double = 0.78
     var body: some View {
         let op = min(0.95, max(0.15, boxOpacity))
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         ZStack {
-            shape.fill(lanternMaterialStyle())
+            shape.fill(lanternMaterialStyle(liquidGlass: liquidGlass))
             shape.fill(LinearGradient(
                 colors: [Color(red: 30.0 / 255.0, green: 30.0 / 255.0, blue: 38.0 / 255.0).opacity(op * 0.82),
                          Color(red: 18.0 / 255.0, green: 18.0 / 255.0, blue: 24.0 / 255.0).opacity(op * 0.95)],
@@ -107,16 +120,25 @@ extension View {
     func glassCircle(size: CGFloat = 38, tint: Color = glassTint, tintOpacity: Double = 0.44,
                      border: Color = Color.white.opacity(0.10)) -> some View {
         frame(width: size, height: size)
-            .background(
-                ZStack {
-                    Circle().fill(lanternMaterialStyle())
-                    Circle().fill(tint.opacity(tintOpacity))
-                }
-                .overlay(Circle().strokeBorder(border, lineWidth: 1))
-                .compositingGroup()
-                .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
-            )
+            .background(GlassCircleFill(tint: tint, tintOpacity: tintOpacity, border: border))
     }
+
+/// Round glass fill for icon buttons; re-evaluates when the Liquid Glass option is toggled.
+struct GlassCircleFill: View {
+    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
+    var tint: Color = glassTint
+    var tintOpacity: Double = 0.44
+    var border: Color = Color.white.opacity(0.10)
+    var body: some View {
+        ZStack {
+            Circle().fill(lanternMaterialStyle(liquidGlass: liquidGlass))
+            Circle().fill(tint.opacity(tintOpacity))
+        }
+        .overlay(Circle().strokeBorder(border, lineWidth: 1))
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
+    }
+}
 
 /// PC `.quick-card` / `.char-card`: lighter white gradient card on the backdrop, no blur.
     func glassCard(radius: CGFloat = 22, shadowOpacity: Double = 0.24) -> some View {
@@ -263,9 +285,10 @@ struct PressableButtonStyle: ButtonStyle {
 
 /// PC phone modal sheet: blurred dark material behind the cards (`rgba(30,30,36,.80)` + blur 50).
 struct GlassSheetBackdrop: View {
+    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
     var body: some View {
         ZStack {
-            Rectangle().fill(lanternMaterialStyle())
+            Rectangle().fill(lanternMaterialStyle(liquidGlass: liquidGlass))
             glassDark.opacity(0.68)
         }
         .ignoresSafeArea()
@@ -350,8 +373,11 @@ struct FloatingBlobs: View {
                     .animation(live ? .easeInOut(duration: 24).repeatForever(autoreverses: true) : nil, value: p3)
             }
             .frame(width: w, height: h)
-            .blendMode(.screen)
-            .opacity(0.62)
+            // No `.blendMode(.screen)` here: a full-screen screen-blend of three huge animated
+            // layers forced a full-screen offscreen composite every frame and made scrolling
+            // choppy. Normal blending looks nearly the same over the dark backdrop and is far
+            // cheaper on the GPU.
+            .opacity(0.72)
             .onAppear {
                 if live {
                     p1 = true

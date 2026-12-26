@@ -166,7 +166,7 @@ struct StoryScreenView: View {
 
     private func announceScene(_ stamp: Int) {
         guard stamp != 0, let beat = player.beat else { return }
-        let name = storyString(beat["scene_name"])
+        let name = sceneLabel(for: beat)
         guard !name.isEmpty else { return }
         let arrName = storyString((beat["arrive"] as? [String: Any])?["name"])
         sceneCard = name
@@ -231,10 +231,18 @@ struct StoryScreenView: View {
         if onDevice.busy { return onDevice.status.isEmpty ? "Painting on your phone…" : onDevice.status }
         return ""
     }
-    private var sceneName: String {
-        // Never fall back to the story title: the title stays hidden while inside a story.
-        storyString(player.beat?["scene_name"])
+    /// Scene chip / scene card label for a beat. Never the story title: the title stays hidden
+    /// inside a story, and some openings echo it into `scene_name` (e.g. the tavern's own name).
+    private func sceneLabel(for beat: [String: Any]?) -> String {
+        let raw = storyString(beat?["scene_name"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return "" }
+        let title = storyString(player.story["title"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty, raw.compare(title, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame {
+            return ""
+        }
+        return raw
     }
+    private var sceneName: String { sceneLabel(for: player.beat) }
     private var avatarText: String {
         let a = UserDefaults.standard.string(forKey: "lantern.avatar") ?? ""
         if a.isEmpty { return "\u{1F98A}" }
@@ -688,28 +696,37 @@ struct StoryScreenView: View {
                     if page < pageCount - 1 { bubblePage = page + 1 }
                 })
             if pageCount > 1 {
+                // Big 48x42 capsule tap targets (HIG 44 pt minimum): the old 28x26 caption2 arrows
+                // were almost impossible to hit inside the bubble.
                 HStack(spacing: 4) {
                     Button {
                         bubblePage = max(0, page - 1)
                     } label: {
-                        Image(systemName: "chevron.left").font(.caption2.weight(.bold))
-                            .foregroundStyle(.white.opacity(page > 0 ? 0.85 : 0.25))
-                            .frame(width: 28, height: 26)
+                        Image(systemName: "chevron.left").font(.footnote.weight(.bold))
+                            .foregroundStyle(.white.opacity(page > 0 ? 0.95 : 0.28))
+                            .frame(width: 48, height: 42)
+                            .background(Capsule().fill(Color.white.opacity(page > 0 ? 0.12 : 0.035)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(page > 0 ? 0.16 : 0.05), lineWidth: 1))
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(PressableButtonStyle())
                     .disabled(page <= 0)
                     .accessibilityLabel("Previous bubble")
                     .accessibilityIdentifier("bubble-prev")
                     Text("\(page + 1) / \(pageCount)")
-                        .font(.caption2.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.55))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.65))
+                        .padding(.horizontal, 8)
                         .accessibilityIdentifier("bubble-counter")
                     Button {
                         bubblePage = min(pageCount - 1, page + 1)
                     } label: {
-                        Image(systemName: "chevron.right").font(.caption2.weight(.bold))
-                            .foregroundStyle(.white.opacity(page < pageCount - 1 ? 0.85 : 0.25))
-                            .frame(width: 28, height: 26)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.bold))
+                            .foregroundStyle(.white.opacity(page < pageCount - 1 ? 0.95 : 0.28))
+                            .frame(width: 48, height: 42)
+                            .background(Capsule().fill(Color.white.opacity(page < pageCount - 1 ? 0.12 : 0.035)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(page < pageCount - 1 ? 0.16 : 0.05), lineWidth: 1))
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(PressableButtonStyle())
                     .disabled(page >= pageCount - 1)
@@ -1291,10 +1308,12 @@ struct StoryScreenView: View {
 /// PC `richNodes` parity: single-line inline markup where `**bold**` becomes bold and `*italic*`
 /// becomes italic; an unmatched `*` (or one spanning a newline) stays literal, and angle brackets
 /// stay plain text. Mirrors the exe regex `/\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g`.
+private let richInlineRegex: NSRegularExpression? = try? NSRegularExpression(
+    pattern: "\\*\\*([^*\\n]+)\\*\\*|\\*([^*\\n]+)\\*")
+
 func richInline(_ raw: String) -> AttributedString {
     let ns = raw as NSString
-    let pattern = "\\*\\*([^*\\n]+)\\*\\*|\\*([^*\\n]+)\\*"
-    guard let re = try? NSRegularExpression(pattern: pattern) else { return AttributedString(raw) }
+    guard let re = richInlineRegex else { return AttributedString(raw) }
     var out = AttributedString()
     var last = 0
     for m in re.matches(in: raw, range: NSRange(location: 0, length: ns.length)) {

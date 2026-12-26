@@ -60,7 +60,12 @@ final class StoryPlayer: ObservableObject {
     /// Returns false when a beat is still being written (callers must not switch screens then).
     @discardableResult
     func open(_ d: [String: Any]) -> Bool {
-        guard !busy, !d.isEmpty else { return false }
+        guard !d.isEmpty else { return false }
+        let sid = d["id"] as? String ?? ""
+        // Home can be tapped while the next beat is still being written. Re-entering that same
+        // story must resume the live one (never overwrite it with a stale copy); other stories
+        // have to wait for the write to land.
+        if busy { return !sid.isEmpty && sid == storyID }
         story = d
         beat = turns.last
         error = nil

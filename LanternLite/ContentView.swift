@@ -325,6 +325,15 @@ struct ContentView: View {
 
     /// Open a story on the in-game screen and kick off its opening beat when it has none yet.
     private func openStory(_ story: [String: Any]) {
+        // A beat may still be writing after Home was tapped mid-generation: go straight back into
+        // that same live story; other stories wait until the write lands.
+        if player.busy {
+            let sid = storyString(story["id"])
+            if !sid.isEmpty, sid == player.storyID {
+                withAnimation(.easeInOut(duration: 0.42)) { inStory = true }
+            }
+            return
+        }
         guard player.open(story) else { return }
         library.storeStory(story)
         withAnimation(.easeInOut(duration: 0.42)) { inStory = true }

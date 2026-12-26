@@ -18,7 +18,6 @@ struct StoryScreenView: View {
     @StateObject private var onDevice = OnDeviceImageEngine.shared
 
     @State private var actionText = ""
-    @State private var freeMode = false
     @State private var histIndex: Int? = nil
     @State private var phoneSeen = 0
     @State private var sceneCard = ""
@@ -69,8 +68,8 @@ struct StoryScreenView: View {
         guard let i = histIndex else { return false }
         return i >= 0 && i < player.turns.count
     }
-    /// Multiple-choice mode (Profile "Multiple-choice buttons"): choices + an "Act freely" switch
-    /// replace the composer until the player opts to type (PC `#btn-free` / `#free-row`).
+    /// Multiple-choice mode (Profile "Multiple-choice buttons"): choice buttons are listed above
+    /// the narration box; the composer stays visible underneath so the player can also type.
     private var choicesModeActive: Bool {
         guard showChoices, !hasPending, !busyNow, histIndex == nil else { return false }
         let c = (player.beat?["choices"] as? [String]) ?? []
@@ -319,9 +318,7 @@ struct StoryScreenView: View {
             announceScene(stamp)
             // A new/undone live beat always returns the reader to "Latest" in normal mode.
             if histIndex != nil { histIndex = nil }
-            if freeMode { freeMode = false }
         }
-        .onChange(of: showChoices) { _, on in if !on { freeMode = false } }
         .onChange(of: showPhone) { _, open in
             if open { markPhoneSeen() }
         }
@@ -571,7 +568,7 @@ struct StoryScreenView: View {
     private var content: some View {
         if let beat = viewedBeat {
             let live = histIndex == nil
-            if live, choicesModeActive, !freeMode, let choices = beat["choices"] as? [String], !choices.isEmpty {
+            if live, choicesModeActive, let choices = beat["choices"] as? [String], !choices.isEmpty {
                 choicesView(choices)
             }
             boxView(beat, instant: !live)
@@ -872,7 +869,7 @@ struct StoryScreenView: View {
         return roll >= target ? "Success" : "Failure"
     }
 
-    // MARK: Bottom bar (Act freely composer + undo/regenerate row)
+    // MARK: Bottom bar (composer / ideas row)
 
     private var bottomBar: some View {
         let choices = (player.beat?["choices"] as? [String]) ?? []
@@ -896,22 +893,6 @@ struct StoryScreenView: View {
                 .glassCapsule(tintOpacity: 0.55, border: Color.white.opacity(0.11),
                               shadowOpacity: 0.28, shadowRadius: 16, shadowY: 7)
                 .padding(.horizontal, 10)
-            } else if choicesModeActive && !freeMode {
-                // Multiple-choice mode: the composer is replaced by an "Act freely" switch (PC #btn-free).
-                Button { withoutAnimation { freeMode = true }; inputFocused = false } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "square.and.pencil").font(.caption.weight(.semibold))
-                        Text("Act freely").font(.caption.weight(.bold))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 18).padding(.vertical, 11)
-                    .glassCapsule(tint: accent, tintOpacity: 0.18, border: accent.opacity(0.45),
-                                  shadowOpacity: 0.2, shadowRadius: 12, shadowY: 5)
-                }
-                .buttonStyle(PressableButtonStyle())
-                .accessibilityIdentifier("choices-act-freely")
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, 2)
             } else {
                 if showChoices, !hasPending, !busyNow, !choices.isEmpty, let beat = player.beat,
                    beat["choices"] is [String] {
@@ -925,22 +906,7 @@ struct StoryScreenView: View {
 
     private var composerRow: some View {
         HStack(spacing: 8) {
-            // PC free-typing `*` button: wrap / unwrap the input in *asterisks* (italic).
-            Button {
-                let t = actionText
-                if t.count >= 2, t.hasPrefix("*"), t.hasSuffix("*") {
-                    actionText = String(t.dropFirst().dropLast())
-                } else if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    actionText = "*" + t + "*"
-                }
-                inputFocused = true
-            } label: {
-                Image(systemName: "italic").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.62))
-            }
-            .buttonStyle(PressableButtonStyle())
-            .accessibilityLabel("Italicise")
-            .accessibilityIdentifier("story-italic")
-            TextField("Act freely", text: $actionText)
+            TextField("Say a dialog or action\u{2026}", text: $actionText)
                 .accessibilityIdentifier("story-input")
                 .focused($inputFocused)
                 .lineLimit(1)
@@ -1093,9 +1059,12 @@ struct StoryScreenView: View {
     private var gameMenu: some View {
         ZStack {
             GlassSheetBackdrop()
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text((player.story["title"] as? String) ?? "Story").font(.headline.weight(.bold)).foregroundStyle(.white)
+            // Scrollable: with 10 rows the old plain VStack was taller than the medium detent and
+            // SwiftUI centred it, so the title/header and the first row were clipped off the top.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text((player.story["title"] as? String) ?? "Story").font(.headline.weight(.bold)).foregroundStyle(.white)
                     Spacer()
                     Button { showMenu = false } label: {
                         Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.9))
@@ -1124,9 +1093,12 @@ struct StoryScreenView: View {
                 menuRow("bookmark.fill", "Save points", "\(player.saves.count) of \(StoryLogic.saveLimit) used", id: "menu-saves") { showMenu = false; showSaves = true }
                 menuRow("slider.horizontal.3", "Story settings", "Title, features, input assist, start over", id: "menu-settings") { showMenu = false; showSettings = true }
                 menuRow("photo.on.rectangle.angled", "Scene, style & character", "Redo background, high-detail, repaint character", id: "menu-scene") { showMenu = false; showScene = true }
-                Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 28)
             }
-            .padding(20)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large])

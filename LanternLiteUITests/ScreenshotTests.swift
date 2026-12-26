@@ -330,14 +330,11 @@ final class ScreenshotTests: XCTestCase {
         undoViaMenu(); snap("65-turn2-live-guest-arrival", tree: true)
         undoViaMenu(); snap("66-turn1-live-choices", tree: true)
 
-        // "Act freely" switch replaces the composer while choices are shown
-        let free = app.buttons["choices-act-freely"]
-        if free.waitForExistence(timeout: 4) {
-            free.tap()
-            pause(0.9)
-            snap("67-turn1-act-freely-composer", tree: true)
+        // Choices stay listed above the narration box; the composer is visible underneath.
+        if app.textFields["story-input"].waitForExistence(timeout: 4) {
+            snap("67-turn1-choices-composer", tree: true)
         } else {
-            snap("MISSING-choices-act-freely")
+            snap("MISSING-story-input")
         }
     }
 

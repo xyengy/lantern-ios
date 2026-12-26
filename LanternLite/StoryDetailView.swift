@@ -265,7 +265,6 @@ struct StoryDetailView: View {
             .padding(.horizontal, 10)
             .padding(.top, 6)
             .padding(.bottom, 8)
-            .noImplicitAnimations()
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: onLoaded)

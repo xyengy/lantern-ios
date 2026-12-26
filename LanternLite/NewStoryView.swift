@@ -97,7 +97,6 @@ struct NewStoryView: View {
             .dismissKeyboardOnTap()
         }
         .preferredColorScheme(.dark)
-        .noImplicitAnimations()
         .onChange(of: coverItem) { _, item in Task { await picked(item, kind: "cover"); coverItem = nil } }
         .onChange(of: bgItem) { _, item in Task { await picked(item, kind: "bg"); bgItem = nil } }
         .onChange(of: charItem) { _, item in Task { await picked(item, kind: "char"); charItem = nil } }

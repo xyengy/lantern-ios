@@ -302,7 +302,6 @@ struct StoryScreenView: View {
                     }
                     bottomBar
                 }
-                .noImplicitAnimations()
             }
             .dismissKeyboardOnTap()
         }

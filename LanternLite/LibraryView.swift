@@ -74,7 +74,6 @@ struct LibraryView: View {
 
     var body: some View {
         libraryContent
-            .noImplicitAnimations()
             .confirmationDialog(
             pendingDelete.map { "Delete \u{201C}\($0.title)\u{201D} from this phone? Its story file is removed from Documents/Stories." } ?? "",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),

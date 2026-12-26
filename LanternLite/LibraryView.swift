@@ -297,7 +297,7 @@ struct LibraryView: View {
             openPreset(p)
         } label: {
             ZStack(alignment: .bottomLeading) {
-                if let coverPath, let img = UIImage(contentsOfFile: coverPath) {
+                if let coverPath, let img = ImageStore.decodedImage(path: coverPath, maxPixel: 260) {
                     Color.clear.overlay(
                         Image(uiImage: img).resizable().scaledToFill()
                     ).clipped()
@@ -391,7 +391,7 @@ struct LibraryView: View {
     @ViewBuilder
     private func storyThumb(presetID: String?, accent tint: Color, size: CGFloat, radius: CGFloat) -> some View {
         let path = presetID.flatMap { library.coverFile($0)?.path }
-        if let path, let img = UIImage(contentsOfFile: path) {
+        if let path, let img = ImageStore.decodedImage(path: path, maxPixel: 120) {
             Image(uiImage: img).resizable().scaledToFill()
                 .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: radius))

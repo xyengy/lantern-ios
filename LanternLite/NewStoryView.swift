@@ -188,7 +188,7 @@ struct NewStoryView: View {
 
     @ViewBuilder
     private func tileContent(ref: String, kind: String, emptyTitle: String, emptySub: String) -> some View {
-        if let img = ImageStore.uiImage(ref: ref) {
+        if let img = ImageStore.uiImage(ref: ref, maxPixel: 480) {
             Image(uiImage: img).resizable().scaledToFill()
         } else {
             VStack(spacing: 3) {

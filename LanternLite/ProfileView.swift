@@ -239,7 +239,7 @@ struct ProfileView: View {
     }
 
     private func profilePhoto() -> UIImage? {
-        UIImage(contentsOfFile: Self.profileDir.appendingPathComponent("avatar.jpg").path)
+        ImageStore.decodedImage(path: Self.profileDir.appendingPathComponent("avatar.jpg").path, maxPixel: 72)
     }
 
     private func loadProfilePhoto(_ item: PhotosPickerItem?) {
@@ -398,7 +398,7 @@ struct ProfileView: View {
 
     private func personaImage(_ p: [String: String]) -> UIImage? {
         guard let f = p["image"], !f.isEmpty else { return nil }
-        return UIImage(contentsOfFile: Self.profileDir.appendingPathComponent(f).path)
+        return ImageStore.decodedImage(path: Self.profileDir.appendingPathComponent(f).path, maxPixel: 160)
     }
 
     private func loadPortrait(_ item: PhotosPickerItem?) {
@@ -1193,16 +1193,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 1.2" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 1.3" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 1.2 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 1.3 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v1.2")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v1.3")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }

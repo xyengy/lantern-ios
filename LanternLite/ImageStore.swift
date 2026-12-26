@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import ImageIO
 import CoreML
 import StableDiffusion
 
@@ -59,9 +60,38 @@ final class ImageStore: ObservableObject {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    static func uiImage(ref: String?) -> UIImage? {
+    // MARK: Fast cached decode (keeps scrolling / animations smooth)
+    //
+    // UIImage(contentsOfFile:) re-reads and re-decodes multi-megabyte ComfyUI PNGs every time a
+    // SwiftUI body re-evaluates, which is what made scrolling and animations stutter. ImageIO's
+    // thumbnailer decodes straight to a screen-sized bitmap once and caches it.
+
+    private static let imageCache = NSCache<NSString, UIImage>()
+
+    /// Cached, downsampled decode of a file on disk. `maxPixel` is the longest edge in points.
+    static func decodedImage(path: String, maxPixel: CGFloat) -> UIImage? {
+        guard maxPixel > 0 else { return nil }
+        let key = "\(path)#\(Int(maxPixel))" as NSString
+        if let hit = imageCache.object(forKey: key) { return hit }
+        let url = URL(fileURLWithPath: path) as CFURL
+        guard let src = CGImageSourceCreateWithURL(url, nil) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(maxPixel * UIScreen.main.scale),
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        let img = UIImage(cgImage: cg)
+        imageCache.totalCostLimit = 128 * 1024 * 1024
+        imageCache.setObject(img, forKey: key, cost: cg.bytesPerRow * cg.height)
+        return img
+    }
+
+    /// Cached decode for a "/media/..." ref; pass `maxPixel` for big images (backgrounds, covers).
+    static func uiImage(ref: String?, maxPixel: CGFloat = 0) -> UIImage? {
         guard let ref, let url = localURL(for: ref) else { return nil }
-        return UIImage(contentsOfFile: url.path)
+        return maxPixel > 0 ? decodedImage(path: url.path, maxPixel: maxPixel) : UIImage(contentsOfFile: url.path)
     }
 
     static func exists(_ ref: String?) -> Bool { localURL(for: ref ?? "") != nil }

@@ -76,7 +76,7 @@ struct StoryScreenView: View {
     }
     private var bgImage: UIImage? {
         _ = images.version
-        return ImageStore.uiImage(ref: bgRef)
+        return ImageStore.uiImage(ref: bgRef, maxPixel: 860)
     }
     private var spriteImage: UIImage? {
         guard autoCharacters, let beat = player.beat else { return nil }
@@ -90,13 +90,13 @@ struct StoryScreenView: View {
             if let g = player.guests.first(where: { storyString($0["name"]).lowercased() == speaker.lowercased() }) {
                 let imgs = g["images"] as? [String: Any] ?? [:]
                 let ref = storyString(imgs[mood]).isEmpty ? storyString(g["image"]) : storyString(imgs[mood])
-                return ImageStore.uiImage(ref: ref)
+                return ImageStore.uiImage(ref: ref, maxPixel: 620)
             }
         }
         let imgs = player.story["character_images"] as? [String: Any] ?? [:]
         var ref = storyString(imgs[mood])
         if ref.isEmpty { ref = storyString(player.story["character_image"]) }
-        return ImageStore.uiImage(ref: ref)
+        return ImageStore.uiImage(ref: ref, maxPixel: 620)
     }
 
     private var refreshKey: String {
@@ -743,9 +743,9 @@ struct RevealText: View {
             }
             shown = 0
             let total = f.characters.count
-            let step = max(1, Int((charsPerSecond / 30.0).rounded()))
+            let step = max(1, Int((charsPerSecond / 20.0).rounded()))
             while shown < total {
-                try? await Task.sleep(nanoseconds: 33_000_000)
+                try? await Task.sleep(nanoseconds: 50_000_000)
                 if Task.isCancelled { break }
                 shown = min(total, shown + step)
             }

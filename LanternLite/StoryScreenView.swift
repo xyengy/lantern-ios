@@ -1066,6 +1066,11 @@ struct StoryScreenView: View {
             ComposerTextField(text: $actionText, focused: $inputFocused, handle: inputHandle) {
                 sendTyped()
             }
+            // Flexible width like SwiftUI's TextField: the HStack must hand it all the space left
+            // of the "*" and Continue/Send buttons (otherwise it shrinks to its intrinsic width
+            // and the whole composer capsule collapses to the left).
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
             // PC "*" button (`#free-italic`): exact 6-spoke asterisk glyph, centred in a 36 pt
             // circle; wraps the typed line / selection in *asterisks*.
             Button {

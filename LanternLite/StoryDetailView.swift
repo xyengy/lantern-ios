@@ -234,7 +234,7 @@ struct StoryDetailView: View {
             // PC phone story page: full-height frosted card inset 10 pt with 30 pt corners.
             .background(
                 ZStack {
-                    Rectangle().fill(.ultraThinMaterial)
+                    Rectangle().fill(lanternMaterialStyle())
                     glassDark.opacity(0.86)
                 }
             )
@@ -634,7 +634,7 @@ struct StoryDetailView: View {
         .padding(.top, 10).padding(.bottom, 12)
         .background(
             ZStack {
-                Rectangle().fill(.ultraThinMaterial)
+                Rectangle().fill(lanternMaterialStyle())
                 Color(red: 22.0 / 255.0, green: 22.0 / 255.0, blue: 27.0 / 255.0).opacity(0.88)
             }
         )

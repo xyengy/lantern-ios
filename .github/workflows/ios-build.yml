@@ -1,4 +1,4 @@
-name: iOS build
+﻿name: iOS build
 
 on:
   push:
@@ -125,7 +125,7 @@ jobs:
             -derivedDataPath build-sim \
             -resultBundlePath shots/result.xcresult \
             -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 600 \
+            -default-test-execution-time-allowance 420 \
             2>&1 | tee build-sim.log | tail -100
 
       - name: Export screenshots + accessibility trees

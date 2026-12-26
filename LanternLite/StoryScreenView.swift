@@ -16,6 +16,8 @@ struct StoryScreenView: View {
     @StateObject private var onDevice = OnDeviceImageEngine.shared
 
     @State private var actionText = ""
+    @State private var freeMode = false
+    @State private var histIndex: Int? = nil
     @State private var phoneSeen = 0
     @State private var sceneCard = ""
     @State private var sceneCardKicker = "Scene"
@@ -57,6 +59,23 @@ struct StoryScreenView: View {
     }
     private var busyNow: Bool { player.busy || runner.generating || runner.loading }
     private var hasPending: Bool { player.pendingCheck != nil }
+    /// Beat on screen: the live beat, or the earlier turn picked with the ‹ › history arrows.
+    private var viewedBeat: [String: Any]? {
+        if let i = histIndex, i >= 0, i < player.turns.count { return player.turns[i] }
+        return player.beat
+    }
+    private var viewingHistory: Bool {
+        guard let i = histIndex else { return false }
+        return i >= 0 && i < player.turns.count
+    }
+    /// Multiple-choice mode (Profile "Multiple-choice buttons"): choices + an "Act freely" switch
+    /// replace the composer until the player opts to type (PC `#btn-free` / `#free-row`).
+    private var choicesModeActive: Bool {
+        guard showChoices, !hasPending, !busyNow, histIndex == nil else { return false }
+        let c = (player.beat?["choices"] as? [String]) ?? []
+        return !c.isEmpty
+    }
+    private var beatTextSpeed: String { histIndex == nil ? textSpeed : "instant" }
     private var trimmedInput: String { actionText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var bodyPoint: CGFloat { CGFloat(fontSize) }
     private var panelFill: Color {
@@ -233,7 +252,8 @@ struct StoryScreenView: View {
                 characterStage
                 VStack(alignment: .leading, spacing: 0) {
                     topBar
-                    if !inputFocused { calendarAndStatus }
+                    // Windows keeps the calendar/status HUD visible while the player types.
+                    calendarAndStatus
                     if !busyLine.isEmpty { paintingPill.padding(.horizontal, 14).padding(.top, 6) }
                     if sceneCardVisible && !inputFocused {
                         VStack(alignment: .leading, spacing: 2) {
@@ -295,7 +315,13 @@ struct StoryScreenView: View {
             announceScene(beatStamp)
         }
         .onChange(of: refreshKey) { _, _ in playStageIn() }
-        .onChange(of: beatStamp) { _, stamp in announceScene(stamp) }
+        .onChange(of: beatStamp) { _, stamp in
+            announceScene(stamp)
+            // A new/undone live beat always returns the reader to "Latest" in normal mode.
+            if histIndex != nil { histIndex = nil }
+            if freeMode { freeMode = false }
+        }
+        .onChange(of: showChoices) { _, on in if !on { freeMode = false } }
         .onChange(of: showPhone) { _, open in
             if open { markPhoneSeen() }
         }
@@ -535,21 +561,79 @@ struct StoryScreenView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let beat = player.beat {
-            if showChoices, !hasPending, !busyNow, let choices = beat["choices"] as? [String], !choices.isEmpty {
+        if let beat = viewedBeat {
+            let live = histIndex == nil
+            if live, choicesModeActive, !freeMode, let choices = beat["choices"] as? [String], !choices.isEmpty {
                 choicesView(choices)
             }
-            boxView(beat)
-            if hasPending && !player.busy {
+            boxView(beat, instant: !live)
+            if live && hasPending && !player.busy {
                 dicePanel
                 .padding(.top, 2)
             }
-            if player.busy {
+            if live && player.busy {
                 writingPill
             }
+            if player.turns.count > 1 { historyNav }
         } else {
             openingButton
         }
+    }
+
+    // MARK: History paging (‹ › Latest)
+
+    private var historyNav: some View {
+        let n = player.turns.count
+        let liveIdx = n - 1
+        let cur = histIndex ?? liveIdx
+        return HStack(spacing: 6) {
+            Button { stepHistory(-1) } label: {
+                Image(systemName: "chevron.left").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(cur > 0 ? 0.9 : 0.3))
+                    .frame(width: 30, height: 28)
+            }
+            .buttonStyle(PressableButtonStyle())
+            .disabled(cur <= 0)
+            .accessibilityLabel("Previous beat")
+            .accessibilityIdentifier("history-prev")
+            Text("\(cur + 1) / \(n)")
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white.opacity(histIndex == nil ? 0.6 : 0.95))
+                .accessibilityIdentifier("history-counter")
+            Button { stepHistory(1) } label: {
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(cur < liveIdx ? 0.9 : 0.3))
+                    .frame(width: 30, height: 28)
+            }
+            .buttonStyle(PressableButtonStyle())
+            .disabled(cur >= liveIdx)
+            .accessibilityLabel("Next beat")
+            .accessibilityIdentifier("history-next")
+            if histIndex != nil {
+                Button { histIndex = nil } label: {
+                    Text("Latest").font(.caption2.weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .glassCapsule(tint: accent, tintOpacity: 0.24, border: accent.opacity(0.5),
+                                      shadowOpacity: 0.16, shadowRadius: 8, shadowY: 3)
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("history-live")
+            }
+        }
+        .padding(.horizontal, 6).padding(.vertical, 3)
+        .glassCapsule(tintOpacity: 0.42, border: Color.white.opacity(0.10),
+                      shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
+        .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    private func stepHistory(_ delta: Int) {
+        let n = player.turns.count
+        guard n > 1 else { return }
+        let liveIdx = n - 1
+        let cur = min(liveIdx, max(0, histIndex ?? liveIdx))
+        let target = min(liveIdx, max(0, cur + delta))
+        if target == cur { return }
+        actionText = ""
+        inputFocused = false
+        withoutAnimation { histIndex = target >= liveIdx ? nil : target }
     }
 
     private func choicesView(_ choices: [String]) -> some View {
@@ -582,29 +666,19 @@ struct StoryScreenView: View {
         }
     }
 
-    private func boxView(_ beat: [String: Any]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func boxView(_ beat: [String: Any], instant: Bool = false) -> some View {
+        let speed = instant ? "instant" : textSpeed
+        return VStack(alignment: .leading, spacing: 12) {
             if let arr = beat["arrive"] as? [String: Any], !storyString(arr["name"]).isEmpty {
                 let extra = storyString(arr["role"]).isEmpty ? "" : " \u{2014} \(storyString(arr["role"]))"
                 Text("\(storyString(arr["name"])) enters the scene\(extra)")
                     .font(.caption).foregroundStyle(accent.opacity(0.95))
             }
             if let say = beat["player_say"] as? String, !say.isEmpty {
-                HStack {
-                    Spacer(minLength: 36)
-                    RevealText(text: say, speed: textSpeed)
-                        .font(readerFont)
-                        .foregroundStyle(.white.opacity(0.95))
-                        .lineSpacing(4)
-                        .padding(11)
-                        .glassSurface(radius: 12, tint: accent, tintOpacity: 0.22,
-                                      border: accent.opacity(0.32), shadowOpacity: 0.14,
-                                      shadowRadius: 8, shadowY: 4)
-                        .textSelection(.enabled)
-                }
+                playerSayBubble(say, speed: speed)
             }
             if let narration = beat["narration"] as? String, !narration.isEmpty {
-                RevealText(text: narration, speed: textSpeed, markdown: true)
+                RevealText(text: narration, speed: speed, markdown: true)
                     .font(readerFont)
                     .foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62))
                     .lineSpacing(5)
@@ -614,20 +688,12 @@ struct StoryScreenView: View {
             if let dialogue = beat["dialogue"] as? String, !dialogue.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     let sp = beat["speaker"] as? String ?? ""
-                    if !sp.isEmpty {
-                        Text(sp.uppercased()).font(.caption.weight(.bold)).tracking(0.5)
-                            .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
-                            .padding(.horizontal, 12).padding(.vertical, 5)
-                            .background(Capsule().fill(
-                                LinearGradient(colors: [accent, accent.opacity(0.8)],
-                                               startPoint: .topLeading, endPoint: .bottomTrailing)))
-                            .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
-                    }
-                    RevealText(text: dialogue, speed: textSpeed)
+                    if !sp.isEmpty { speakerHeader(sp, beat: beat) }
+                    RevealAttributedText(text: speechAttributed(dialogue), speed: speed)
                         .font(dialogueFont)
-                        .foregroundStyle(.white)
                         .lineSpacing(4)
                         .textSelection(.enabled)
+                        .accessibilityIdentifier("story-dialogue")
                 }
             }
             if let res = StoryLogic.resolvedCheck(beat) {
@@ -651,6 +717,78 @@ struct StoryScreenView: View {
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DialogueGlassBackground(boxOpacity: boxOpacity))
+    }
+
+    /// Player's own line: right-aligned accent glass bubble with the avatar + "YOU" chip (PC `player_say`).
+    private func playerSayBubble(_ say: String, speed: String) -> some View {
+        VStack(alignment: .trailing, spacing: 5) {
+            HStack(spacing: 4) {
+                Text(avatarText).font(.caption2)
+                Text("YOU").font(.caption2.weight(.bold)).tracking(0.6)
+            }
+            .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Capsule().fill(LinearGradient(colors: [accent, accent.opacity(0.8)],
+                                                      startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .shadow(color: .black.opacity(0.25), radius: 6, x: 0, y: 3)
+            .accessibilityIdentifier("player-chip")
+            RevealText(text: say, speed: speed, markdown: true)
+                .font(readerFont)
+                .foregroundStyle(.white.opacity(0.95))
+                .lineSpacing(4)
+                .padding(11)
+                .glassSurface(radius: 12, tint: accent, tintOpacity: 0.22,
+                              border: accent.opacity(0.32), shadowOpacity: 0.14,
+                              shadowRadius: 8, shadowY: 4)
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, 36)
+    }
+
+    /// Speaker name chip with the character's (or guest's) face avatar when art exists.
+    @ViewBuilder
+    private func speakerHeader(_ sp: String, beat: [String: Any]) -> some View {
+        HStack(spacing: 8) {
+            if let face = speakerFace(sp, beat: beat) {
+                Image(uiImage: face)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 30, height: 30)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(accent, lineWidth: 1.5))
+                    .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 2)
+                    .accessibilityIdentifier("speaker-face")
+            }
+            Text(sp.uppercased()).font(.caption.weight(.bold)).tracking(0.5)
+                .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .background(Capsule().fill(
+                    LinearGradient(colors: [accent, accent.opacity(0.8)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)))
+                .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
+        }
+    }
+
+    /// Round face for the speaking character: lead sprite when the speaker is the lead, guest sprite
+    /// for a guest speaker; nil when no art is painted yet (chip shows text only).
+    private func speakerFace(_ speaker: String, beat: [String: Any]) -> UIImage? {
+        let sp = speaker.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !sp.isEmpty else { return nil }
+        _ = images.version
+        let mood = storyString(beat["mood"]).isEmpty ? "calm" : storyString(beat["mood"])
+        let leadName = storyString(player.story["character_name"]).lowercased()
+        if sp == leadName {
+            let imgs = (player.story["character_images"] as? [String: Any]) ?? [:]
+            let ref = stageRef(imgs, base: storyString(player.story["character_image"]), mood: mood)
+            return ImageStore.uiImage(ref: ref, maxPixel: 140)
+        }
+        if let g = player.guests.first(where: { storyString($0["name"]).lowercased() == sp }) {
+            let imgs = (g["images"] as? [String: Any]) ?? [:]
+            let ref = stageRef(imgs, base: storyString(g["image"]), mood: mood)
+            return ImageStore.uiImage(ref: ref, maxPixel: 140)
+        }
+        return nil
     }
 
     // MARK: Dice panel
@@ -725,75 +863,116 @@ struct StoryScreenView: View {
     private var bottomBar: some View {
         let choices = (player.beat?["choices"] as? [String]) ?? []
         return VStack(spacing: 8) {
-            if showChoices, !hasPending, !busyNow, !choices.isEmpty, let beat = player.beat,
-               beat["choices"] is [String] {
-                ideasRow(choices)
-            }
-            if let beat = player.beat, !player.busy {
-                actionRow
-                    .padding(.horizontal, 10)
-            }
-            HStack(spacing: 8) {
-                // PC free-typing `*` button: wrap / unwrap the input in *asterisks* (italic).
-                Button {
-                    let t = actionText
-                    if t.count >= 2, t.hasPrefix("*"), t.hasSuffix("*") {
-                        actionText = String(t.dropFirst().dropLast())
-                    } else if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        actionText = "*" + t + "*"
+            if viewingHistory {
+                HStack(spacing: 8) {
+                    Image(systemName: "book.fill").font(.caption2).foregroundStyle(accent)
+                    Text("Reading beat \((histIndex ?? 0) + 1) of \(player.turns.count)")
+                        .font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.82))
+                    Spacer(minLength: 0)
+                    Button { withoutAnimation { histIndex = nil } } label: {
+                        Text("Back to latest").font(.caption.weight(.bold))
+                            .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Capsule().fill(accent))
                     }
-                    inputFocused = true
-                } label: {
-                    Image(systemName: "italic").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.62))
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityIdentifier("history-back-latest")
+                }
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .glassCapsule(tintOpacity: 0.55, border: Color.white.opacity(0.11),
+                              shadowOpacity: 0.28, shadowRadius: 16, shadowY: 7)
+                .padding(.horizontal, 10)
+            } else if choicesModeActive && !freeMode {
+                // Multiple-choice mode: the composer is replaced by an "Act freely" switch (PC #btn-free).
+                Button { withoutAnimation { freeMode = true }; inputFocused = false } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.and.pencil").font(.caption.weight(.semibold))
+                        Text("Act freely").font(.caption.weight(.bold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18).padding(.vertical, 11)
+                    .glassCapsule(tint: accent, tintOpacity: 0.18, border: accent.opacity(0.45),
+                                  shadowOpacity: 0.2, shadowRadius: 12, shadowY: 5)
                 }
                 .buttonStyle(PressableButtonStyle())
-                .accessibilityLabel("Italicise")
-                .accessibilityIdentifier("story-italic")
-                TextField("Act freely", text: $actionText)
-                    .accessibilityIdentifier("story-input")
-                    .focused($inputFocused)
-                    .lineLimit(1)
-                    .submitLabel(.send)
-                    .onSubmit { sendTyped() }
-                    .onChange(of: actionText) { _, v in
-                        if v.count > 300 { actionText = String(v.prefix(300)) }
-                        if v.contains("\n") { actionText = v.replacingOccurrences(of: "\n", with: " ") }
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(.white)
-                    .textInputAutocapitalization(.sentences)
-                if trimmedInput.isEmpty {
-                    Button {
-                        inputFocused = false
-                        player.sendAction("", using: runner, isContinue: true)
-                    } label: {
-                        Text("Continue").font(.caption.weight(.bold))
-                            .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
-                            .padding(.horizontal, 16).padding(.vertical, 9)
-                            .background(Capsule().fill(accent))
-                            .shadow(color: accent.opacity(0.3), radius: 10, x: 0, y: 5)
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                    .disabled(busyNow || player.beat == nil || hasPending)
-                    .opacity((busyNow || player.beat == nil || hasPending) ? 0.45 : 1)
-                    .accessibilityIdentifier("story-continue")
-                } else {
-                    Button {
-                        sendTyped()
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(accent)
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                    .disabled(busyNow || hasPending)
-                    .opacity((busyNow || hasPending) ? 0.4 : 1)
+                .accessibilityIdentifier("choices-act-freely")
+                .padding(.bottom, 2)
+            } else {
+                if showChoices, !hasPending, !busyNow, !choices.isEmpty, let beat = player.beat,
+                   beat["choices"] is [String] {
+                    ideasRow(choices)
                 }
+                if let beat = player.beat, !player.busy {
+                    actionRow
+                        .padding(.horizontal, 10)
+                }
+                composerRow
             }
-            .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 8)
-            .glassCapsule(tintOpacity: 0.55, border: Color.white.opacity(0.11),
-                          shadowOpacity: 0.3, shadowRadius: 18, shadowY: 8)
-            .padding(.horizontal, 10)
         }
         .padding(.bottom, 4)
+    }
+
+    private var composerRow: some View {
+        HStack(spacing: 8) {
+            // PC free-typing `*` button: wrap / unwrap the input in *asterisks* (italic).
+            Button {
+                let t = actionText
+                if t.count >= 2, t.hasPrefix("*"), t.hasSuffix("*") {
+                    actionText = String(t.dropFirst().dropLast())
+                } else if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    actionText = "*" + t + "*"
+                }
+                inputFocused = true
+            } label: {
+                Image(systemName: "italic").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.62))
+            }
+            .buttonStyle(PressableButtonStyle())
+            .accessibilityLabel("Italicise")
+            .accessibilityIdentifier("story-italic")
+            TextField("Act freely", text: $actionText)
+                .accessibilityIdentifier("story-input")
+                .focused($inputFocused)
+                .lineLimit(1)
+                .submitLabel(.send)
+                .onSubmit { sendTyped() }
+                .onChange(of: actionText) { _, v in
+                    if v.count > 300 { actionText = String(v.prefix(300)) }
+                    if v.contains("\n") { actionText = v.replacingOccurrences(of: "\n", with: " ") }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.white)
+                .textInputAutocapitalization(.sentences)
+            if trimmedInput.isEmpty {
+                Button {
+                    inputFocused = false
+                    player.sendAction("", using: runner, isContinue: true)
+                } label: {
+                    Text("Continue").font(.caption.weight(.bold))
+                        .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                        .padding(.horizontal, 16).padding(.vertical, 9)
+                        .background(Capsule().fill(accent))
+                        .shadow(color: accent.opacity(0.3), radius: 10, x: 0, y: 5)
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(busyNow || player.beat == nil || hasPending)
+                .opacity((busyNow || player.beat == nil || hasPending) ? 0.45 : 1)
+                .accessibilityIdentifier("story-continue")
+            } else {
+                Button {
+                    sendTyped()
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(accent)
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(busyNow || hasPending)
+                .opacity((busyNow || hasPending) ? 0.4 : 1)
+                .accessibilityIdentifier("story-send")
+            }
+        }
+        .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 8)
+        .glassCapsule(tintOpacity: 0.55, border: Color.white.opacity(0.11),
+                      shadowOpacity: 0.3, shadowRadius: 18, shadowY: 8)
+        .padding(.horizontal, 10)
     }
 
     private func sendTyped() {
@@ -1036,6 +1215,116 @@ struct RevealText: View {
             Text(visible(f, instant ? Int.max : shown))
         }
         .task(id: text + "\u{1F}" + speed) {
+            if instant {
+                shown = Int.max
+                return
+            }
+            shown = 0
+            let total = f.characters.count
+            let step = max(1, Int((charsPerSecond / 20.0).rounded()))
+            while shown < total {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                if Task.isCancelled { break }
+                shown = min(total, shown + step)
+            }
+        }
+    }
+}
+
+/// Split a `dialogue` string into spoken (inside quotes) and action/narration (outside) pieces,
+/// mirroring the PC `speechSegments`: straight `"..."` and curly quotes are recognised; the quote
+/// marks themselves are dropped. Whitespace-only pieces are skipped.
+func speechSegments(_ raw: String) -> [(spoken: Bool, text: String)] {
+    var out: [(Bool, String)] = []
+    var buf = ""
+    var state: Character? = nil
+    func push(_ spoken: Bool, _ s: String) {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { out.append((spoken, t)) }
+    }
+    for ch in raw {
+        if let st = state {
+            let closes = (st == "\"" && (ch == "\"" || ch == "\u{201d}")) || (st == "\u{201c}" && (ch == "\u{201d}" || ch == "\""))
+            if closes {
+                push(true, buf); buf = ""; state = nil
+            } else {
+                buf.append(ch)
+            }
+        } else if ch == "\"" || ch == "\u{201c}" {
+            push(false, buf); buf = ""
+            state = ch == "\"" ? "\"" : "\u{201c}"
+        } else if ch == "\u{201d}" {
+            continue
+        } else {
+            buf.append(ch)
+        }
+    }
+    if !buf.isEmpty { push(state != nil, buf) }
+    return out
+}
+
+/// PC `.dlg-say` / `.dlg-narr` in one bubble: quoted speech is white + bold, surrounding action is
+/// dimmed regular text, and inline `*italic*` / `**bold**` markup works in both.
+func speechAttributed(_ raw: String) -> AttributedString {
+    let sayColor = Color.white
+    let actColor = Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62)
+    var out = AttributedString()
+    let segs = speechSegments(raw)
+    // No quotes at all: treat the whole line as spoken (white bold), like the default dialogue look.
+    if segs.isEmpty || !segs.contains(where: { $0.spoken }) {
+        var piece = (try? AttributedString(markdown: raw, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(raw)
+        for run in Array(piece.runs) {
+            piece[run.range].foregroundColor = sayColor
+            var intent = run.inlinePresentationIntent ?? []
+            intent.insert(.stronglyEmphasized)
+            piece[run.range].inlinePresentationIntent = intent
+        }
+        return piece
+    }
+    for (i, seg) in segs.enumerated() {
+        if i > 0 { out += AttributedString(" ") }
+        var piece = (try? AttributedString(markdown: seg.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(seg.text)
+        for run in Array(piece.runs) {
+            piece[run.range].foregroundColor = seg.spoken ? sayColor : actColor
+            var intent = run.inlinePresentationIntent ?? []
+            if seg.spoken { intent.insert(.stronglyEmphasized) } else { intent.remove(.stronglyEmphasized) }
+            piece[run.range].inlinePresentationIntent = intent
+        }
+        out += piece
+    }
+    return out
+}
+
+/// Typewriter for an `AttributedString` (quote-styled dialogue): invisible full copy reserves the
+/// final layout so the bubble never jumps while the revealed prefix grows.
+struct RevealAttributedText: View {
+    let text: AttributedString
+    let speed: String
+    @State private var shown = 0
+
+    private var charsPerSecond: Double {
+        switch speed {
+        case "slow": return 26
+        case "normal": return 55
+        case "fast": return 120
+        default: return 0
+        }
+    }
+    private func visible(_ a: AttributedString, _ count: Int) -> AttributedString {
+        if speed == "instant" || count >= a.characters.count { return a }
+        let n = max(0, min(count, a.characters.count))
+        let end = a.characters.index(a.startIndex, offsetBy: n)
+        return AttributedString(a[..<end])
+    }
+    var body: some View {
+        let f = text
+        let instant = speed == "instant"
+        ZStack(alignment: .topLeading) {
+            Text(f).opacity(0).accessibilityHidden(true)
+            Text(visible(f, instant ? Int.max : shown))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: f) {
             if instant {
                 shown = Int.max
                 return

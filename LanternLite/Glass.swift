@@ -9,6 +9,12 @@ import UIKit
 let glassTint = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 34.0 / 255.0)
 let glassDark = Color(red: 30.0 / 255.0, green: 30.0 / 255.0, blue: 36.0 / 255.0)
 
+/// Backdrop-blur material in the real app; solid dark glass under -lantern.uitest because
+/// live UIVisualEffectView blur makes XCUITest event synthesis crawl on the CI simulator.
+func lanternMaterialStyle() -> AnyShapeStyle {
+    lanternUITestMode ? AnyShapeStyle(glassDark) : AnyShapeStyle(.ultraThinMaterial)
+}
+
 /// Blurred material + dark tint + hairline border + soft drop shadow (PC `.panel`, `.modal-card`,
 /// `.dialogue-box`, `.choice-btn` …). Uses SwiftUI materials so it really blurs the scene behind.
 struct GlassSurface: View {
@@ -25,7 +31,7 @@ struct GlassSurface: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack {
-            shape.fill(material)
+            shape.fill(lanternUITestMode ? AnyShapeStyle(glassDark) : AnyShapeStyle(material))
             shape.fill(tint.opacity(tintOpacity))
             if topHighlight {
                 shape.fill(LinearGradient(colors: [Color.white.opacity(0.075), Color.clear],
@@ -49,7 +55,7 @@ struct GlassCapsuleSurface: View {
 
     var body: some View {
         ZStack {
-            Capsule().fill(.ultraThinMaterial)
+            Capsule().fill(lanternMaterialStyle())
             Capsule().fill(tint.opacity(tintOpacity))
         }
         .overlay(Capsule().strokeBorder(border, lineWidth: 1))
@@ -66,7 +72,7 @@ struct DialogueGlassBackground: View {
         let op = min(0.95, max(0.15, boxOpacity))
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         ZStack {
-            shape.fill(.ultraThinMaterial)
+            shape.fill(lanternMaterialStyle())
             shape.fill(LinearGradient(
                 colors: [Color(red: 30.0 / 255.0, green: 30.0 / 255.0, blue: 38.0 / 255.0).opacity(op * 0.82),
                          Color(red: 18.0 / 255.0, green: 18.0 / 255.0, blue: 24.0 / 255.0).opacity(op * 0.95)],
@@ -103,7 +109,7 @@ extension View {
         frame(width: size, height: size)
             .background(
                 ZStack {
-                    Circle().fill(.ultraThinMaterial)
+                    Circle().fill(lanternMaterialStyle())
                     Circle().fill(tint.opacity(tintOpacity))
                 }
                 .overlay(Circle().strokeBorder(border, lineWidth: 1))
@@ -191,7 +197,7 @@ struct PressableButtonStyle: ButtonStyle {
 struct GlassSheetBackdrop: View {
     var body: some View {
         ZStack {
-            Rectangle().fill(.ultraThinMaterial)
+            Rectangle().fill(lanternMaterialStyle())
             glassDark.opacity(0.68)
         }
         .ignoresSafeArea()

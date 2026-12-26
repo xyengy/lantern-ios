@@ -35,6 +35,7 @@ struct ProfileView: View {
     @AppStorage("lantern.selectedVae") private var selVae = ""
 
     @State private var openTile = ""
+    @State private var showResetConfirm = false
     @State private var engineMsg = ""
     @State private var showClearConfirm = false
     @State private var showModelList = false
@@ -144,6 +145,12 @@ struct ProfileView: View {
         }
         .onChange(of: portraitItem) { _, item in loadPortrait(item) }
         .onChange(of: profilePhotoItem) { _, item in loadProfilePhoto(item) }
+        .confirmationDialog("Reset all profile settings to defaults?", isPresented: $showResetConfirm, titleVisibility: .visible) {
+            Button("Reset to defaults", role: .destructive) { withoutAnimation { resetDefaults() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Name, pronouns, accent, fonts, mood, toggles and image options go back to the PC defaults.")
+        }
     }
 
     private var panelBg: some View {
@@ -404,6 +411,13 @@ struct ProfileView: View {
 
     private func selectPersona(_ id: String) {
         withoutAnimation {
+            // PC guard: a persona must keep a name; switching away from an empty name keeps it.
+            if let cur = personas.first(where: { $0["id"] == activeID }),
+               cur["name"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true,
+               !charName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let i = personas.firstIndex(where: { $0["id"] == activeID }) {
+                personas[i]["name"] = charName
+            }
             activeID = id
             loadActivePersona()
             playerName = charName
@@ -413,6 +427,8 @@ struct ProfileView: View {
     }
 
     private func addPersona() {
+        // PC roster caps at 12 characters.
+        guard personas.count < 12 else { return }
         withoutAnimation {
             let id = "p" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(10))
             personas.append(["id": id, "name": "New character", "pronouns": "", "desc": "", "image": ""])
@@ -1304,7 +1320,7 @@ struct ProfileView: View {
     private var footer: some View {
         HStack(spacing: 8) {
             Button {
-                withoutAnimation { resetDefaults() }
+                showResetConfirm = true
             } label: {
                 Text("Reset to defaults").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
                     .padding(.horizontal, 14).padding(.vertical, 9)

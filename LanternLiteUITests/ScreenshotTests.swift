@@ -285,6 +285,66 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    // MARK: History paging + multiple-choice "Act freely" mode + earlier beats
+
+    func testHistoryAndChoices() {
+        app.launchArguments = [
+            "-lantern.uitest", "1",
+            "-lantern.textEngine", "pc",
+            "-lantern.textSpeed", "instant",
+            "-lantern.bgMotion", "NO",
+            "-lantern.showChoices", "YES",
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        XCTAssertTrue(wait(app.buttons["open-profile"], 25), "start screen should appear")
+        pause(0.6)
+
+        let row = app.buttons["saved-row-uitest000001"]
+        let savedToggle = app.buttons["toggle-saved"]
+        scrollTo(savedToggle)
+        if savedToggle.exists && !row.exists { savedToggle.tap(); pause(0.6) }
+        scrollTo(row)
+        guard wait(row, 6) else { return }
+        row.tap()
+        XCTAssertTrue(wait(app.buttons["detail-continue"], 8), "detail should open")
+        app.buttons["detail-continue"].tap()
+        XCTAssertTrue(wait(app.buttons["story-menu"], 8), "in-game should open")
+        pause(1.3)
+        snap("60-turn4-dice-pending", tree: true) // pending check blocks choices; composer visible
+
+        // ‹ › history paging: live (4/4) → 3/4 → 2/4 → Latest
+        let prev = app.buttons["history-prev"]
+        if prev.exists {
+            prev.tap(); pause(0.9)
+            snap("61-history-turn3-resolved-dice", tree: true)
+            prev.tap(); pause(0.9)
+            snap("62-history-turn2-guest-arrival", tree: true)
+            let back = app.buttons["history-back-latest"]
+            if back.exists { back.tap(); pause(0.9) }
+            snap("63-live-again")
+        } else {
+            snap("MISSING-history-prev")
+        }
+
+        // Undo back through earlier live beats
+        let undo = app.buttons["story-undo"]
+        if undo.exists { undo.tap(); pause(1.0); snap("64-turn3-live-resolved-dice", tree: true) }
+        if undo.exists { undo.tap(); pause(1.0); snap("65-turn2-live-guest-arrival", tree: true) }
+        if undo.exists { undo.tap(); pause(1.0); snap("66-turn1-live-choices", tree: true) }
+
+        // "Act freely" switch replaces the composer while choices are shown
+        let free = app.buttons["choices-act-freely"]
+        if free.waitForExistence(timeout: 4) {
+            free.tap()
+            pause(0.9)
+            snap("67-turn1-act-freely-composer", tree: true)
+        } else {
+            snap("MISSING-choices-act-freely")
+        }
+    }
+
     // MARK: Setup (first-run model download) screen — launched without the PC engine override
 
     func testZSetupScreen() {

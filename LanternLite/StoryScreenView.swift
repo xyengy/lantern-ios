@@ -19,6 +19,8 @@ struct StoryScreenView: View {
 
     @State private var actionText = ""
     @State private var histIndex: Int? = nil
+    /// Page within the current beat's bubble when the text needs more than one bubble.
+    @State private var bubblePage = 0
     @State private var phoneSeen = 0
     @State private var sceneCard = ""
     @State private var sceneCardKicker = "Scene"
@@ -318,7 +320,9 @@ struct StoryScreenView: View {
             announceScene(stamp)
             // A new/undone live beat always returns the reader to "Latest" in normal mode.
             if histIndex != nil { histIndex = nil }
+            bubblePage = 0
         }
+        .onChange(of: histIndex) { _, _ in bubblePage = 0 }
         .onChange(of: showPhone) { _, open in
             if open { markPhoneSeen() }
         }
@@ -676,22 +680,79 @@ struct StoryScreenView: View {
         let sayChunks = chunkText(beat["player_say"] as? String, lines: 3, charsPerLine: 32)
         let narrChunks = chunkText(beat["narration"] as? String, lines: 3, charsPerLine: 40)
         let dialogChunks = chunkText(beat["dialogue"] as? String, lines: 4, charsPerLine: 38)
-        return VStack(alignment: .leading, spacing: 10) {
+        let narrExtra = max(0, narrChunks.count - 1)
+        let dialogExtra = max(0, dialogChunks.count - 1)
+        let sayExtra = max(0, sayChunks.count - 1)
+        let pageCount = 1 + narrExtra + dialogExtra + sayExtra
+        let page = min(max(0, bubblePage), pageCount - 1)
+        return VStack(alignment: .leading, spacing: 8) {
+            // One bubble at a time at the same small clamped size; text that doesn't fit goes
+            // to the next bubble page, reached with the arrows underneath (never stacked).
+            bubblePage(page, beat: beat, speed: speed, sayChunks: sayChunks,
+                       narrChunks: narrChunks, dialogChunks: dialogChunks)
+            if pageCount > 1 {
+                bubblePager(page: page, pageCount: pageCount)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bubblePage(_ page: Int, beat: [String: Any], speed: String,
+                            sayChunks: [String], narrChunks: [String], dialogChunks: [String]) -> some View {
+        if page <= 0 {
             mainBox(beat: beat, speed: speed, say: sayChunks,
                     narration: narrChunks.first, dialogue: dialogChunks.first)
-            // Long text carries on in its own chat bubble underneath instead of ending in "…".
-            if narrChunks.count > 1 {
-                ForEach(1..<narrChunks.count, id: \.self) { i in
-                    narrationBubble(narrChunks[i], speed: speed)
-                }
-            }
-            if dialogChunks.count > 1 {
+        } else {
+            let narrExtra = max(0, narrChunks.count - 1)
+            let dialogExtra = max(0, dialogChunks.count - 1)
+            let i = page - 1
+            if i < narrExtra {
+                narrationBubble(narrChunks[i + 1], speed: speed)
+            } else if i < narrExtra + dialogExtra {
                 let sp = beat["speaker"] as? String ?? ""
-                ForEach(1..<dialogChunks.count, id: \.self) { i in
-                    dialogueBubble(dialogChunks[i], speaker: sp, beat: beat, speed: speed)
+                dialogueBubble(dialogChunks[i - narrExtra + 1], speaker: sp, beat: beat, speed: speed)
+            } else {
+                let si = i - narrExtra - dialogExtra + 1
+                if si < sayChunks.count {
+                    playerSayBubble(sayChunks[si], speed: speed)
                 }
             }
         }
+    }
+
+    private func bubblePager(page: Int, pageCount: Int) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                withoutAnimation { bubblePage = max(0, page - 1) }
+            } label: {
+                Image(systemName: "chevron.left").font(.caption.weight(.bold))
+                    .foregroundStyle(.white.opacity(page > 0 ? 0.9 : 0.3))
+                    .frame(width: 30, height: 28)
+            }
+            .buttonStyle(PressableButtonStyle())
+            .disabled(page <= 0)
+            .accessibilityLabel("Previous bubble")
+            .accessibilityIdentifier("bubble-prev")
+            Text("\(page + 1) / \(pageCount)")
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.75))
+                .accessibilityIdentifier("bubble-counter")
+            Button {
+                withoutAnimation { bubblePage = min(pageCount - 1, page + 1) }
+            } label: {
+                Image(systemName: "chevron.right").font(.caption.weight(.bold))
+                    .foregroundStyle(.white.opacity(page < pageCount - 1 ? 0.9 : 0.3))
+                    .frame(width: 30, height: 28)
+            }
+            .buttonStyle(PressableButtonStyle())
+            .disabled(page >= pageCount - 1)
+            .accessibilityLabel("Next bubble")
+            .accessibilityIdentifier("bubble-next")
+        }
+        .padding(.horizontal, 6).padding(.vertical, 3)
+        .glassCapsule(tintOpacity: 0.42, border: Color.white.opacity(0.10),
+                      shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     private func mainBox(beat: [String: Any], speed: String, say: [String],
@@ -751,19 +812,21 @@ struct StoryScreenView: View {
         .background(DialogueGlassBackground(boxOpacity: boxOpacity))
     }
 
-    /// Continuation of long narration: its own bubble in the same style as the main box.
+    /// Next page of a long narration: same bubble style and 3-line clamp.
     private func narrationBubble(_ text: String, speed: String) -> some View {
         RevealText(text: text, speed: speed, markdown: true)
             .font(readerFont)
             .foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62))
             .lineSpacing(5)
+            .lineLimit(3)
+            .truncationMode(.tail)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18).padding(.vertical, 16)
+            .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 16)
             .background(DialogueGlassBackground(boxOpacity: boxOpacity))
     }
 
-    /// Continuation of long spoken dialogue: next bubble, speaker chip repeated so it stays clear
+    /// Next page of a long spoken line: same bubble, speaker chip repeated so it stays clear
     /// who is talking.
     private func dialogueBubble(_ text: String, speaker sp: String, beat: [String: Any], speed: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -771,6 +834,8 @@ struct StoryScreenView: View {
             RevealAttributedText(text: speechAttributed(text), speed: speed)
                 .font(dialogueFont)
                 .lineSpacing(4)
+                .lineLimit(4)
+                .truncationMode(.tail)
                 .textSelection(.enabled)
         }
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 16)
@@ -778,9 +843,9 @@ struct StoryScreenView: View {
         .background(DialogueGlassBackground(boxOpacity: boxOpacity))
     }
 
-    /// Split a long text into bubble-sized chunks (conservative width estimate for the current
-    /// text size). Breaks prefer a sentence end in the second half, never split a word or an
-    /// `*italic*` span.
+    /// Split a long text into bubble-sized pages (conservative width estimate for the current
+    /// text size). Breaks prefer a sentence end in the second half, then a clause end later on,
+    /// and never split a word or an `*italic*` span.
     private func chunkText(_ raw: String?, lines: Int, charsPerLine: Int) -> [String] {
         guard let raw else { return [] }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -806,10 +871,16 @@ struct StoryScreenView: View {
         while idx < text.endIndex, !text[idx].isWhitespace { idx = text.index(after: idx) }
         if idx >= text.endIndex { return text.endIndex }
         let head = text[text.startIndex..<idx]
-        if let p = head.lastIndex(where: { ".!?\u{2026}".contains($0) }) {
-            let after = text.index(after: p)
-            let len = text.distance(from: text.startIndex, to: after)
-            if len >= budget / 2, after < text.endIndex, text[after].isWhitespace { idx = after }
+        let boundaries: [(String, Double)] = [(".!?\u{2026}", 0.4), (",;:\u{2014}", 0.6)]
+        for (set, frac) in boundaries {
+            if let p = head.lastIndex(where: { set.contains($0) }) {
+                let after = text.index(after: p)
+                let len = text.distance(from: text.startIndex, to: after)
+                if Double(len) >= Double(budget) * frac, after < text.endIndex, text[after].isWhitespace {
+                    idx = after
+                    break
+                }
+            }
         }
         // Never cut through an *italic* / **bold** span (odd number of asterisks in the head).
         let stars = text[text.startIndex..<idx].filter { $0 == "*" }.count

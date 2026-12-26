@@ -374,6 +374,7 @@ struct StoryScreenView: View {
                         .scaledToFit()
                         .frame(maxWidth: g.size.width * (hasGuest ? 0.80 : 0.96),
                                maxHeight: h * (hasGuest ? 0.90 : 0.88))
+                        .compositingGroup()
                         .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 10)
                         .offset(x: hasGuest ? -g.size.width * 0.19 : 0)
                         .offset(y: stageIn ? 0 : 10)
@@ -386,6 +387,7 @@ struct StoryScreenView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(maxWidth: g.size.width * 0.56, maxHeight: h * 0.93)
+                        .compositingGroup()
                         .shadow(color: .black.opacity(0.5), radius: 14, x: 0, y: 8)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         .offset(x: guestIn ? g.size.width * 0.01 : g.size.width * 0.12)

@@ -198,6 +198,7 @@ struct LibraryView: View {
 
     private func refreshStatus(forceProfile: Bool = false) {
         library.reload()
+        library.ensureCovers()
         Task {
             await library.fetchProfile(force: forceProfile)
             guard images.canPaint else {

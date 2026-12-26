@@ -159,6 +159,7 @@ struct ContentView: View {
     @State private var showProfile = false
     @State private var detailTarget: StoryDetailTarget?
     @State private var pendingOpeningID: String?
+    @Environment(\.scenePhase) private var scenePhase
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var storyActive: Bool {
@@ -230,7 +231,12 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .task {
             player.library = library
+            library.ensureCovers()
             if !library.savedToken.isEmpty { await library.fetchProfile() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Back on screen (or back from the background): resume any unfinished thumbnail backfill.
+            if phase == .active { library.ensureCovers() }
         }
         .onChange(of: inStory) { _, active in
             // Refresh the start screen's saved list / turn counts after a story session.

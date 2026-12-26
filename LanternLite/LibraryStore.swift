@@ -443,6 +443,80 @@ final class LibraryStore: ObservableObject {
     // existence check per card per pass was wasted work while scrolling).
     private var coverFileCache: [String: URL] = [:]
     private var coverFileMiss: Set<String> = []
+    private var coverBackfillTask: Task<Void, Never>?
+
+    /// Background starter-thumbnail backfill. The PC's cover index can be empty (cache cleared),
+    /// and repainting 25 covers takes minutes — far longer than a sync should block. This walks
+    /// the presets without a local thumbnail, asks the PC to paint/cache each one (`POST
+    /// /api/cover`, instant when cached) and downloads it as soon as it's ready, saving the map
+    /// after every cover. Each thumbnail pops into the start screen immediately and an interrupted
+    /// run (app backgrounded / closed) simply resumes on the next start-screen refresh or sync.
+    func ensureCovers() {
+        guard coverBackfillTask == nil, !savedToken.isEmpty, !savedBase.isEmpty else { return }
+        let base = normalize(savedBase)
+        guard let baseURL = URL(string: base) else { return }
+        let token = savedToken
+        let pids = presets.compactMap { $0["id"] as? String }.filter { !$0.isEmpty && $0 != "custom" }
+        guard !pids.isEmpty else { return }
+        coverBackfillTask = Task { [weak self] in
+            await self?.runCoverBackfill(base: baseURL, token: token, pids: pids)
+            self?.coverBackfillTask = nil
+        }
+    }
+
+    private func hasLocalCover(_ pid: String) -> Bool {
+        guard let path = coverURLs[pid] else { return false }
+        let name = (path as NSString).lastPathComponent
+        return FileManager.default.fileExists(atPath: Self.coversDir.appendingPathComponent(name).path)
+    }
+
+    private func runCoverBackfill(base: URL, token: String, pids: [String]) async {
+        for pid in pids {
+            if Task.isCancelled { return }
+            if hasLocalCover(pid) { continue }
+            if let path = coverURLs[pid] {
+                // Mapped but the file is missing locally: just re-download it.
+                let rel = path.hasPrefix("/") ? String(path.dropFirst()) : path
+                if let data = try? await pcGet(base: base, path: rel, token: token, timeout: 120) {
+                    let dest = Self.coversDir.appendingPathComponent((path as NSString).lastPathComponent)
+                    if (try? data.write(to: dest, options: .atomic)) != nil {
+                        coverFileCache.removeAll(); coverFileMiss.removeAll()
+                        persistCoverMap()
+                    }
+                }
+                continue
+            }
+            let res: [String: Any]
+            do {
+                res = try await pcPost(base: base, path: "api/cover", token: token,
+                                       body: ["preset_id": pid], timeout: 620)
+            } catch {
+                return // PC unreachable: stop this run, retry on next foreground/sync.
+            }
+            // ComfyUI offline / paint failed: stop without hammering the PC for every preset.
+            guard StoryLogic.boolVal(res["ok"]), let url = res["url"] as? String, !url.isEmpty else { return }
+            let name = (url as NSString).lastPathComponent
+            let dest = Self.coversDir.appendingPathComponent(name)
+            if !FileManager.default.fileExists(atPath: dest.path) {
+                let rel = url.hasPrefix("/") ? String(url.dropFirst()) : url
+                guard let data = try? await pcGet(base: base, path: rel, token: token, timeout: 180),
+                      (try? data.write(to: dest, options: .atomic)) != nil else { return }
+            }
+            coverURLs[pid] = url
+            coverFileCache.removeAll(); coverFileMiss.removeAll()
+            persistCoverMap()
+        }
+    }
+
+    private func persistCoverMap() {
+        guard FileManager.default.fileExists(atPath: Self.libraryURL.path),
+              let data = try? Data(contentsOf: Self.libraryURL),
+              var j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        j["covers"] = ["covers": coverURLs]
+        if let out = try? JSONSerialization.data(withJSONObject: j, options: [.prettyPrinted]) {
+            try? out.write(to: Self.libraryURL, options: .atomic)
+        }
+    }
 
     func coverFile(_ presetID: String) -> URL? {
         if let hit = coverFileCache[presetID] { return hit }
@@ -662,37 +736,21 @@ final class LibraryStore: ObservableObject {
                 }
             }
             if gotMedia > 0 { ImageStore.shared.version += 1 }
-            // Cover thumbnails for the starter cards (cached in Documents/media/covers). Download
-            // what is mapped; for starters with no thumbnail yet ask the PC to paint/cache one
-            // (`/api/cover`, same as the PC start screen) and pull it down — stops at the first
-            // failure so an offline ComfyUI never stalls the sync.
+            // Cover thumbnails for the starter cards (cached in Documents/media/covers): download
+            // any mapped cover file that is missing, then kick off the background backfill for
+            // starters without a thumbnail so sync finishes fast and covers pop in one by one.
             var gotCovers = 0
-            let pids = presets.compactMap { $0["id"] as? String }.filter { !$0.isEmpty && $0 != "custom" }
-            for (i, pid) in pids.enumerated() {
-                if let path = coverURLs[pid] {
-                    let name = (path as NSString).lastPathComponent
-                    let dest = Self.coversDir.appendingPathComponent(name)
-                    if FileManager.default.fileExists(atPath: dest.path) { gotCovers += 1; continue }
-                    if let data = try? await pcGet(base: baseURL, path: path.hasPrefix("/") ? String(path.dropFirst()) : path, token: token, timeout: 240),
-                       (try? data.write(to: dest, options: .atomic)) != nil {
-                        gotCovers += 1
-                    }
-                    continue
-                }
-                status = "Painting starter thumbnails on your PC \(i + 1)/\(pids.count)…"
-                guard let res = try? await pcPost(base: baseURL, path: "api/cover", token: token,
-                                                  body: ["preset_id": pid], timeout: 620) else { break }
-                guard StoryLogic.boolVal(res["ok"]), let url = res["url"] as? String, !url.isEmpty else { break }
-                let name = (url as NSString).lastPathComponent
+            for (pid, path) in coverURLs {
+                let name = (path as NSString).lastPathComponent
                 let dest = Self.coversDir.appendingPathComponent(name)
-                if let data = try? await pcGet(base: baseURL, path: url.hasPrefix("/") ? String(url.dropFirst()) : url, token: token, timeout: 240),
+                if FileManager.default.fileExists(atPath: dest.path) { gotCovers += 1; continue }
+                if let data = try? await pcGet(base: baseURL, path: path.hasPrefix("/") ? String(path.dropFirst()) : path, token: token, timeout: 240),
                    (try? data.write(to: dest, options: .atomic)) != nil {
-                    coverURLs[pid] = url
-                    coverFileCache.removeAll(); coverFileMiss.removeAll()
                     gotCovers += 1
-                } else { break }
+                }
+                _ = pid
             }
-            // Persist the merged cover map (painted covers included) into library.json so the
+            // Persist the merged cover map (incl. newly painted covers) into library.json so the
             // thumbnails survive the next app launch.
             j["covers"] = ["covers": coverURLs]
             if let saved = try? JSONSerialization.data(withJSONObject: j, options: [.prettyPrinted]) {
@@ -700,6 +758,7 @@ final class LibraryStore: ObservableObject {
             }
             reload()
             status = "Synced \(imported) stor\(imported == 1 ? "y" : "ies"), \(gotMedia) picture\(gotMedia == 1 ? "" : "s") + \(gotCovers) cover\(gotCovers == 1 ? "" : "s") from your PC."
+            ensureCovers()
         } catch {
             self.error = error.localizedDescription
             status = ""

@@ -140,16 +140,17 @@ struct StoryScreenView: View {
                     bottomBar
                 }
             }
+            .noImplicitAnimations()
         }
         .task(id: refreshKey) {
             if autoBackgrounds { director.refresh(player: player, beat: player.beat) }
         }
         .onChange(of: photoItem) { _, item in loadPhoto(item) }
-        .sheet(isPresented: $showBacklog) { BacklogView(player: player) }
-        .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner) }
-        .sheet(isPresented: $showSaves) { SavesView(player: player) }
-        .sheet(isPresented: $showSettings) { StorySettingsView(player: player, runner: runner, inStory: $inStory) }
-        .sheet(isPresented: $showMenu) { gameMenu }
+        .sheet(isPresented: $showBacklog) { BacklogView(player: player).noImplicitAnimations() }
+        .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner).noImplicitAnimations() }
+        .sheet(isPresented: $showSaves) { SavesView(player: player).noImplicitAnimations() }
+        .sheet(isPresented: $showSettings) { StorySettingsView(player: player, runner: runner, inStory: $inStory).noImplicitAnimations() }
+        .sheet(isPresented: $showMenu) { gameMenu.noImplicitAnimations() }
     }
 
     // MARK: Backdrop
@@ -187,7 +188,7 @@ struct StoryScreenView: View {
     private var topBar: some View {
         HStack(spacing: 6) {
             circleButton("line.3.horizontal", action: { showMenu = true })
-            circleButton("house", action: { inStory = false })
+            circleButton("house", action: { withoutAnimation { inStory = false } })
             HStack(spacing: 5) {
                 Circle().fill(accent).frame(width: 6, height: 6)
                 Text(sceneName).font(.caption2.weight(.semibold)).foregroundStyle(.white)
@@ -652,7 +653,7 @@ struct StoryScreenView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text((player.story["title"] as? String) ?? "Story").font(.headline.weight(.bold)).foregroundStyle(.white)
                     .padding(.bottom, 4)
-                menuRow("chevron.left", "Library", "Back to your stories") { showMenu = false; inStory = false }
+                menuRow("chevron.left", "Library", "Back to your stories") { showMenu = false; withoutAnimation { inStory = false } }
                 menuRow("text.alignleft", "Story log", "Everything that happened so far") { showMenu = false; showBacklog = true }
                 if player.features["phone"] == true {
                     menuRow("message.fill", "Phone", "Texts with \(storyString(player.story["character_name"]))") { showMenu = false; showPhone = true }

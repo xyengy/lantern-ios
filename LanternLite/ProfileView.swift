@@ -119,11 +119,14 @@ struct ProfileView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.bottom, 16)
+                    .noImplicitAnimations()
                 }
+                .noImplicitAnimations()
 
                 footer
             }
         }
+        .noImplicitAnimations()
         .preferredColorScheme(.dark)
         .onAppear {
             loadPersonas()
@@ -259,16 +262,19 @@ struct ProfileView: View {
     // MARK: Tile grid
 
     private var tileGrid: some View {
+        // Keyed by the tile's own id (not its position) so SwiftUI never reuses one tile's view
+        // for a different tile when the open card is removed from the grid.
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            ForEach(Array(visibleTiles.enumerated()), id: \.offset) { item in
-                tileButton(item.element)
+            ForEach(visibleTiles, id: \.id) { t in
+                tileButton(t)
             }
         }
+        .noImplicitAnimations()
     }
 
     private func tileButton(_ t: (id: String, title: String, sub: String)) -> some View {
         Button {
-            openTile = t.id
+            withoutAnimation { openTile = t.id }
         } label: {
             HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -291,7 +297,7 @@ struct ProfileView: View {
         let meta = tiles.first { $0.id == openTile } ?? tiles[0]
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                openTile = ""
+                withoutAnimation { openTile = "" }
             } label: {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -320,6 +326,8 @@ struct ProfileView: View {
             .padding(12)
         }
         .background(panelBg)
+        .id("open-" + openTile)
+        .noImplicitAnimations()
     }
 
     // MARK: My character (screenshot 1)
@@ -373,27 +381,33 @@ struct ProfileView: View {
     }
 
     private func selectPersona(_ id: String) {
-        activeID = id
-        loadActivePersona()
-        playerName = charName
-        pronouns = charPronouns
-        savePersonas()
+        withoutAnimation {
+            activeID = id
+            loadActivePersona()
+            playerName = charName
+            pronouns = charPronouns
+            savePersonas()
+        }
     }
 
     private func addPersona() {
-        let id = "p" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(10))
-        personas.append(["id": id, "name": "New character", "pronouns": "", "desc": "", "image": ""])
-        selectPersona(id)
+        withoutAnimation {
+            let id = "p" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(10))
+            personas.append(["id": id, "name": "New character", "pronouns": "", "desc": "", "image": ""])
+            selectPersona(id)
+        }
     }
 
     private func deletePersona(_ id: String) {
         guard personas.count > 1 else { return }
-        personas.removeAll { $0["id"] == id }
-        if activeID == id { activeID = personas[0]["id"] ?? "" }
-        loadActivePersona()
-        playerName = charName
-        pronouns = charPronouns
-        savePersonas()
+        withoutAnimation {
+            personas.removeAll { $0["id"] == id }
+            if activeID == id { activeID = personas[0]["id"] ?? "" }
+            loadActivePersona()
+            playerName = charName
+            pronouns = charPronouns
+            savePersonas()
+        }
     }
 
     private func personaImage(_ p: [String: String]) -> UIImage? {
@@ -1193,16 +1207,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 1.3" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 1.4" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 1.3 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 1.4 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v1.3")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v1.4")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1252,7 +1266,7 @@ struct ProfileView: View {
     private var footer: some View {
         HStack(spacing: 8) {
             Button {
-                resetDefaults()
+                withoutAnimation { resetDefaults() }
             } label: {
                 Text("Reset to defaults").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.62))
                     .padding(.horizontal, 12).padding(.vertical, 8)

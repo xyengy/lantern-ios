@@ -58,6 +58,7 @@ struct LibraryView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 6)
         }
+        .noImplicitAnimations()
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
             importPicked(result)
         }
@@ -218,7 +219,7 @@ struct LibraryView: View {
     private var choosePanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                startersOpen.toggle()
+                withoutAnimation { startersOpen.toggle() }
             } label: {
                 panelHeader("Choose a story",
                             q.isEmpty ? "All \(library.presets.count) starter stories" : "\(filteredPresets.count) match \u{201C}\(search)\u{201D}",
@@ -257,7 +258,7 @@ struct LibraryView: View {
     private var savedPanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                savedOpen.toggle()
+                withoutAnimation { savedOpen.toggle() }
             } label: {
                 panelHeader("Saved stories",
                             "Continue or manage stories you\u{2019}ve started \u{2014} \(library.stories.count) saved",
@@ -473,7 +474,7 @@ struct LibraryView: View {
 
     private var syncToggle: some View {
         Button {
-            showSyncCard.toggle()
+            withoutAnimation { showSyncCard.toggle() }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: library.savedToken.isEmpty ? "wifi" : "checkmark.circle.fill")

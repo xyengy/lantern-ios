@@ -17,6 +17,27 @@ let lanternBg = Color(red: 0.06, green: 0.05, blue: 0.13)
 let lanternAccent = Color(red: 0.50, green: 0.36, blue: 0.95)
 let lanternRed = Color(red: 0.95, green: 0.5, blue: 0.5)
 
+/// Run a state change with every implicit animation switched off.
+/// iOS wraps button-triggered layout changes in an animation transaction even without
+/// `withAnimation`, which made tiles cross-fade / glide and panels drift when switching.
+@inline(__always) func withoutAnimation(_ body: () -> Void) {
+    var t = Transaction()
+    t.disablesAnimations = true
+    withTransaction(t) {
+        body()
+    }
+}
+
+/// View-tree safety net: no implicit animations anywhere below this modifier.
+extension View {
+    func noImplicitAnimations() -> some View {
+        transaction { t in
+            t.animation = nil
+            t.disablesAnimations = true
+        }
+    }
+}
+
 func storyString(_ v: Any?) -> String {
     if let s = v as? String { return s }
     if let v, !(v is NSNull) { return "\(v)" }
@@ -131,14 +152,17 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .noImplicitAnimations()
         .task {
             if !library.savedToken.isEmpty { await library.fetchProfile() }
         }
         .fullScreenCover(isPresented: $showNewStory) {
             NewStoryView(library: library) { story in
-                player.open(story)
-                inStory = true
-                library.storeStory(story)
+                withoutAnimation {
+                    player.open(story)
+                    inStory = true
+                    library.storeStory(story)
+                }
                 if (story["turns"] as? [Any])?.isEmpty ?? true {
                     player.writeOpening(using: runner)
                 }
@@ -273,9 +297,11 @@ struct ContentView: View {
                 }
             }
             LibraryView(library: library, showProfile: $showProfile, showNewStory: $showNewStory) { story in
-                player.open(story)
-                inStory = true
-                library.storeStory(story)
+                withoutAnimation {
+                    player.open(story)
+                    inStory = true
+                    library.storeStory(story)
+                }
                 if (story["turns"] as? [Any])?.isEmpty ?? true {
                     player.writeOpening(using: runner)
                 }

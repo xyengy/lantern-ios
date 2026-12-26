@@ -693,47 +693,49 @@ struct StoryScreenView: View {
                 .contentShape(Rectangle())
                 .highPriorityGesture(TapGesture().onEnded {
                     // Tap = forward only (never backwards); the arrows handle both ways.
-                    if page < pageCount - 1 { bubblePage = page + 1 }
+                    if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
                 })
             if pageCount > 1 {
-                // Big 48x42 capsule tap targets (HIG 44 pt minimum): the old 28x26 caption2 arrows
-                // were almost impossible to hit inside the bubble.
+                // Compact 38x32 capsule arrows with a visible pill fill: bigger/easier to hit than
+                // the old bare 28x26 caption2 chevrons, but not the oversized 48x42 pills. Pressing
+                // only brightens the button instantly (no scale/fade animation) and the page swap
+                // itself runs withoutAnimation so nothing glides between positions.
                 HStack(spacing: 4) {
                     Button {
-                        bubblePage = max(0, page - 1)
+                        withoutAnimation { bubblePage = max(0, page - 1) }
                     } label: {
                         Image(systemName: "chevron.left").font(.footnote.weight(.bold))
                             .foregroundStyle(.white.opacity(page > 0 ? 0.95 : 0.28))
-                            .frame(width: 48, height: 42)
-                            .background(Capsule().fill(Color.white.opacity(page > 0 ? 0.12 : 0.035)))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(page > 0 ? 0.16 : 0.05), lineWidth: 1))
+                            .frame(width: 38, height: 32)
+                            .background(Capsule().fill(Color.white.opacity(page > 0 ? 0.11 : 0.035)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(page > 0 ? 0.14 : 0.05), lineWidth: 1))
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(PressableButtonStyle())
+                    .buttonStyle(BrightPressButtonStyle())
                     .disabled(page <= 0)
                     .accessibilityLabel("Previous bubble")
                     .accessibilityIdentifier("bubble-prev")
                     Text("\(page + 1) / \(pageCount)")
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.65))
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 6)
                         .accessibilityIdentifier("bubble-counter")
                     Button {
-                        bubblePage = min(pageCount - 1, page + 1)
+                        withoutAnimation { bubblePage = min(pageCount - 1, page + 1) }
                     } label: {
                         Image(systemName: "chevron.right").font(.footnote.weight(.bold))
                             .foregroundStyle(.white.opacity(page < pageCount - 1 ? 0.95 : 0.28))
-                            .frame(width: 48, height: 42)
-                            .background(Capsule().fill(Color.white.opacity(page < pageCount - 1 ? 0.12 : 0.035)))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(page < pageCount - 1 ? 0.16 : 0.05), lineWidth: 1))
+                            .frame(width: 38, height: 32)
+                            .background(Capsule().fill(Color.white.opacity(page < pageCount - 1 ? 0.11 : 0.035)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(page < pageCount - 1 ? 0.14 : 0.05), lineWidth: 1))
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(PressableButtonStyle())
+                    .buttonStyle(BrightPressButtonStyle())
                     .disabled(page >= pageCount - 1)
                     .accessibilityLabel("Next bubble")
                     .accessibilityIdentifier("bubble-next")
                 }
-                .padding(.top, 8)
+                .padding(.top, 6)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }

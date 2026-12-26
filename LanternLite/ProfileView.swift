@@ -106,6 +106,7 @@ struct ProfileView: View {
                             .glassCircle(size: 32, tintOpacity: 0.36)
                     }
                     .buttonStyle(PressableButtonStyle())
+                    .accessibilityIdentifier("profile-close")
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
@@ -296,6 +297,7 @@ struct ProfileView: View {
             .background(panelBg)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("tile-" + t.id)
     }
 
     @ViewBuilder
@@ -318,6 +320,7 @@ struct ProfileView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("tile-collapse")
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
             VStack(alignment: .leading, spacing: 11) {
                 switch openTile {
@@ -1309,6 +1312,7 @@ struct ProfileView: View {
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
             }
             .buttonStyle(PressableButtonStyle())
+            .accessibilityIdentifier("profile-reset")
             Spacer()
             Button {
                 // Same as the Windows UI: saving the profile pushes the merged values to the
@@ -1324,6 +1328,7 @@ struct ProfileView: View {
                     .shadow(color: accent.opacity(0.3), radius: 12, x: 0, y: 6)
             }
             .buttonStyle(PressableButtonStyle())
+            .accessibilityIdentifier("profile-done")
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)

@@ -11,3 +11,9 @@ out/
 vendor/
 # XcodeGen output (project.yml is the source of truth)
 LanternLite.xcodeproj/
+
+# python / simulator build cache
+__pycache__/
+*.pyc
+build-sim/
+shots/

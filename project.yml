@@ -37,3 +37,30 @@ targets:
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""
         DEVELOPMENT_TEAM: ""
+  LanternLiteUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: LanternLiteUITests
+    dependencies:
+      - target: LanternLite
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.lantern.lite.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: LanternLite
+schemes:
+  LanternLite:
+    build:
+      targets:
+        LanternLite: all
+        LanternLiteUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - LanternLiteUITests
+    archive:
+      config: Release

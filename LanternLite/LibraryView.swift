@@ -161,6 +161,7 @@ struct LibraryView: View {
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel("Refresh")
+                .accessibilityIdentifier("refresh-status")
             }
         }
         .scrollClipDisabled()
@@ -216,6 +217,7 @@ struct LibraryView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .foregroundStyle(.white)
+                .accessibilityIdentifier("library-search")
             if !search.isEmpty {
                 Button {
                     search = ""
@@ -267,6 +269,7 @@ struct LibraryView: View {
                             open: startersOpen)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("toggle-starters")
             if startersOpen {
                 if filteredPresets.isEmpty {
                     Text(q.isEmpty ? "Sync from your PC to bring the 25 painted starter cards over."
@@ -294,6 +297,7 @@ struct LibraryView: View {
             panelHeader("Create your own story", "Characters, art, features & model \u{2014} everything in one place", open: nil, chevron: "chevron.right")
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("create-story")
         .background(panelBg())
     }
 
@@ -307,6 +311,7 @@ struct LibraryView: View {
                             open: savedOpen)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("toggle-saved")
             if savedOpen {
                 if filteredStories.isEmpty {
                     Text(q.isEmpty ? "No stories on this phone yet. Start one from the starter cards above."
@@ -396,6 +401,7 @@ struct LibraryView: View {
             .shadow(color: .black.opacity(0.28), radius: 12, x: 0, y: 7)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
+        .accessibilityIdentifier("starter-\(pid)")
     }
 
     private func continueCard(_ s: StorySummary) -> some View {
@@ -419,6 +425,7 @@ struct LibraryView: View {
                           shadowOpacity: 0.22, shadowRadius: 14, shadowY: 7, topHighlight: true)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
+        .accessibilityIdentifier("continue-card")
     }
 
     private func storyRow(_ s: StorySummary) -> some View {
@@ -443,6 +450,7 @@ struct LibraryView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("saved-row-\(s.id)")
             ShareLink(item: fileURL) {
                 Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.white.opacity(0.72))
                     .glassCircle(size: 32, tintOpacity: 0.3)
@@ -512,6 +520,7 @@ struct LibraryView: View {
                               shadowOpacity: 0.16, shadowRadius: 8, shadowY: 3)
             }
             .buttonStyle(PressableButtonStyle())
+            .accessibilityIdentifier("import-json")
             if !importMsg.isEmpty {
                 Text(importMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
             }
@@ -560,6 +569,7 @@ struct LibraryView: View {
             .innerCard(radius: 14)
         }
         .buttonStyle(PressableButtonStyle())
+        .accessibilityIdentifier("toggle-sync")
     }
 
     private var syncCard: some View {

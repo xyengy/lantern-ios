@@ -375,8 +375,8 @@ struct StoryScreenView: View {
 
     private var topBar: some View {
         HStack(spacing: 6) {
-            circleButton("line.3.horizontal", action: { showMenu = true })
-            circleButton("house", action: {
+            circleButton("line.3.horizontal", id: "story-menu", action: { showMenu = true })
+            circleButton("house", id: "story-home", action: {
                 guard !busyNow else { return }
                 withoutAnimation { inStory = false }
             }, disabled: busyNow)
@@ -396,9 +396,11 @@ struct StoryScreenView: View {
             .padding(.leading, 5).padding(.trailing, 9).padding(.vertical, 6)
             .glassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
             .onTapGesture { showProfile = true }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("story-profile")
             .fixedSize()
             if player.features["phone"] == true {
-                circleButton("message.fill", action: { showPhone = true })
+                circleButton("message.fill", id: "story-phone", action: { showPhone = true })
                     .overlay(alignment: .topTrailing) {
                         if hasUnreadPhone {
                             Circle().fill(accent).frame(width: 8, height: 8)
@@ -407,19 +409,20 @@ struct StoryScreenView: View {
                         }
                     }
             }
-            circleButton("arrow.uturn.backward", action: { player.undo() }, disabled: busyNow || player.turns.count <= 1)
+            circleButton("arrow.uturn.backward", id: "story-undo", action: { player.undo() }, disabled: busyNow || player.turns.count <= 1)
             PhotosPicker(selection: $photoItem, matching: .images) {
                 Image(systemName: "photo").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.88))
                     .glassCircle(size: 32)
             }
             .buttonStyle(PressableButtonStyle())
-            circleButton("arrow.clockwise", action: { player.regenerate(using: runner) }, disabled: busyNow || player.turns.count < 2)
+            .accessibilityIdentifier("story-photo")
+            circleButton("arrow.clockwise", id: "story-regen", action: { player.regenerate(using: runner) }, disabled: busyNow || player.turns.count < 2)
         }
         .padding(.horizontal, 10)
         .padding(.top, 6)
     }
 
-    private func circleButton(_ name: String, action: @escaping () -> Void, disabled: Bool = false) -> some View {
+    private func circleButton(_ name: String, id: String, action: @escaping () -> Void, disabled: Bool = false) -> some View {
         Button(action: action) {
             Image(systemName: name).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(disabled ? 0.38 : 0.86))
                 .glassCircle(size: 32, border: Color.white.opacity(disabled ? 0.06 : 0.10))
@@ -427,6 +430,7 @@ struct StoryScreenView: View {
         .buttonStyle(PressableButtonStyle())
         .disabled(disabled)
         .fixedSize()
+        .accessibilityIdentifier(id)
     }
 
     // MARK: Calendar card + status chips
@@ -744,7 +748,9 @@ struct StoryScreenView: View {
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel("Italicise")
+                .accessibilityIdentifier("story-italic")
                 TextField("Act freely", text: $actionText)
+                    .accessibilityIdentifier("story-input")
                     .focused($inputFocused)
                     .lineLimit(1)
                     .submitLabel(.send)
@@ -770,6 +776,7 @@ struct StoryScreenView: View {
                     .buttonStyle(PressableButtonStyle())
                     .disabled(busyNow || player.beat == nil || hasPending)
                     .opacity((busyNow || player.beat == nil || hasPending) ? 0.45 : 1)
+                    .accessibilityIdentifier("story-continue")
                 } else {
                     Button {
                         sendTyped()
@@ -931,26 +938,26 @@ struct StoryScreenView: View {
                     .buttonStyle(PressableButtonStyle())
                 }
                 .padding(.bottom, 2)
-                menuRow("play.fill", "Resume", "Back to the story") { showMenu = false }
-                menuRow("chevron.left", "Library", busyNow ? "Hold on \u{2014} the story is still writing." : "Back to your stories") {
+                menuRow("play.fill", "Resume", "Back to the story", id: "menu-resume") { showMenu = false }
+                menuRow("chevron.left", "Library", busyNow ? "Hold on \u{2014} the story is still writing." : "Back to your stories", id: "menu-library") {
                     guard !busyNow else { return }
                     showMenu = false; withoutAnimation { inStory = false }
                 }
-                menuRow("text.alignleft", "Story log", "Everything that happened so far") { showMenu = false; showBacklog = true }
+                menuRow("text.alignleft", "Story log", "Everything that happened so far", id: "menu-log") { showMenu = false; showBacklog = true }
                 if player.features["phone"] == true {
-                    menuRow("message.fill", "Phone", "Texts with \(storyString(player.story["character_name"]))") { showMenu = false; showPhone = true }
+                    menuRow("message.fill", "Phone", "Texts with \(storyString(player.story["character_name"]))", id: "menu-phone") { showMenu = false; showPhone = true }
                 }
-                menuRow("arrow.uturn.backward", "Undo last beat", "Remove the newest beat") {
+                menuRow("arrow.uturn.backward", "Undo last beat", "Remove the newest beat", id: "menu-undo") {
                     guard !busyNow, player.turns.count > 1 else { return }
                     showMenu = false; player.undo()
                 }
-                menuRow("arrow.clockwise", "Regenerate", "Rewrite the last beat") {
+                menuRow("arrow.clockwise", "Regenerate", "Rewrite the last beat", id: "menu-regen") {
                     guard !busyNow, player.turns.count >= 2 else { return }
                     showMenu = false; player.regenerate(using: runner)
                 }
-                menuRow("bookmark.fill", "Save points", "\(player.saves.count) of \(StoryLogic.saveLimit) used") { showMenu = false; showSaves = true }
-                menuRow("slider.horizontal.3", "Story settings", "Title, features, input assist, start over") { showMenu = false; showSettings = true }
-                menuRow("photo.on.rectangle.angled", "Scene, style & character", "Redo background, high-detail, repaint character") { showMenu = false; showScene = true }
+                menuRow("bookmark.fill", "Save points", "\(player.saves.count) of \(StoryLogic.saveLimit) used", id: "menu-saves") { showMenu = false; showSaves = true }
+                menuRow("slider.horizontal.3", "Story settings", "Title, features, input assist, start over", id: "menu-settings") { showMenu = false; showSettings = true }
+                menuRow("photo.on.rectangle.angled", "Scene, style & character", "Redo background, high-detail, repaint character", id: "menu-scene") { showMenu = false; showScene = true }
                 Spacer()
             }
             .padding(20)
@@ -959,7 +966,7 @@ struct StoryScreenView: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func menuRow(_ icon: String, _ title: String, _ sub: String, action: @escaping () -> Void) -> some View {
+    private func menuRow(_ icon: String, _ title: String, _ sub: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: icon).font(.footnote).foregroundStyle(accent).frame(width: 24)
@@ -974,6 +981,7 @@ struct StoryScreenView: View {
             .innerCard(radius: 14)
         }
         .buttonStyle(PressableButtonStyle())
+        .accessibilityIdentifier(id)
     }
 
     private func loadPhoto(_ item: PhotosPickerItem?) {
@@ -1072,7 +1080,7 @@ struct BacklogView: View {
             .navigationTitle("Story log")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("sheet-done") }
             }
         }
         .preferredColorScheme(.dark)
@@ -1200,7 +1208,7 @@ struct PhoneView: View {
             .navigationTitle(charName.isEmpty ? "Phone" : charName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("sheet-done") }
             }
         }
         .preferredColorScheme(.dark)
@@ -1280,7 +1288,7 @@ struct SavesView: View {
             .navigationTitle("Save points")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("sheet-done") }
             }
         }
         .preferredColorScheme(.dark)
@@ -1411,7 +1419,7 @@ struct StorySettingsView: View {
             .navigationTitle("Story settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("sheet-done") }
             }
             .confirmationDialog("Start over and rewrite the opening?", isPresented: $showStartOver, titleVisibility: .visible) {
                 Button("Start over", role: .destructive) {
@@ -1570,7 +1578,7 @@ struct SceneSettingsView: View {
             .navigationTitle("Scene, style & character")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("sheet-done") }
             }
             .onAppear {
                 guard !loaded else { return }

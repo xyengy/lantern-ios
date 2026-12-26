@@ -276,6 +276,7 @@ struct ContentView: View {
                 .glassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 12, shadowY: 5)
             }
             .buttonStyle(PressableButtonStyle())
+            .accessibilityIdentifier("open-profile")
         }
         .padding(.top, 6)
     }
@@ -311,6 +312,7 @@ struct ContentView: View {
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
             }
             .buttonStyle(PressableButtonStyle())
+            .accessibilityIdentifier("setup-skip-pc")
         }
     }
 
@@ -335,6 +337,7 @@ struct ContentView: View {
             }
             .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.white)
             .disabled(store.busy || passcode.isEmpty)
+            .accessibilityIdentifier("setup-download")
             if let p = store.progress {
                 ProgressView(value: p).tint(accent)
                 HStack {

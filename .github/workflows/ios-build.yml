@@ -23,15 +23,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: vendor/llama.xcframework
-          key: llama-xcframework-v1.2.0-ios-device-v1
+          key: llama-xcframework-v1.2.0-ios-both-v1
 
-      - name: Build llama.cpp xcframework (iOS device arm64)
+      - name: Build llama.cpp xcframework (device + simulator)
         if: steps.cache-llama.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           git clone --depth 1 --branch v1.2.0 https://github.com/ggml-org/llama.cpp ll
           chmod +x ll/build-xcframework.sh
-          (cd ll && ./build-xcframework.sh ios-device)
+          (cd ll && ./build-xcframework.sh ios-sim ios-device)
           mkdir -p vendor
           cp -R ll/build-apple/llama.xcframework vendor/
           ls -la vendor/llama.xcframework
@@ -69,3 +69,81 @@ jobs:
           name: LanternLite-ipa
           path: out/LanternLite.ipa
           if-no-files-found: error
+
+  # Visual verification loop: boots the app in the iOS Simulator (no signing, no model, no PC),
+  # walks every screen with XCUITest and uploads screenshots + accessibility trees.
+  screenshots:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache llama.cpp xcframework
+        id: cache-llama
+        uses: actions/cache@v4
+        with:
+          path: vendor/llama.xcframework
+          key: llama-xcframework-v1.2.0-ios-both-v1
+
+      - name: Build llama.cpp xcframework (device + simulator)
+        if: steps.cache-llama.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.2.0 https://github.com/ggml-org/llama.cpp ll
+          chmod +x ll/build-xcframework.sh
+          (cd ll && ./build-xcframework.sh ios-sim ios-device)
+          mkdir -p vendor
+          cp -R ll/build-apple/llama.xcframework vendor/
+          ls -la vendor/llama.xcframework
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Pick an iPhone simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available | grep -i iphone | head -12 || true
+          UDID=$(python3 tools/pick_sim.py)
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          if [ -z "$UDID" ]; then echo "no iPhone simulator available"; exit 1; fi
+          xcrun simctl boot "$UDID" || true
+
+      - name: Run UI screenshot walk (XCUITest)
+        run: |
+          set -o pipefail
+          mkdir -p shots
+          xcodebuild test \
+            -project LanternLite.xcodeproj \
+            -scheme LanternLite \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build-sim \
+            -resultBundlePath shots/result.xcresult \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 600 \
+            2>&1 | tee build-sim.log | tail -100
+
+      - name: Export screenshots + accessibility trees
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p out/shots/raw
+          if [ -d shots/result.xcresult ]; then
+            xcrun xcresulttool export attachments --path shots/result.xcresult --output-path out/shots/raw || true
+          fi
+          python3 tools/collect_shots.py out/shots/raw out/shots || true
+          cp build-sim.log out/shots/build-sim.log || true
+          ls -la out/shots | head -60
+
+      - name: Upload screenshots artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LanternLite-screenshots
+          path: out/shots
+          if-no-files-found: warn

@@ -61,10 +61,40 @@ final class LibraryStore: ObservableObject {
 
     init() {
         seedIfNeeded()
+        #if DEBUG
+        // Simulator screenshot loop: `-lantern.uitest 1` seeds the fixture story + placeholder art
+        // so every screen can be captured offline (no PC, no model). Never compiled into Release.
+        if ProcessInfo.processInfo.arguments.contains("-lantern.uitest") { Self.seedUITestFixtures() }
+        #endif
         loadLibraryMeta()
         loadProfileCache()
         reload()
     }
+
+    #if DEBUG
+    static func seedUITestFixtures() {
+        let fm = FileManager.default
+        let docs = Self.docs
+        if let src = Bundle.main.url(forResource: "UITestStory", withExtension: "json"),
+           let data = try? Data(contentsOf: src) {
+            try? fm.createDirectory(at: Self.storiesDir, withIntermediateDirectories: true)
+            try? data.write(to: Self.storiesDir.appendingPathComponent("uitest000001.json"), options: .atomic)
+        }
+        let media: [(String, String, String)] = [
+            ("uitest_bg.png", "uitest_bg.png", "backgrounds"),
+            ("uitest_cover.png", "uitest_cover.png", "backgrounds"),
+            ("uitest_char.png", "uitest_char.png", "characters"),
+        ]
+        for (bundleName, file, sub) in media {
+            guard let src = Bundle.main.url(forResource: bundleName, withExtension: nil) else { continue }
+            let dir = Self.mediaDir.appendingPathComponent(sub, isDirectory: true)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dest = dir.appendingPathComponent(file)
+            try? fm.removeItem(at: dest)
+            try? fm.copyItem(at: src, to: dest)
+        }
+    }
+    #endif
 
     // MARK: - PC profile (name, pronouns, avatar, accent, theme, font, opacity…)
 

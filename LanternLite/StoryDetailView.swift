@@ -323,6 +323,8 @@ struct StoryDetailView: View {
                 .glassCapsule(tintOpacity: 0.48, border: Color.white.opacity(0.12), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
             }
             .buttonStyle(PressableButtonStyle())
+            .accessibilityIdentifier("detail-back")
+
             Spacer(minLength: 4)
             if !isPreset {
                 Button {
@@ -339,6 +341,7 @@ struct StoryDetailView: View {
                     .glassCapsule(tintOpacity: 0.48, border: Color.white.opacity(0.12), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
                 }
                 .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("detail-edit")
                 Button {
                     showDelete = true
                 } label: {
@@ -347,6 +350,7 @@ struct StoryDetailView: View {
                         .glassCapsule(tintOpacity: 0.48, border: lanternRed.opacity(0.35), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
                 }
                 .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("detail-delete")
             }
         }
     }
@@ -612,6 +616,7 @@ struct StoryDetailView: View {
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
                 }
                 .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("detail-back-footer")
                 Spacer()
                 Button { begin() } label: {
                     Text(isPreset ? "Begin story \u{2192}" : "Continue story \u{2192}")
@@ -621,6 +626,7 @@ struct StoryDetailView: View {
                         .shadow(color: accent.opacity(0.3), radius: 12, x: 0, y: 6)
                 }
                 .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier(isPreset ? "detail-begin" : "detail-continue")
                 .disabled(!isPreset && story.isEmpty)
             }
         }

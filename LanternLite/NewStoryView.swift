@@ -111,6 +111,7 @@ struct NewStoryView: View {
                     .glassCircle(size: 32, tintOpacity: 0.36)
             }
             .buttonStyle(PressableButtonStyle())
+            .accessibilityIdentifier("newstory-close")
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
@@ -442,6 +443,7 @@ struct NewStoryView: View {
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
                 }
                 .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("newstory-cancel")
                 Spacer()
                 Button { create() } label: {
                     Text("Begin story \u{2192}").font(.footnote.weight(.bold)).foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
@@ -450,6 +452,7 @@ struct NewStoryView: View {
                         .shadow(color: accent.opacity(0.3), radius: 12, x: 0, y: 6)
                 }
                 .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("newstory-begin")
                 .disabled(!busyKind.isEmpty)
             }
         }

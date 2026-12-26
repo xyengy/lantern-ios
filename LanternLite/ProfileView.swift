@@ -809,11 +809,8 @@ struct ProfileView: View {
             let a = try await images.pcGet("api/about", timeout: 25)
             aboutInfo = a
         } catch { /* PC offline */ }
-        do {
-            let io = try await images.pcGet("api/image-options", timeout: 25)
-            if !io.isEmpty { images.imageOptions = io }
-            comfyOn = StoryLogic.boolVal(io["ok"])
-        } catch { comfyOn = false }
+        await images.fetchImageOptions()
+        comfyOn = StoryLogic.boolVal(images.imageOptions["ok"])
     }
 
     // MARK: Interface (screenshot 3)
@@ -1210,16 +1207,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 1.5" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 1.6" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 1.5 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 1.6 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v1.5")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v1.6")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }

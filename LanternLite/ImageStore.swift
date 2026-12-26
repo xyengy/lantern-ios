@@ -28,10 +28,12 @@ final class ImageStore: ObservableObject {
         return out
     }
 
+    /// GET /api/image-options (it is a GET-only endpoint on the PC; POSTing it returns 404).
+    /// Also the source of truth for "ComfyUI ready" on the phone (payload `ok`).
     func fetchImageOptions() async {
         guard canPaint else { return }
         do {
-            let o = try await pcPost("api/image-options", [:], timeout: 25)
+            let o = try await pcGet("api/image-options", timeout: 30)
             if !o.isEmpty { imageOptions = o }
         } catch { /* PC offline: keep the last lists */ }
     }

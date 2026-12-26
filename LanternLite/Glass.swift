@@ -28,7 +28,7 @@ func lanternMaterialStyle(liquidGlass: Bool = lanternLiquidGlassOn()) -> AnyShap
 /// Blurred material + dark tint + hairline border + soft drop shadow (PC `.panel`, `.modal-card`,
 /// `.dialogue-box`, `.choice-btn` …). Uses SwiftUI materials so it really blurs the scene behind.
 struct GlassSurface: View {
-    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
+    @AppStorage("lantern.liquidGlass") var liquidGlass = true
     var radius: CGFloat = 20
     var tint: Color = glassTint
     var tintOpacity: Double = 0.44
@@ -57,7 +57,7 @@ struct GlassSurface: View {
 
 /// Capsule version for pills, chips and the composer.
 struct GlassCapsuleSurface: View {
-    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
+    @AppStorage("lantern.liquidGlass") var liquidGlass = true
     var tint: Color = glassTint
     var tintOpacity: Double = 0.42
     var border: Color = Color.white.opacity(0.10)
@@ -79,7 +79,7 @@ struct GlassCapsuleSurface: View {
 /// PC `.dialogue-box`: dark gradient at the profile's box opacity over a 30 px-style blur,
 /// 24 pt corners, deep shadow + 1 px inner top highlight.
 struct DialogueGlassBackground: View {
-    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
+    @AppStorage("lantern.liquidGlass") var liquidGlass = true
     var boxOpacity: Double = 0.78
     var body: some View {
         let op = min(0.95, max(0.15, boxOpacity))
@@ -125,7 +125,7 @@ extension View {
 
 /// Round glass fill for icon buttons; re-evaluates when the Liquid Glass option is toggled.
 struct GlassCircleFill: View {
-    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
+    @AppStorage("lantern.liquidGlass") var liquidGlass = true
     var tint: Color = glassTint
     var tintOpacity: Double = 0.44
     var border: Color = Color.white.opacity(0.10)
@@ -285,7 +285,7 @@ struct PressableButtonStyle: ButtonStyle {
 
 /// PC phone modal sheet: blurred dark material behind the cards (`rgba(30,30,36,.80)` + blur 50).
 struct GlassSheetBackdrop: View {
-    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
+    @AppStorage("lantern.liquidGlass") var liquidGlass = true
     var body: some View {
         ZStack {
             Rectangle().fill(lanternMaterialStyle(liquidGlass: liquidGlass))

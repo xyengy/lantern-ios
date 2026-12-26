@@ -29,7 +29,7 @@ struct ProfileView: View {
     @AppStorage("lantern.showChoices") private var showChoices = false
     @AppStorage("lantern.storyColors") private var storyColors = true
     @AppStorage("lantern.bgMotion") private var bgMotion = true
-    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
+    @AppStorage("lantern.liquidGlass") var liquidGlass = true
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.pronouns") private var pronouns = ""
     @AppStorage("lantern.avatar") private var avatar = "\u{1F98A}"
@@ -1564,7 +1564,7 @@ struct RainbowSlider: View {
 /// `-lantern.uitest` swaps it for solid dark glass so snapshots stay fast and deterministic.
 private struct ProfileDialogBackdrop: View {
     var shown: Bool = true
-    @AppStorage("lantern.liquidGlass") private var liquidGlass = true
+    @AppStorage("lantern.liquidGlass") var liquidGlass = true
     private var flat: Bool { lanternUITestMode || !liquidGlass }
     var body: some View {
         ZStack {

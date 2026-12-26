@@ -118,7 +118,75 @@ extension View {
             )
     }
 
-    /// PC `.quick-card` / `.char-card`: lighter white gradient card on the backdrop, no blur.
+    /// Blur-free glass for scrolling content (start screen panels, pills, cards): static translucent
+/// gradient + hairline + highlight + shadow. Same dark-glass look over the smooth backdrop, with
+/// no live `UIVisualEffectView` re-sampling the animated blobs every frame while the list scrolls.
+struct StaticGlassSurface: View {
+    var radius: CGFloat = 20
+    var tint: Color = glassTint
+    var tintOpacity: Double = 0.44
+    var border: Color = Color.white.opacity(0.10)
+    var shadowOpacity: Double = 0.24
+    var shadowRadius: CGFloat = 18
+    var shadowY: CGFloat = 8
+    var topHighlight: Bool = true
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            shape.fill(tint.opacity(min(1, tintOpacity + 0.22)))
+            if topHighlight {
+                shape.fill(LinearGradient(colors: [Color.white.opacity(0.075), Color.clear],
+                                          startPoint: .top, endPoint: .center))
+            }
+        }
+        .overlay(shape.strokeBorder(border, lineWidth: 1))
+        .compositingGroup()
+        .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, x: 0, y: shadowY)
+    }
+}
+
+extension View {
+    func staticGlass(radius: CGFloat = 20, tint: Color = glassTint, tintOpacity: Double = 0.44,
+                     border: Color = Color.white.opacity(0.10), shadowOpacity: Double = 0.24,
+                     shadowRadius: CGFloat = 18, shadowY: CGFloat = 8, topHighlight: Bool = true) -> some View {
+        background(StaticGlassSurface(radius: radius, tint: tint, tintOpacity: tintOpacity, border: border,
+                                      shadowOpacity: shadowOpacity, shadowRadius: shadowRadius, shadowY: shadowY,
+                                      topHighlight: topHighlight))
+    }
+
+    func staticGlassCapsule(tint: Color = glassTint, tintOpacity: Double = 0.42,
+                            border: Color = Color.white.opacity(0.10), shadowOpacity: Double = 0.22,
+                            shadowRadius: CGFloat = 12, shadowY: CGFloat = 5) -> some View {
+        background(
+            ZStack {
+                Capsule().fill(tint.opacity(min(1, tintOpacity + 0.24)))
+                Capsule().fill(LinearGradient(colors: [Color.white.opacity(0.08), Color.clear],
+                                              startPoint: .top, endPoint: .center))
+            }
+            .overlay(Capsule().strokeBorder(border, lineWidth: 1))
+            .compositingGroup()
+            .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, x: 0, y: shadowY)
+        )
+    }
+
+    func staticGlassCircle(size: CGFloat = 38, tint: Color = glassTint, tintOpacity: Double = 0.44,
+                           border: Color = Color.white.opacity(0.10)) -> some View {
+        frame(width: size, height: size)
+            .background(
+                ZStack {
+                    Circle().fill(tint.opacity(min(1, tintOpacity + 0.24)))
+                    Circle().fill(LinearGradient(colors: [Color.white.opacity(0.08), Color.clear],
+                                                 startPoint: .top, endPoint: .center))
+                }
+                .overlay(Circle().strokeBorder(border, lineWidth: 1))
+                .compositingGroup()
+                .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
+            )
+    }
+}
+
+/// PC `.quick-card` / `.char-card`: lighter white gradient card on the backdrop, no blur.
     func glassCard(radius: CGFloat = 22, shadowOpacity: Double = 0.24) -> some View {
         background(
             RoundedRectangle(cornerRadius: radius, style: .continuous)

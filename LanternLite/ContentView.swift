@@ -307,7 +307,7 @@ struct ContentView: View {
                     Text("Profile").font(.footnote.weight(.semibold)).foregroundStyle(.white)
                 }
                 .padding(.leading, 5).padding(.trailing, 12).padding(.vertical, 5)
-                .glassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 12, shadowY: 5)
+                .staticGlassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 12, shadowY: 5)
             }
             .buttonStyle(PressableButtonStyle())
             .accessibilityIdentifier("open-profile")

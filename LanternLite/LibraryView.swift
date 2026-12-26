@@ -153,7 +153,7 @@ struct LibraryView: View {
                             Text("Continue: \(latest.title)").font(.caption.weight(.semibold)).lineLimit(1).foregroundStyle(.white)
                         }
                         .padding(.horizontal, 12).padding(.vertical, 7)
-                        .glassCapsule(tint: accent, tintOpacity: 0.16, border: accent.opacity(0.45),
+                        .staticGlassCapsule(tint: accent, tintOpacity: 0.16, border: accent.opacity(0.45),
                                       shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
                     }
                     .buttonStyle(PressableButtonStyle())
@@ -165,7 +165,7 @@ struct LibraryView: View {
                 } label: {
                     Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.78))
-                        .glassCircle(size: 32, tintOpacity: 0.36)
+                        .staticGlassCircle(size: 32, tintOpacity: 0.36)
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel("Refresh")
@@ -210,7 +210,7 @@ struct LibraryView: View {
             Text(text).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
-        .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09),
+        .staticGlassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09),
                       shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
         .fixedSize()
     }
@@ -236,7 +236,7 @@ struct LibraryView: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .glassSurface(radius: 16, tintOpacity: 0.3, border: Color.white.opacity(0.09),
+        .staticGlass(radius: 16, tintOpacity: 0.3, border: Color.white.opacity(0.09),
                       shadowOpacity: 0.16, shadowRadius: 12, shadowY: 5)
     }
 
@@ -263,8 +263,8 @@ struct LibraryView: View {
 
     private func panelBg() -> some View {
         // PC `.start-acc` / `.panel`: neutral dark Liquid Glass, blur 24, hairline border, soft lift.
-        GlassSurface(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.085),
-                     shadowOpacity: 0.24, shadowRadius: 18, shadowY: 10, topHighlight: true)
+        StaticGlassSurface(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.085),
+                           shadowOpacity: 0.24, shadowRadius: 18, shadowY: 10, topHighlight: true)
     }
 
     private var choosePanel: some View {
@@ -451,7 +451,7 @@ struct LibraryView: View {
                 Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(tint)
             }
             .padding(11)
-            .glassSurface(radius: 18, tint: tint, tintOpacity: 0.14, border: tint.opacity(0.36),
+            .staticGlass(radius: 18, tint: tint, tintOpacity: 0.14, border: tint.opacity(0.36),
                           shadowOpacity: 0.22, shadowRadius: 14, shadowY: 7, topHighlight: true)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.985))
@@ -483,14 +483,14 @@ struct LibraryView: View {
             .accessibilityIdentifier("saved-row-\(s.id)")
             ShareLink(item: fileURL) {
                 Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.white.opacity(0.72))
-                    .glassCircle(size: 32, tintOpacity: 0.3)
+                    .staticGlassCircle(size: 32, tintOpacity: 0.3)
             }
             .accessibilityLabel("Export story JSON")
             Button {
                 pendingDelete = s
             } label: {
                 Image(systemName: "trash").font(.footnote).foregroundStyle(.white.opacity(0.62))
-                    .glassCircle(size: 32, tintOpacity: 0.3)
+                    .staticGlassCircle(size: 32, tintOpacity: 0.3)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete story")
@@ -546,7 +546,7 @@ struct LibraryView: View {
                 }
                 .foregroundStyle(.white.opacity(0.8))
                 .padding(.horizontal, 13).padding(.vertical, 8)
-                .glassCapsule(tintOpacity: 0.3, border: Color.white.opacity(0.09),
+                .staticGlassCapsule(tintOpacity: 0.3, border: Color.white.opacity(0.09),
                               shadowOpacity: 0.16, shadowRadius: 8, shadowY: 3)
             }
             .buttonStyle(PressableButtonStyle())
@@ -636,7 +636,7 @@ struct LibraryView: View {
             }
         }
         .padding(16)
-        .glassSurface(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.09),
+        .staticGlass(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.09),
                       shadowOpacity: 0.22, shadowRadius: 16, shadowY: 8, topHighlight: true)
         .appearRise()
     }

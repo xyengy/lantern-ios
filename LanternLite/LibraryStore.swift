@@ -280,8 +280,10 @@ final class LibraryStore: ObservableObject {
             }
             if let c = obj["covers"] as? [String: String] {
                 coverURLs = c
+                coverFileCache.removeAll(); coverFileMiss.removeAll()
             } else if let c = (obj["covers"] as? [String: Any])?["covers"] as? [String: String] {
                 coverURLs = c
+                coverFileCache.removeAll(); coverFileMiss.removeAll()
             }
             introsRaw = (obj["intros"] as? [String: Any]) ?? [:]
         }
@@ -429,11 +431,26 @@ final class LibraryStore: ObservableObject {
         return out
     }
 
+    // Cached cover lookups (the starter grid asks for 25 covers on every body pass; a disk
+    // existence check per card per pass was wasted work while scrolling).
+    private var coverFileCache: [String: URL] = [:]
+    private var coverFileMiss: Set<String> = []
+
     func coverFile(_ presetID: String) -> URL? {
-        guard let path = coverURLs[presetID] else { return nil }
+        if let hit = coverFileCache[presetID] { return hit }
+        if coverFileMiss.contains(presetID) { return nil }
+        guard let path = coverURLs[presetID] else {
+            coverFileMiss.insert(presetID)
+            return nil
+        }
         let name = (path as NSString).lastPathComponent
         let url = Self.coversDir.appendingPathComponent(name)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        if FileManager.default.fileExists(atPath: url.path) {
+            coverFileCache[presetID] = url
+            return url
+        }
+        coverFileMiss.insert(presetID)
+        return nil
     }
 
     func reload() {

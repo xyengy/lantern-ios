@@ -441,15 +441,15 @@ struct NewStoryView: View {
             }
             HStack(spacing: 10) {
                 Button { dismiss() } label: {
-                    Text("Cancel").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.82))
-                        .padding(.horizontal, 16).padding(.vertical, 11)
-                        .background(Capsule().fill(.white.opacity(0.08)))
+                    Text("Cancel").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.62))
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Capsule().fill(.white.opacity(0.06)))
                 }
                 .buttonStyle(.plain)
                 Spacer()
                 Button { create() } label: {
                     Text("Begin story \u{2192}").font(.footnote.weight(.bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 22).padding(.vertical, 12)
+                        .padding(.horizontal, 18).padding(.vertical, 9)
                         .background(Capsule().fill(LinearGradient(colors: [accent, accent.opacity(0.72)],
                                                                   startPoint: .topLeading, endPoint: .bottomTrailing)))
                         .overlay(Capsule().stroke(.white.opacity(0.2), lineWidth: 1))
@@ -458,9 +458,8 @@ struct NewStoryView: View {
                 .disabled(!busyKind.isEmpty)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 8).padding(.bottom, 10)
-        .background(Color(red: 0.09, green: 0.08, blue: 0.12).opacity(0.96))
+        .padding(.horizontal, 16)
+        .padding(.top, 4).padding(.bottom, 8)
     }
 
     // MARK: Create

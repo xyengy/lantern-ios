@@ -218,7 +218,7 @@ struct LibraryView: View {
     private var choosePanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) { startersOpen.toggle() }
+                startersOpen.toggle()
             } label: {
                 panelHeader("Choose a story",
                             q.isEmpty ? "All \(library.presets.count) starter stories" : "\(filteredPresets.count) match \u{201C}\(search)\u{201D}",
@@ -257,7 +257,7 @@ struct LibraryView: View {
     private var savedPanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) { savedOpen.toggle() }
+                savedOpen.toggle()
             } label: {
                 panelHeader("Saved stories",
                             "Continue or manage stories you\u{2019}ve started \u{2014} \(library.stories.count) saved",
@@ -473,7 +473,7 @@ struct LibraryView: View {
 
     private var syncToggle: some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.2)) { showSyncCard.toggle() }
+            showSyncCard.toggle()
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: library.savedToken.isEmpty ? "wifi" : "checkmark.circle.fill")

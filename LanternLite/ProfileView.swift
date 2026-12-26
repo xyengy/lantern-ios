@@ -74,7 +74,7 @@ struct ProfileView: View {
         ("black", "Black", Color.black),
     ]
     private let tiles: [(id: String, title: String, sub: String)] = [
-        ("character", "My character", "Your personal roster \u{2014} save several characters, e"),
+        ("character", "My character", "Your personal roster \u{2014} save several characters, each with a portrait"),
         ("ai", "AI Settings", "Model, speed, scenes & characters"),
         ("interface", "Interface", "Colours, mood, fonts, box opacity & live preview"),
         ("image", "Image engine", "ComfyUI diffusion model, text encoder & VAE"),
@@ -122,9 +122,6 @@ struct ProfileView: View {
                 }
 
                 footer
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Color(red: 0.09, green: 0.08, blue: 0.12).opacity(0.96))
             }
         }
         .preferredColorScheme(.dark)
@@ -271,7 +268,7 @@ struct ProfileView: View {
 
     private func tileButton(_ t: (id: String, title: String, sub: String)) -> some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.18)) { openTile = t.id }
+            openTile = t.id
         } label: {
             HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -294,7 +291,7 @@ struct ProfileView: View {
         let meta = tiles.first { $0.id == openTile } ?? tiles[0]
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.18)) { openTile = "" }
+                openTile = ""
             } label: {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -1196,16 +1193,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 1.1" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 1.2" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 1.1 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 1.2 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v1.1")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v1.2")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1253,25 +1250,28 @@ struct ProfileView: View {
     // MARK: Footer
 
     private var footer: some View {
-        HStack {
+        HStack(spacing: 8) {
             Button {
                 resetDefaults()
             } label: {
-                Text("Reset to defaults").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Capsule().fill(.white.opacity(0.09)))
+                Text("Reset to defaults").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.62))
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Capsule().fill(.white.opacity(0.06)))
             }
             .buttonStyle(.plain)
             Spacer()
             Button {
                 dismiss()
             } label: {
-                Text("Done").font(.footnote.weight(.bold)).foregroundStyle(.white)
-                    .padding(.horizontal, 22).padding(.vertical, 10)
+                Text("Done").font(.caption.weight(.bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 20).padding(.vertical, 8)
                     .background(Capsule().fill(accent))
             }
             .buttonStyle(.plain)
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
     }
 
     private func resetDefaults() {

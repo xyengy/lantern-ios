@@ -33,8 +33,6 @@ struct StoryScreenView: View {
     @AppStorage("lantern.autoCharacters") private var autoCharacters = true
     @AppStorage("lantern.showChoices") private var showChoices = true
     @AppStorage("lantern.storyColors") private var storyColors = true
-    @AppStorage("lantern.bgMotion") private var bgMotion = true
-    @State private var bgDrift = false
 
     private var accent: Color {
         // "Stories recolour the interface": each story's accent wins while that option is on.
@@ -147,7 +145,6 @@ struct StoryScreenView: View {
             if autoBackgrounds { director.refresh(player: player, beat: player.beat) }
         }
         .onChange(of: photoItem) { _, item in loadPhoto(item) }
-        .onAppear { bgDrift = true }
         .sheet(isPresented: $showBacklog) { BacklogView(player: player) }
         .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner) }
         .sheet(isPresented: $showSaves) { SavesView(player: player) }
@@ -164,9 +161,6 @@ struct StoryScreenView: View {
                 Image(uiImage: ui)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .scaleEffect(bgMotion && bgDrift ? 1.06 : 1.0)
-                    .animation(bgMotion ? .easeInOut(duration: 22).repeatForever(autoreverses: true) : nil, value: bgDrift)
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
                 LinearGradient(colors: [Color.black.opacity(0.42), Color.black.opacity(0.05), Color.black.opacity(0.12), Color.black.opacity(0.62)],
@@ -521,7 +515,7 @@ struct StoryScreenView: View {
         VStack(spacing: 8) {
             if let beat = player.beat, !player.busy {
                 actionRow
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 16)
             }
             HStack(spacing: 8) {
                 Image(systemName: "pencil.tip").font(.footnote).foregroundStyle(.white.opacity(0.55))
@@ -553,12 +547,12 @@ struct StoryScreenView: View {
                     .disabled(busyNow)
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 11)
-            .background(RoundedRectangle(cornerRadius: 16).fill(panelFill))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.12), lineWidth: 1))
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 22).fill(panelFill))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.12), lineWidth: 1))
+            .padding(.horizontal, 10)
         }
-        .padding(.bottom, 6)
+        .padding(.bottom, 4)
     }
 
     private var actionRow: some View {
@@ -737,21 +731,25 @@ struct RevealText: View {
     var body: some View {
         let f = full
         let instant = speed == "instant"
-        Text(visible(f, instant ? Int.max : shown))
-            .task(id: text + "\u{1F}" + speed) {
-                if instant {
-                    shown = Int.max
-                    return
-                }
-                shown = 0
-                let total = f.characters.count
-                let step = max(1, Int((charsPerSecond / 30.0).rounded()))
-                while shown < total {
-                    try? await Task.sleep(nanoseconds: 33_000_000)
-                    if Task.isCancelled { break }
-                    shown = min(total, shown + step)
-                }
+        // The invisible full text reserves the final layout so the bubble never grows / jumps while typing.
+        ZStack(alignment: .topLeading) {
+            Text(f).opacity(0).accessibilityHidden(true)
+            Text(visible(f, instant ? Int.max : shown))
+        }
+        .task(id: text + "\u{1F}" + speed) {
+            if instant {
+                shown = Int.max
+                return
             }
+            shown = 0
+            let total = f.characters.count
+            let step = max(1, Int((charsPerSecond / 30.0).rounded()))
+            while shown < total {
+                try? await Task.sleep(nanoseconds: 33_000_000)
+                if Task.isCancelled { break }
+                shown = min(total, shown + step)
+            }
+        }
     }
 }
 

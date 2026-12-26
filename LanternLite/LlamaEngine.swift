@@ -260,14 +260,16 @@ final class LlamaRunner: ObservableObject {
 
     func generate(prompt: String, maxTokens: Int = 900,
                   completion: (@MainActor (String, Int, Double) -> Void)? = nil) {
-        guard let engine, !generating else { return }
-        generating = true
-        output = ""
-        progress = 0
+        guard !generating else { return }
         let usePC = (UserDefaults.standard.string(forKey: "lantern.textEngine") ?? "phone") == "pc"
         if usePC, ImageStore.shared.canPaint {
-            stats = "Writing on your PC over Wi-Fi\u{2026}"
+            // PC over Wi-Fi works without any GGUF loaded on the phone; the phone model is only
+            // a fallback if it happens to be loaded in memory already.
+            generating = true
+            output = ""
             progress = 0.05
+            error = nil
+            stats = "Writing on your PC over Wi-Fi\u{2026}"
             let started = Date()
             Task { @MainActor in
                 if let r = await self.pcGenerate(prompt: prompt, maxTokens: maxTokens) {
@@ -279,11 +281,25 @@ final class LlamaRunner: ObservableObject {
                     completion?(r.text, r.tokens, r.seconds > 0 ? r.seconds : wall)
                     return
                 }
-                self.stats = "PC not reachable \u{2014} using this phone"
-                self.generateLocal(engine: engine, prompt: prompt, maxTokens: maxTokens, completion: completion)
+                if let engine = self.engine {
+                    self.stats = "PC not reachable \u{2014} using this phone"
+                    self.generateLocal(engine: engine, prompt: prompt, maxTokens: maxTokens, completion: completion)
+                } else {
+                    self.generating = false
+                    self.error = "Couldn't reach your PC and no phone model is loaded. Check the Wi-Fi, or pick \u{201C}Auto \u{2014} this phone\u{201D} in Profile \u{2192} AI Settings."
+                    completion?("", 0, Date().timeIntervalSince(started))
+                }
             }
             return
         }
+        guard let engine else {
+            error = "No model is loaded yet. Wait for the on-device model to finish loading, or pick \u{201C}PC over Wi-Fi\u{201D} in Profile \u{2192} AI Settings."
+            completion?("", 0, 0)
+            return
+        }
+        generating = true
+        output = ""
+        progress = 0
         generateLocal(engine: engine, prompt: prompt, maxTokens: maxTokens, completion: completion)
     }
 

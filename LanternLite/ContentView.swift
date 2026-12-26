@@ -89,15 +89,22 @@ struct ContentView: View {
     @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
     @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
     @AppStorage("lantern.mood") private var backdropMood = "dusk"
+    @AppStorage("lantern.textEngine") private var textEngine = "phone"
     @State private var passcode = ""
-    @State private var showDeleteConfirm = false
     @State private var inStory = false
     @State private var showNewStory = false
     @State private var showProfile = false
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var storyActive: Bool {
-        store.modelURL != nil && runner.loaded && inStory && player.hasStory
+        engineReady && inStory && player.hasStory
+    }
+    /// PC text engine needs no local GGUF; phone engine needs the downloaded model loaded in memory.
+    private var engineReady: Bool {
+        textEngine == "pc" || (store.modelURL != nil && runner.loaded)
+    }
+    private var needsModelFile: Bool {
+        textEngine != "pc" && store.modelURL == nil
     }
 
     var body: some View {
@@ -110,7 +117,7 @@ struct ContentView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         topBar
-                        if store.modelURL == nil {
+                        if needsModelFile {
                             setupView
                         } else {
                             modelView
@@ -127,7 +134,7 @@ struct ContentView: View {
         .task {
             if !library.savedToken.isEmpty { await library.fetchProfile() }
         }
-        .sheet(isPresented: $showNewStory) {
+        .fullScreenCover(isPresented: $showNewStory) {
             NewStoryView(library: library) { story in
                 player.open(story)
                 inStory = true
@@ -137,7 +144,7 @@ struct ContentView: View {
                 }
             }
         }
-        .sheet(isPresented: $showProfile) {
+        .fullScreenCover(isPresented: $showProfile) {
             ProfileView(library: library, store: store, runner: runner)
         }
     }
@@ -146,11 +153,9 @@ struct ContentView: View {
 
     private var topBar: some View {
         HStack {
-            if store.modelURL == nil {
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkles").font(.title3.weight(.semibold)).foregroundStyle(accent)
-                    Text("Lantern Lite").font(.headline.weight(.bold)).foregroundStyle(.white)
-                }
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles").font(.title3.weight(.semibold)).foregroundStyle(accent)
+                Text("Lantern Lite").font(.headline.weight(.bold)).foregroundStyle(.white)
             }
             Spacer()
             Button {
@@ -236,42 +241,49 @@ struct ContentView: View {
     // MARK: Step 2: model controls + library
 
     private var modelView: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if !runner.loaded {
-                HStack {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                    Text(store.modelURL?.lastPathComponent ?? "model").font(.caption.monospaced()).foregroundStyle(.white).lineLimit(1)
-                    Spacer()
-                    Button("Remove") { showDeleteConfirm = true }.font(.caption).foregroundStyle(.red.opacity(0.85))
-                }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.05)))
-                .confirmationDialog("Delete the downloaded model from the phone?", isPresented: $showDeleteConfirm) {
-                    Button("Delete model", role: .destructive) { runner.loaded = false; store.deleteModel() }
-                    Button("Cancel", role: .cancel) {}
-                }
-                Button {
-                    if let url = store.modelURL { runner.load(path: url.path) }
-                } label: {
-                    HStack {
-                        if runner.loading { ProgressView().tint(.white) }
-                        Text(runner.loading ? "Loading model…" : "Load qwen35rp:q4").font(.headline.weight(.bold))
+        VStack(alignment: .leading, spacing: 10) {
+            // The start screen is always shown straight away. When the phone engine is selected the
+            // downloaded GGUF is loaded in the background (no "Load model" gate on every launch);
+            // PC-over-Wi-Fi needs no local model at all.
+            if textEngine != "pc" {
+                if runner.loading {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small).tint(.white)
+                        Text("Waking the on-device model\u{2026}")
+                            .font(.caption).foregroundStyle(.white.opacity(0.72))
+                        Spacer(minLength: 0)
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 14)
-                }
-                .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.white)
-                .disabled(runner.loading)
-                if !runner.stats.isEmpty { Text(runner.stats).font(.caption).foregroundStyle(.white.opacity(0.55)) }
-                if let err = runner.error { Text(err).font(.caption).foregroundStyle(lanternRed) }
-            } else {
-                LibraryView(library: library, showProfile: $showProfile, showNewStory: $showNewStory) { story in
-                    player.open(story)
-                    inStory = true
-                    library.storeStory(story)
-                    if (story["turns"] as? [Any])?.isEmpty ?? true {
-                        player.writeOpening(using: runner)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Capsule().fill(.white.opacity(0.06)))
+                } else if !runner.loaded, let err = runner.error {
+                    HStack(spacing: 8) {
+                        Text(err).font(.caption2).foregroundStyle(lanternRed).lineLimit(2)
+                        Spacer(minLength: 4)
+                        Button {
+                            if let url = store.modelURL { runner.load(path: url.path) }
+                        } label: {
+                            Text("Retry").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(Capsule().fill(accent.opacity(0.7)))
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06)))
                 }
+            }
+            LibraryView(library: library, showProfile: $showProfile, showNewStory: $showNewStory) { story in
+                player.open(story)
+                inStory = true
+                library.storeStory(story)
+                if (story["turns"] as? [Any])?.isEmpty ?? true {
+                    player.writeOpening(using: runner)
+                }
+            }
+        }
+        .task(id: textEngine + "|" + (store.modelURL?.path ?? "")) {
+            if textEngine != "pc", let url = store.modelURL, !runner.loaded, !runner.loading {
+                runner.load(path: url.path)
             }
         }
     }

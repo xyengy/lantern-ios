@@ -53,9 +53,9 @@ final class ScreenshotTests: XCTestCase {
         Thread.sleep(forTimeInterval: s)
     }
 
-    private func scrollTo(_ el: XCUIElement, max swipes: Int = 18) {
+    private func scrollTo(_ el: XCUIElement, limit: Int = 18) {
         var n = 0
-        while (!el.exists || !el.isHittable) && n < max {
+        while (!el.exists || !el.isHittable) && n < limit {
             app.swipeUp(velocity: 1.1)
             pause(0.25)
             n += 1

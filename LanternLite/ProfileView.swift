@@ -113,19 +113,22 @@ struct ProfileView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 8)
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        identityCard
-                        if !openTile.isEmpty { expandedCard }
-                        tileGrid
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            identityCard.id("profile-top")
+                            if !openTile.isEmpty { expandedCard.id("profile-expanded-" + openTile) }
+                            tileGrid
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 16)
+                        .dismissKeyboardOnTap()
+                        .noImplicitAnimations()
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 16)
-                    .dismissKeyboardOnTap()
+                    .scrollDismissesKeyboard(.immediately)
                     .noImplicitAnimations()
+                    .onAppear { uitestOpenProfileTile(proxy) }
                 }
-                .scrollDismissesKeyboard(.immediately)
-                .noImplicitAnimations()
 
                 footer
             }
@@ -150,6 +153,25 @@ struct ProfileView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Name, pronouns, accent, fonts, mood, toggles and image options go back to the PC defaults.")
+        }
+    }
+
+    /// Screenshot loop: `-lantern.uitest.profile <tile>[:bottom]` opens that tile and brings the
+    /// expanded card (top or bottom half) into view without synthesized swipes.
+    private func uitestOpenProfileTile(_ proxy: ScrollViewProxy) {
+        let spec = uitestArg("lantern.uitest.profile")
+        guard !spec.isEmpty else { return }
+        let parts = spec.split(separator: ":").map(String.init)
+        let tile = parts.first ?? ""
+        let bottom = parts.contains("bottom")
+        guard tiles.contains(where: { $0.id == tile }) else { return }
+        DispatchQueue.main.async {
+            withoutAnimation { openTile = tile }
+            for delay in [0.4, 0.9, 1.5] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    withoutAnimation { proxy.scrollTo("profile-expanded-" + tile, anchor: bottom ? .bottom : .top) }
+                }
+            }
         }
     }
 
@@ -342,7 +364,6 @@ struct ProfileView: View {
             .padding(12)
         }
         .background(panelBg)
-        .id("open-" + openTile)
         .noImplicitAnimations()
     }
 

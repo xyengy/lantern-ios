@@ -66,27 +66,31 @@ struct NewStoryView: View {
             LanternBackdrop(blobs: true, blobAccent: accent)
             VStack(spacing: 0) {
                 header
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        storyBlock
-                        youCard
-                        themCard
-                        openingBlock
-                        featuresBlock
-                        if !mediaMsg.isEmpty {
-                            Text(mediaMsg).font(.caption2).foregroundStyle(.white.opacity(0.7))
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            storyBlock.id("newstory-top")
+                            youCard
+                            themCard
+                            openingBlock
+                            featuresBlock.id("newstory-features")
+                            if !mediaMsg.isEmpty {
+                                Text(mediaMsg).font(.caption2).foregroundStyle(.white.opacity(0.7))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Text("Both characters, your images and these switches are remembered on this device for next time.")
+                                .font(.caption2).foregroundStyle(.white.opacity(0.45))
                                 .fixedSize(horizontal: false, vertical: true)
+                                .id("newstory-bottom")
                         }
-                        Text("Both characters, your images and these switches are remembered on this device for next time.")
-                            .font(.caption2).foregroundStyle(.white.opacity(0.45))
-                            .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 6)
+                        .padding(.bottom, 24)
+                        .dismissKeyboardOnTap()
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 6)
-                    .padding(.bottom, 24)
-                    .dismissKeyboardOnTap()
+                    .scrollDismissesKeyboard(.immediately)
+                    .onAppear { uitestScrollNewStory(proxy) }
                 }
-                .scrollDismissesKeyboard(.immediately)
                 footer
             }
             .dismissKeyboardOnTap()
@@ -96,6 +100,17 @@ struct NewStoryView: View {
         .onChange(of: coverItem) { _, item in Task { await picked(item, kind: "cover"); coverItem = nil } }
         .onChange(of: bgItem) { _, item in Task { await picked(item, kind: "bg"); bgItem = nil } }
         .onChange(of: charItem) { _, item in Task { await picked(item, kind: "char"); charItem = nil } }
+    }
+
+    private func uitestScrollNewStory(_ proxy: ScrollViewProxy) {
+        let spec = uitestArg("lantern.uitest.newstory")
+        guard !spec.isEmpty else { return }
+        let id = spec == "bottom" ? "newstory-bottom" : "newstory-features"
+        for delay in [0.4, 0.9, 1.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                withoutAnimation { proxy.scrollTo(id, anchor: spec == "bottom" ? .bottom : .top) }
+            }
+        }
     }
 
     private var header: some View {

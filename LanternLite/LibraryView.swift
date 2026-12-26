@@ -76,12 +76,12 @@ struct LibraryView: View {
             hero
             pillsRow
             searchBar
-            choosePanel
+            choosePanel.id("sec-starters")
             createPanel
-            savedPanel
-            syncToggle
+            savedPanel.id("sec-saved")
+            syncToggle.id("sec-sync")
             if showSyncCard { syncCard }
-            importRow
+            importRow.id("sec-import")
             Text("Private by design \u{00B7} 100% local")
                 .font(.caption).foregroundStyle(.white.opacity(0.4))
                 .frame(maxWidth: .infinity)
@@ -109,6 +109,14 @@ struct LibraryView: View {
         }
         .onAppear {
             if library.savedToken.isEmpty { showSyncCard = true }
+            // Screenshot loop: jump straight to a section (collapsed panels above it).
+            let anchor = uitestArg("lantern.uitest.anchor")
+            if !anchor.isEmpty && anchor != "starters" {
+                withoutAnimation {
+                    startersOpen = false
+                    if anchor == "saved" { savedOpen = true }
+                }
+            }
         }
         .task { refreshStatus() }
     }

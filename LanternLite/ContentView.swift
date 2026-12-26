@@ -18,6 +18,12 @@ extension Color {
 /// would make every tap/swipe time out. Gate them off only for that launch argument.
 let lanternUITestMode = ProcessInfo.processInfo.arguments.contains("-lantern.uitest")
 
+/// Launch-argument driven scroll/section hooks for the screenshot loop (empty outside `-lantern.uitest`).
+func uitestArg(_ key: String) -> String {
+    guard lanternUITestMode else { return "" }
+    return UserDefaults.standard.string(forKey: key) ?? ""
+}
+
 let lanternBg = Color(red: 0.06, green: 0.05, blue: 0.13)
 let lanternAccent = Color(red: 0.50, green: 0.36, blue: 0.95)
 let lanternRed = Color(red: 0.95, green: 0.5, blue: 0.5)
@@ -172,21 +178,24 @@ struct ContentView: View {
                     .transition(.opacity)
             } else {
                 LanternBackdrop(mood: backdropMood, blobs: true, blobAccent: accent)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        topBar
-                        if needsModelFile {
-                            setupView
-                        } else {
-                            modelView
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            topBar
+                            if needsModelFile {
+                                setupView
+                            } else {
+                                modelView
+                            }
                         }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 10)
+                        .padding(.bottom, 44)
+                        .dismissKeyboardOnTap()
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
-                    .padding(.bottom, 44)
-                    .dismissKeyboardOnTap()
+                    .scrollDismissesKeyboard(.immediately)
+                    .onAppear { uitestScrollStart(proxy) }
                 }
-                .scrollDismissesKeyboard(.immediately)
             }
         }
         .preferredColorScheme(.dark)
@@ -218,6 +227,26 @@ struct ContentView: View {
         }
         .fullScreenCover(isPresented: $showProfile) {
             ProfileView(library: library, store: store, runner: runner)
+        }
+    }
+
+    /// Screenshot loop only: scroll the start page to a section without synthesizing gestures
+    /// (`-lantern.uitest.anchor saved|sync|import|starters`). XCUITest swipes crawl on CI.
+    private func uitestScrollStart(_ proxy: ScrollViewProxy) {
+        let anchor = uitestArg("lantern.uitest.anchor")
+        guard !anchor.isEmpty else { return }
+        let id: String
+        switch anchor {
+        case "saved": id = "sec-saved"
+        case "sync": id = "sec-sync"
+        case "import": id = "sec-import"
+        default: id = "sec-starters"
+        }
+        let point: UnitPoint = (anchor == "import" || anchor == "sync") ? .bottom : .top
+        for delay in [0.4, 0.9, 1.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                withoutAnimation { proxy.scrollTo(id, anchor: point) }
+            }
         }
     }
 

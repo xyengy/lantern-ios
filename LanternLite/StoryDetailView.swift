@@ -209,26 +209,41 @@ struct StoryDetailView: View {
 
     // MARK: Body
 
+    /// Screenshot loop: `-lantern.uitest.detail bottom|mid` scrolls the page without gestures.
+    private func uitestScrollDetail(_ proxy: ScrollViewProxy) {
+        let spec = uitestArg("lantern.uitest.detail")
+        guard !spec.isEmpty else { return }
+        let id = spec == "bottom" ? "detail-bottom" : "detail-features"
+        for delay in [0.4, 0.9, 1.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                withoutAnimation { proxy.scrollTo(id, anchor: spec == "bottom" ? .bottom : .top) }
+            }
+        }
+    }
+
     var body: some View {
         ZStack {
             LanternBackdrop(mood: "dusk", palette: palette, blobs: true)
             VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        hero
-                        VStack(alignment: .leading, spacing: 18) {
-                            charactersSection
-                            featuresSection
-                            descriptionSection
-                            progressSection
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            hero.id("detail-top")
+                            VStack(alignment: .leading, spacing: 18) {
+                                charactersSection
+                                featuresSection.id("detail-features")
+                                descriptionSection
+                                progressSection.id("detail-bottom")
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.top, 16)
+                            .padding(.bottom, 22)
+                            .dismissKeyboardOnTap()
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.top, 16)
-                        .padding(.bottom, 22)
-                        .dismissKeyboardOnTap()
                     }
+                    .scrollDismissesKeyboard(.immediately)
+                    .onAppear { uitestScrollDetail(proxy) }
                 }
-                .scrollDismissesKeyboard(.immediately)
                 footer
             }
             // PC phone story page: full-height frosted card inset 10 pt with 30 pt corners.

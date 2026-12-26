@@ -6,7 +6,10 @@ import XCTest
 ///
 /// The test never talks to the PC: the text engine is forced to "pc" (no local GGUF needed) and
 /// it avoids any button that would start a generation (Continue / See what happens / Begin on a
-/// preset without turns).
+/// preset without turns). It also never synthesizes swipe gestures — XCUITest swipes crawl on the
+/// CI simulator (minutes each) — and instead uses app-side scroll anchors driven by launch
+/// arguments (`-lantern.uitest.anchor|detail|profile|newstory`), so every screen is reached with
+/// plain taps and fresh launches.
 final class ScreenshotTests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -17,7 +20,7 @@ final class ScreenshotTests: XCTestCase {
 
     // MARK: Helpers
 
-    private func launchDemo() {
+    private func launch(_ extra: [String] = []) {
         app.launchArguments = [
             "-lantern.uitest", "1",
             "-lantern.textEngine", "pc",
@@ -25,8 +28,14 @@ final class ScreenshotTests: XCTestCase {
             "-lantern.bgMotion", "NO",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
-        ]
+        ] + extra
         app.launch()
+    }
+
+    private func relaunch(_ extra: [String] = []) {
+        app.terminate()
+        pause(0.5)
+        launch(extra)
     }
 
     private func snap(_ name: String, tree: Bool = false) {
@@ -53,26 +62,8 @@ final class ScreenshotTests: XCTestCase {
         Thread.sleep(forTimeInterval: s)
     }
 
-    private func scrollTo(_ el: XCUIElement, limit: Int = 18) {
-        var n = 0
-        while (!el.exists || !el.isHittable) && n < limit {
-            app.swipeUp(velocity: 1.1)
-            pause(0.25)
-            n += 1
-        }
-    }
-
-    private func scrollToTop() {
-        for _ in 0..<7 {
-            app.swipeDown(velocity: 1.8)
-            pause(0.15)
-        }
-        pause(0.3)
-    }
-
     private func tapWhenReady(_ el: XCUIElement, _ timeout: TimeInterval = 6) {
         if wait(el, timeout) {
-            if !el.isHittable { scrollTo(el) }
             el.tap()
         }
     }
@@ -82,10 +73,17 @@ final class ScreenshotTests: XCTestCase {
         if wait(done, 6) { done.tap(); pause(0.7) }
     }
 
-    // MARK: Full walk
+    /// Open the seeded fixture story from the saved-stories section of the start screen.
+    private func openFixtureStory() {
+        let row = app.buttons["saved-row-uitest000001"]
+        guard wait(row, 8) else { return }
+        row.tap()
+    }
 
-    func testScreens() {
-        launchDemo()
+    // MARK: Start screen + search + profile tiles + creator top
+
+    func testStartProfileCreator() {
+        launch()
         XCTAssertTrue(wait(app.buttons["open-profile"], 25), "start screen should appear without a local model")
         pause(0.8)
         snap("01-start", tree: true)
@@ -97,217 +95,200 @@ final class ScreenshotTests: XCTestCase {
             search.typeText("lantern")
             pause(0.5)
             snap("02-start-search")
-            // Submit (hides the keyboard) then dismiss any remaining focus before swiping: XCUITest
-            // waits for idle and a focused text field's blinking caret can stall synthesized events.
             search.typeText("\n")
             pause(0.8)
-            if app.keyboards.count > 0 {
-                let title = app.staticTexts["Lantern Lite"].firstMatch
-                if title.exists { title.tap() } else { app.tap() }
-                pause(0.6)
-            }
-            if app.keyboards.count > 0 { search.typeText("\n"); pause(0.6) }
             snap("02b-start-after-search")
         }
 
-        // Saved stories panel (scrolled down the start page)
-        scrollToTop()
-        let savedToggle = app.buttons["toggle-saved"]
-        scrollTo(savedToggle)
-        snap("03-start-scrolled", tree: true)
-        if savedToggle.exists { savedToggle.tap(); pause(0.6) }
-        let fixtureRow = app.buttons["saved-row-uitest000001"]
-        scrollTo(fixtureRow)
-        pause(0.5)
-        snap("04-start-saved", tree: true)
-
-        // Sync card (collapsed/expanded)
-        let syncToggle = app.buttons["toggle-sync"]
-        scrollTo(syncToggle)
-        pause(0.4)
-        snap("05-start-sync")
-
-        // ---- Profile dialog ----
-        scrollToTop()
-        tapWhenReady(app.buttons["open-profile"])
-        XCTAssertTrue(wait(app.buttons["profile-done"], 8), "profile should open")
-        pause(0.8)
-        snap("10-profile", tree: true)
-        for tile in ["character", "ai", "interface", "image", "data", "about"] {
-            scrollToTop()
-            let btn = app.buttons["tile-" + tile]
-            scrollTo(btn)
-            if btn.exists {
-                btn.tap()
-                pause(0.5)
-                scrollToTop()
-                snap("11-profile-" + tile, tree: true)
-                let collapse = app.buttons["tile-collapse"]
-                if collapse.exists { collapse.tap(); pause(0.4) } else { scrollToTop() }
-            } else {
-                snap("MISSING-tile-" + tile)
-            }
+        // Profile tiles — one fresh launch per tile so the app scrolls itself to the panel.
+        for spec in ["character", "ai", "ai:bottom", "interface", "interface:bottom", "image", "data", "data:bottom", "about"] {
+            relaunch(["-lantern.uitest.profile", spec])
+            XCTAssertTrue(wait(app.buttons["open-profile"], 25), "start screen should appear")
+            pause(0.4)
+            app.buttons["open-profile"].tap()
+            XCTAssertTrue(wait(app.buttons["profile-done"], 8), "profile should open")
+            pause(1.9)
+            snap("11-profile-" + spec.replacingOccurrences(of: ":", with: "-"), tree: true)
         }
-        let doneBtn = app.buttons["profile-done"]
-        if doneBtn.exists { doneBtn.tap(); pause(0.8) }
 
-        // ---- New story creator ----
-        scrollToTop()
+        // Creator: top and bottom
+        relaunch(["-lantern.uitest.anchor", "saved"])
+        XCTAssertTrue(wait(app.buttons["open-profile"], 25))
+        pause(1.0)
         tapWhenReady(app.buttons["create-story"])
         XCTAssertTrue(wait(app.buttons["newstory-close"], 8), "creator should open")
-        pause(0.8)
+        pause(0.9)
         snap("20-newstory", tree: true)
-        app.swipeUp(velocity: 1.0); pause(0.4)
-        app.swipeUp(velocity: 1.0); pause(0.4)
-        snap("21-newstory-mid", tree: true)
-        app.swipeUp(velocity: 1.0); pause(0.4)
-        app.swipeUp(velocity: 1.0); pause(0.4)
+
+        relaunch(["-lantern.uitest.anchor", "saved", "-lantern.uitest.newstory", "bottom"])
+        XCTAssertTrue(wait(app.buttons["open-profile"], 25))
+        pause(1.0)
+        tapWhenReady(app.buttons["create-story"])
+        XCTAssertTrue(wait(app.buttons["newstory-close"], 8), "creator should open")
+        pause(1.9)
         snap("22-newstory-bottom", tree: true)
         tapWhenReady(app.buttons["newstory-cancel"])
         pause(0.8)
+    }
 
-        // ---- Starter story detail page ----
-        scrollToTop()
+    // MARK: Start sections (saved / sync / import), starter + saved detail pages, edit sheet
+
+    func testStartSectionsDetails() {
+        // Saved section expanded, detail page scrolled to the bottom
+        relaunch(["-lantern.uitest.anchor", "saved", "-lantern.uitest.detail", "bottom"])
+        XCTAssertTrue(wait(app.buttons["open-profile"], 25))
+        pause(1.9)
+        snap("03-start-saved", tree: true)
+        openFixtureStory()
+        XCTAssertTrue(wait(app.buttons["detail-continue"], 8), "saved story detail should open")
+        pause(1.9)
+        snap("34-story-detail-bottom", tree: true)
+        tapWhenReady(app.buttons["detail-back-footer"])
+        pause(0.8)
+
+        // Detail top + Edit details sheet
+        relaunch(["-lantern.uitest.anchor", "saved"])
+        XCTAssertTrue(wait(app.buttons["open-profile"], 25))
+        pause(1.0)
+        openFixtureStory()
+        XCTAssertTrue(wait(app.buttons["detail-continue"], 8), "saved story detail should open")
+        pause(0.9)
+        snap("32-story-detail", tree: true)
+        tapWhenReady(app.buttons["detail-edit"])
+        pause(0.8)
+        snap("33-edit-details")
+        let cancel = app.buttons["Cancel"].firstMatch
+        if cancel.waitForExistence(timeout: 3) { cancel.tap(); pause(0.6) }
+        tapWhenReady(app.buttons["detail-back"])
+
+        // Starter card → preset detail page
+        relaunch()
+        XCTAssertTrue(wait(app.buttons["open-profile"], 25))
+        pause(0.8)
         let starter = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'starter-'")).firstMatch
-        scrollTo(starter)
-        if starter.exists {
+        if starter.waitForExistence(timeout: 4) {
             starter.tap()
-            pause(0.9)
+            pause(1.0)
             snap("30-preset-detail", tree: true)
-            app.swipeUp(velocity: 1.0); pause(0.4)
-            snap("31-preset-detail-bottom")
             tapWhenReady(app.buttons["detail-back-footer"])
-            pause(0.8)
         } else {
             snap("MISSING-starter-card")
         }
 
-        // ---- Saved fixture story detail page ----
-        scrollToTop()
-        scrollTo(savedToggle)
-        if savedToggle.exists && !fixtureRow.exists { savedToggle.tap(); pause(0.6) }
-        scrollTo(fixtureRow)
-        if wait(fixtureRow, 6) {
-            fixtureRow.tap()
-            XCTAssertTrue(wait(app.buttons["detail-continue"], 8), "saved story detail should open")
-            pause(0.9)
-            snap("32-story-detail", tree: true)
-            let edit = app.buttons["detail-edit"]
-            if edit.exists {
-                edit.tap()
+        // Sync card + import row at the bottom of the start screen
+        relaunch(["-lantern.uitest.anchor", "sync"])
+        XCTAssertTrue(wait(app.buttons["open-profile"], 25))
+        pause(1.9)
+        snap("05-start-sync", tree: true)
+
+        relaunch(["-lantern.uitest.anchor", "import"])
+        XCTAssertTrue(wait(app.buttons["open-profile"], 25))
+        pause(1.9)
+        snap("06-start-import", tree: true)
+    }
+
+    // MARK: In-game screen, dice, typing, phone, menu sheets, history, back home
+
+    func testInGame() {
+        launch(["-lantern.uitest.anchor", "saved"])
+        XCTAssertTrue(wait(app.buttons["open-profile"], 25))
+        pause(1.0)
+        openFixtureStory()
+        XCTAssertTrue(wait(app.buttons["detail-continue"], 8), "detail should open")
+        app.buttons["detail-continue"].tap()
+        XCTAssertTrue(wait(app.buttons["story-menu"], 8), "in-game screen should open")
+        pause(1.6)
+        snap("40-story", tree: true)
+
+        // Dice panel: roll (locks the die, no network call)
+        let roll = app.buttons["Roll the dice"]
+        if roll.waitForExistence(timeout: 3) {
+            roll.tap()
+            pause(0.8)
+            snap("41-story-dice-rolled", tree: true)
+        } else {
+            snap("41-story-no-dice")
+        }
+
+        // Composer focused (keyboard up) — calendar row stays visible like Windows
+        let input = app.textFields["story-input"]
+        if input.exists {
+            input.tap()
+            pause(0.8)
+            snap("42-story-typing")
+            input.typeText("\n")
+            pause(0.8)
+            if app.keyboards.count > 0 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.10)).tap()
                 pause(0.7)
-                snap("33-edit-details")
-                let cancel = app.buttons["Cancel"].firstMatch
-                if cancel.waitForExistence(timeout: 3) { cancel.tap(); pause(0.6) }
             }
-            app.swipeUp(velocity: 1.0); pause(0.4)
-            snap("34-story-detail-bottom", tree: true)
-            app.swipeUp(velocity: 1.0); pause(0.4)
-            snap("35-story-detail-bottom2")
+        }
 
-            // ---- In-game ----
-            let go = app.buttons["detail-continue"]
-            if go.exists { go.tap() }
-            XCTAssertTrue(wait(app.buttons["story-menu"], 8), "in-game screen should open")
-            pause(1.6)
-            snap("40-story", tree: true)
+        // Phone sheet
+        if app.buttons["story-phone"].exists {
+            app.buttons["story-phone"].tap()
+            pause(1.0)
+            snap("43-phone", tree: true)
+            closeSheet()
+        }
 
-            // Dice panel: roll (locks the die, no network call)
-            let roll = app.buttons["Roll the dice"]
-            if roll.waitForExistence(timeout: 3) {
-                roll.tap()
-                pause(0.8)
-                snap("41-story-dice-rolled", tree: true)
-            } else {
-                snap("41-story-no-dice")
-            }
+        // History paging from the live beat: ‹ › Latest
+        let prev = app.buttons["history-prev"]
+        if prev.exists {
+            prev.tap(); pause(0.9)
+            snap("49-history-earlier-beat", tree: true)
+            let back = app.buttons["history-back-latest"]
+            if back.exists { back.tap(); pause(0.9) }
+            snap("49b-live-again")
+        } else {
+            snap("MISSING-history-prev")
+        }
 
-            // Composer focused (keyboard up) — calendar row hides while typing
-            let input = app.textFields["story-input"]
-            if input.exists {
-                input.tap()
-                pause(0.8)
-                snap("42-story-typing")
-                if app.keyboards.count > 0 { input.typeText("\n"); pause(0.8) }
-                if app.keyboards.count > 0 {
-                    // tapping the top bar area dismisses the keyboard (dismissKeyboardOnTap)
-                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
-                    pause(0.7)
-                }
-            }
-
-            // Phone sheet
-            if app.buttons["story-phone"].exists {
-                app.buttons["story-phone"].tap()
+        // Menu + every sub-sheet it opens
+        for (row, name) in [("menu-log", "44-log"), ("menu-saves", "45-saves"), ("menu-settings", "46-settings"), ("menu-scene", "47-scene")] {
+            tapWhenReady(app.buttons["story-menu"])
+            pause(0.8)
+            if name == "44-log" { snap("43b-menu", tree: true) }
+            let item = app.buttons[row]
+            if item.waitForExistence(timeout: 5) {
+                item.tap()
                 pause(1.0)
-                snap("43-phone", tree: true)
+                snap(name, tree: true)
+                closeSheet()
+                pause(0.7)
+            } else {
+                snap("MISSING-" + row)
                 closeSheet()
             }
+        }
 
-            // Menu + every sub-sheet it opens
-            for (row, name) in [("menu-log", "44-log"), ("menu-saves", "45-saves"), ("menu-settings", "46-settings"), ("menu-scene", "47-scene")] {
-                tapWhenReady(app.buttons["story-menu"])
-                pause(0.8)
-                if name == "44-log" { snap("43b-menu", tree: true) }
-                let item = app.buttons[row]
-                if item.waitForExistence(timeout: 5) {
-                    item.tap()
-                    pause(1.0)
-                    snap(name, tree: true)
-                    closeSheet()
-                    pause(0.6)
-                } else {
-                    snap("MISSING-" + row)
-                    closeSheet()
-                }
+        // In-game profile pill
+        let prof = app.buttons["story-profile"]
+        if prof.exists {
+            prof.tap()
+            pause(0.9)
+            snap("48-profile-from-story")
+            if app.buttons["profile-done"].waitForExistence(timeout: 5) {
+                app.buttons["profile-done"].tap(); pause(0.8)
             }
+        }
 
-            // In-game profile pill
-            let prof = app.buttons["story-profile"]
-            if prof.exists {
-                prof.tap()
-                pause(0.9)
-                snap("48-profile-from-story")
-                if app.buttons["profile-done"].waitForExistence(timeout: 5) {
-                    app.buttons["profile-done"].tap(); pause(0.8)
-                }
-            }
-
-            // Back home
-            let home = app.buttons["story-home"]
-            if home.exists {
-                home.tap()
-                pause(1.0)
-                snap("50-back-home", tree: true)
-            }
-        } else {
-            snap("MISSING-saved-row")
+        // Back home
+        let home = app.buttons["story-home"]
+        if home.exists {
+            home.tap()
+            pause(1.0)
+            snap("50-back-home", tree: true)
         }
     }
 
-    // MARK: History paging + multiple-choice "Act freely" mode + earlier beats
+    // MARK: History paging + multiple-choice "Act freely" mode + earlier beats (Undo)
 
     func testHistoryAndChoices() {
-        app.launchArguments = [
-            "-lantern.uitest", "1",
-            "-lantern.textEngine", "pc",
-            "-lantern.textSpeed", "instant",
-            "-lantern.bgMotion", "NO",
-            "-lantern.showChoices", "YES",
-            "-AppleLanguages", "(en)",
-            "-AppleLocale", "en_US",
-        ]
-        app.launch()
+        launch(["-lantern.uitest.anchor", "saved", "-lantern.showChoices", "YES"])
         XCTAssertTrue(wait(app.buttons["open-profile"], 25), "start screen should appear")
-        pause(0.6)
-
-        let row = app.buttons["saved-row-uitest000001"]
-        let savedToggle = app.buttons["toggle-saved"]
-        scrollTo(savedToggle)
-        if savedToggle.exists && !row.exists { savedToggle.tap(); pause(0.6) }
-        scrollTo(row)
-        guard wait(row, 6) else { return }
-        row.tap()
+        pause(1.0)
+        openFixtureStory()
         XCTAssertTrue(wait(app.buttons["detail-continue"], 8), "detail should open")
         app.buttons["detail-continue"].tap()
         XCTAssertTrue(wait(app.buttons["story-menu"], 8), "in-game should open")

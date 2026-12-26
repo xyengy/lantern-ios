@@ -54,7 +54,7 @@ final class ScreenshotTests: XCTestCase {
 
     private func wait(_ el: XCUIElement, _ timeout: TimeInterval = 8) -> Bool {
         let ok = el.waitForExistence(timeout: timeout)
-        if !ok { snap("MISSING-" + (el.identifier.isEmpty ? "element" : el.identifier)) }
+        if !ok { print("MISSING element: \(el.identifier)") }
         return ok
     }
 
@@ -74,10 +74,11 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// Open the seeded fixture story from the saved-stories section of the start screen.
+    /// It is the newest story, so it is the accent "CONTINUE" card at the top of that section.
     private func openFixtureStory() {
-        let row = app.buttons["saved-row-uitest000001"]
-        guard wait(row, 8) else { return }
-        row.tap()
+        let card = app.buttons["continue-card"]
+        guard wait(card, 8) else { return }
+        card.tap()
     }
 
     // MARK: Start screen + search + profile tiles + creator top

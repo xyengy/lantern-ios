@@ -943,6 +943,7 @@ struct ProfileView: View {
                         Text("Large").tag("large")
                     }
                     .pickerStyle(.segmented)
+                    .font(.footnote.weight(.semibold))
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Reading font").font(.caption2).foregroundStyle(.white.opacity(0.55))
@@ -953,6 +954,7 @@ struct ProfileView: View {
                         Text("Mono").tag("mono")
                     }
                     .pickerStyle(.segmented)
+                    .font(.footnote.weight(.semibold))
                 }
             }
             VStack(alignment: .leading, spacing: 3) {

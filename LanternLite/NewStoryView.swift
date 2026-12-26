@@ -273,10 +273,11 @@ struct NewStoryView: View {
                         menuBox {
                             Text(storyString(currentStyle["label"]).isEmpty ? "Art style" : storyString(currentStyle["label"]))
                                 .font(.footnote.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                                .minimumScaleFactor(0.72)
                         }
                     }
                 }
-                .frame(width: 128)
+                .frame(width: 140)
             }
             VStack(alignment: .leading, spacing: 4) {
                 fieldLabel("Short description", hint: "shown on the story card & details page")
@@ -305,10 +306,11 @@ struct NewStoryView: View {
                         menuBox {
                             Text(textEngine == "pc" ? "PC over Wi-Fi" : "Auto \u{2014} this phone")
                                 .font(.footnote.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                                .minimumScaleFactor(0.72)
                         }
                     }
                 }
-                .frame(width: 122)
+                .frame(width: 134)
             }
             Text(textEngine == "pc" ? "Beats are written by your PC's model over Wi-Fi; falls back to the phone if the PC is off."
                                     : "Beats are written on this phone with the downloaded model. Pick PC over Wi-Fi for speed at home.")

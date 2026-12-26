@@ -26,6 +26,7 @@ struct LibraryView: View {
     @State private var ollamaModels: [String] = []
     @State private var comfyReady = false
     @State private var pendingDelete: StorySummary?
+    @State private var confirmDeleteAll = false
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var q: String { search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -342,9 +343,9 @@ struct LibraryView: View {
                         ForEach(q.isEmpty ? Array(filteredStories.dropFirst()) : filteredStories) { s in
                             storyRow(s)
                         }
-                        if q.isEmpty && library.stories.count > 1 {
+                        if q.isEmpty && !library.stories.isEmpty {
                             Button(role: .destructive) {
-                                library.deleteAllStories()
+                                confirmDeleteAll = true
                             } label: {
                                 Text("Delete all saved stories").font(.caption.weight(.semibold))
                                     .foregroundStyle(lanternRed.opacity(0.9))
@@ -353,7 +354,15 @@ struct LibraryView: View {
                                     .overlay(Capsule().strokeBorder(lanternRed.opacity(0.25), lineWidth: 1))
                             }
                             .buttonStyle(PressableButtonStyle())
+                            .accessibilityIdentifier("delete-all-stories")
                             .padding(.top, 4)
+                            .confirmationDialog("Delete all saved stories from this phone?",
+                                                isPresented: $confirmDeleteAll, titleVisibility: .visible) {
+                                Button("Delete all", role: .destructive) { library.deleteAllStories() }
+                                Button("Cancel", role: .cancel) {}
+                            } message: {
+                                Text("Every saved story file is removed from Documents/Stories. Starter stories are not affected.")
+                            }
                         }
                     }
                     .padding(.horizontal, 10)

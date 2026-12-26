@@ -236,6 +236,11 @@ struct ContentView: View {
             // Refresh the start screen's saved list / turn counts after a story session.
             if !active { library.reload() }
         }
+        .onChange(of: player.busy) { _, busy in
+            // Home can be tapped while the next beat is being written; refresh the start screen
+            // when that background write lands.
+            if !busy, !inStory { library.reload() }
+        }
         .onChange(of: runner.loaded) { _, ok in
             // An opening was requested while the on-device model was still waking up.
             guard let sid = pendingOpeningID else { return }

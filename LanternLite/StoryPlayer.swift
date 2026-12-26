@@ -541,6 +541,13 @@ final class StoryPlayer: ObservableObject {
         save()
     }
 
+    func deleteAllSaves() {
+        guard !saves.isEmpty else { return }
+        story["saves"] = [[String: Any]]()
+        error = nil
+        save()
+    }
+
     // MARK: - Image results (P7/P8)
 
     /// Attach a painted/uploaded background to the beat it was made for (never to a newer beat).

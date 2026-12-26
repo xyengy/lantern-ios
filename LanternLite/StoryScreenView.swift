@@ -34,7 +34,6 @@ struct StoryScreenView: View {
     @State private var showSettings = false
     @State private var showScene = false
     @State private var showMenu = false
-    @State private var photoItem: PhotosPickerItem?
     @FocusState private var inputFocused: Bool
 
     @AppStorage("lantern.theme") private var theme = "glass"
@@ -326,7 +325,6 @@ struct StoryScreenView: View {
         .onChange(of: showPhone) { _, open in
             if open { markPhoneSeen() }
         }
-        .onChange(of: photoItem) { _, item in loadPhoto(item) }
         .sheet(isPresented: $showBacklog) { BacklogView(player: player).noImplicitAnimations().glassSheet() }
         .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner).noImplicitAnimations().glassSheet() }
         .sheet(isPresented: $showSaves) { SavesView(player: player).noImplicitAnimations().glassSheet() }
@@ -412,10 +410,8 @@ struct StoryScreenView: View {
     private var topBar: some View {
         HStack(spacing: 6) {
             circleButton("line.3.horizontal", id: "story-menu", action: { showMenu = true })
-            circleButton("house", id: "story-home", action: {
-                guard !busyNow else { return }
-                closeStory()
-            }, disabled: busyNow)
+            // Leaving is allowed even while the next beat is still being written.
+            circleButton("house", id: "story-home", action: { closeStory() })
             HStack(spacing: 5) {
                 Circle().fill(accent).frame(width: 6, height: 6)
                 Text(sceneName).font(.caption2.weight(.semibold)).foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.82))
@@ -446,12 +442,6 @@ struct StoryScreenView: View {
                         }
                     }
             }
-            PhotosPicker(selection: $photoItem, matching: .images) {
-                Image(systemName: "photo").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.88))
-                    .glassCircle(size: 32)
-            }
-            .buttonStyle(PressableButtonStyle())
-            .accessibilityIdentifier("story-photo")
         }
         .padding(.horizontal, 10)
         .padding(.top, 6)
@@ -558,9 +548,6 @@ struct StoryScreenView: View {
         HStack(spacing: 8) {
             ProgressView().tint(accent)
             Text(busyLine).font(.caption).foregroundStyle(.white.opacity(0.9))
-            if onDevice.busy && onDevice.progress > 0 {
-                Text("\(Int(onDevice.progress * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
-            }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09), shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
@@ -677,40 +664,78 @@ struct StoryScreenView: View {
 
     private func boxView(_ beat: [String: Any], instant: Bool = false) -> some View {
         let speed = instant ? "instant" : textSpeed
-        let sayChunks = chunkText(beat["player_say"] as? String, lines: 3, charsPerLine: 32)
-        let narrChunks = chunkText(beat["narration"] as? String, lines: 3, charsPerLine: 40)
-        let dialogChunks = chunkText(beat["dialogue"] as? String, lines: 4, charsPerLine: 38)
+        let sayChunks = chunkText(beat["player_say"] as? String, lines: 4, charsPerLine: 32)
+        let narrChunks = chunkText(beat["narration"] as? String, lines: 5, charsPerLine: 40)
+        let dialogChunks = chunkText(beat["dialogue"] as? String, lines: 6, charsPerLine: 38)
         let narrExtra = max(0, narrChunks.count - 1)
         let dialogExtra = max(0, dialogChunks.count - 1)
         let sayExtra = max(0, sayChunks.count - 1)
         let pageCount = 1 + narrExtra + dialogExtra + sayExtra
         let page = min(max(0, bubblePage), pageCount - 1)
-        return VStack(alignment: .leading, spacing: 8) {
-            // One bubble at a time at the same small clamped size; text that doesn't fit goes
-            // to the next bubble page, reached with the arrows underneath (never stacked).
-            bubblePage(page, beat: beat, speed: speed, sayChunks: sayChunks,
-                       narrChunks: narrChunks, dialogChunks: dialogChunks)
+        return VStack(alignment: .leading, spacing: 0) {
+            // One clamped bubble at a time. Tapping the bubble moves forward only; the small
+            // arrows in its bottom-right corner go back / forward through the rest of the text.
+            bubblePageView(page, beat: beat, speed: speed, sayChunks: sayChunks,
+                           narrChunks: narrChunks, dialogChunks: dialogChunks)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .highPriorityGesture(TapGesture().onEnded {
+                    // Tap = forward only (never backwards); the arrows handle both ways.
+                    if page < pageCount - 1 { bubblePage = page + 1 }
+                })
             if pageCount > 1 {
-                bubblePager(page: page, pageCount: pageCount)
+                HStack(spacing: 4) {
+                    Button {
+                        bubblePage = max(0, page - 1)
+                    } label: {
+                        Image(systemName: "chevron.left").font(.caption2.weight(.bold))
+                            .foregroundStyle(.white.opacity(page > 0 ? 0.85 : 0.25))
+                            .frame(width: 28, height: 26)
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .disabled(page <= 0)
+                    .accessibilityLabel("Previous bubble")
+                    .accessibilityIdentifier("bubble-prev")
+                    Text("\(page + 1) / \(pageCount)")
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.55))
+                        .accessibilityIdentifier("bubble-counter")
+                    Button {
+                        bubblePage = min(pageCount - 1, page + 1)
+                    } label: {
+                        Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                            .foregroundStyle(.white.opacity(page < pageCount - 1 ? 0.85 : 0.25))
+                            .frame(width: 28, height: 26)
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .disabled(page >= pageCount - 1)
+                    .accessibilityLabel("Next bubble")
+                    .accessibilityIdentifier("bubble-next")
+                }
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
+        .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DialogueGlassBackground(boxOpacity: boxOpacity))
     }
 
     @ViewBuilder
-    private func bubblePage(_ page: Int, beat: [String: Any], speed: String,
-                            sayChunks: [String], narrChunks: [String], dialogChunks: [String]) -> some View {
+    private func bubblePageView(_ page: Int, beat: [String: Any], speed: String,
+                                sayChunks: [String], narrChunks: [String], dialogChunks: [String]) -> some View {
         if page <= 0 {
-            mainBox(beat: beat, speed: speed, say: sayChunks,
-                    narration: narrChunks.first, dialogue: dialogChunks.first)
+            mainBoxContent(beat: beat, speed: speed, say: Array(sayChunks.prefix(1)),
+                           narration: narrChunks.first, dialogue: dialogChunks.first)
         } else {
             let narrExtra = max(0, narrChunks.count - 1)
             let dialogExtra = max(0, dialogChunks.count - 1)
             let i = page - 1
             if i < narrExtra {
-                narrationBubble(narrChunks[i + 1], speed: speed)
+                narrationText(narrChunks[i + 1], speed: speed)
             } else if i < narrExtra + dialogExtra {
                 let sp = beat["speaker"] as? String ?? ""
-                dialogueBubble(dialogChunks[i - narrExtra + 1], speaker: sp, beat: beat, speed: speed)
+                dialogueContent(dialogChunks[i - narrExtra + 1], speaker: sp, beat: beat, speed: speed)
             } else {
                 let si = i - narrExtra - dialogExtra + 1
                 if si < sayChunks.count {
@@ -720,43 +745,8 @@ struct StoryScreenView: View {
         }
     }
 
-    private func bubblePager(page: Int, pageCount: Int) -> some View {
-        HStack(spacing: 6) {
-            Button {
-                withoutAnimation { bubblePage = max(0, page - 1) }
-            } label: {
-                Image(systemName: "chevron.left").font(.caption.weight(.bold))
-                    .foregroundStyle(.white.opacity(page > 0 ? 0.9 : 0.3))
-                    .frame(width: 30, height: 28)
-            }
-            .buttonStyle(PressableButtonStyle())
-            .disabled(page <= 0)
-            .accessibilityLabel("Previous bubble")
-            .accessibilityIdentifier("bubble-prev")
-            Text("\(page + 1) / \(pageCount)")
-                .font(.caption2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.75))
-                .accessibilityIdentifier("bubble-counter")
-            Button {
-                withoutAnimation { bubblePage = min(pageCount - 1, page + 1) }
-            } label: {
-                Image(systemName: "chevron.right").font(.caption.weight(.bold))
-                    .foregroundStyle(.white.opacity(page < pageCount - 1 ? 0.9 : 0.3))
-                    .frame(width: 30, height: 28)
-            }
-            .buttonStyle(PressableButtonStyle())
-            .disabled(page >= pageCount - 1)
-            .accessibilityLabel("Next bubble")
-            .accessibilityIdentifier("bubble-next")
-        }
-        .padding(.horizontal, 6).padding(.vertical, 3)
-        .glassCapsule(tintOpacity: 0.42, border: Color.white.opacity(0.10),
-                      shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
-        .frame(maxWidth: .infinity, alignment: .center)
-    }
-
-    private func mainBox(beat: [String: Any], speed: String, say: [String],
-                         narration: String?, dialogue: String?) -> some View {
+    private func mainBoxContent(beat: [String: Any], speed: String, say: [String],
+                                narration: String?, dialogue: String?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let arr = beat["arrive"] as? [String: Any], !storyString(arr["name"]).isEmpty {
                 let extra = storyString(arr["role"]).isEmpty ? "" : " \u{2014} \(storyString(arr["role"]))"
@@ -767,27 +757,10 @@ struct StoryScreenView: View {
                 playerSayBubble(say[i], speed: speed)
             }
             if let narration, !narration.isEmpty {
-                RevealText(text: narration, speed: speed, markdown: true)
-                    .font(readerFont)
-                    .foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62))
-                    .lineSpacing(5)
-                    .lineLimit(3)
-                    .truncationMode(.tail)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                narrationText(narration, speed: speed)
             }
             if let dialogue, !dialogue.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    let sp = beat["speaker"] as? String ?? ""
-                    if !sp.isEmpty { speakerHeader(sp, beat: beat) }
-                    RevealAttributedText(text: speechAttributed(dialogue), speed: speed)
-                        .font(dialogueFont)
-                        .lineSpacing(4)
-                        .lineLimit(4)
-                        .truncationMode(.tail)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("story-dialogue")
-                }
+                dialogueContent(dialogue, speaker: beat["speaker"] as? String ?? "", beat: beat, speed: speed)
             }
             if let res = StoryLogic.resolvedCheck(beat) {
                 HStack(spacing: 6) {
@@ -807,40 +780,32 @@ struct StoryScreenView: View {
                 .foregroundStyle(accent)
             }
         }
-        .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DialogueGlassBackground(boxOpacity: boxOpacity))
     }
 
-    /// Next page of a long narration: same bubble style and 3-line clamp.
-    private func narrationBubble(_ text: String, speed: String) -> some View {
+    /// Narration paragraph (5-line clamp; overflow pages through the bubble arrows).
+    private func narrationText(_ text: String, speed: String) -> some View {
         RevealText(text: text, speed: speed, markdown: true)
             .font(readerFont)
             .foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62))
             .lineSpacing(5)
-            .lineLimit(3)
+            .lineLimit(5)
             .truncationMode(.tail)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 16)
-            .background(DialogueGlassBackground(boxOpacity: boxOpacity))
     }
 
-    /// Next page of a long spoken line: same bubble, speaker chip repeated so it stays clear
-    /// who is talking.
-    private func dialogueBubble(_ text: String, speaker sp: String, beat: [String: Any], speed: String) -> some View {
+    /// Spoken/action dialogue with speaker chip (6-line clamp).
+    private func dialogueContent(_ text: String, speaker sp: String, beat: [String: Any], speed: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if !sp.isEmpty { speakerHeader(sp, beat: beat) }
             RevealAttributedText(text: speechAttributed(text), speed: speed)
                 .font(dialogueFont)
                 .lineSpacing(4)
-                .lineLimit(4)
+                .lineLimit(6)
                 .truncationMode(.tail)
                 .textSelection(.enabled)
+                .accessibilityIdentifier("story-dialogue")
         }
-        .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DialogueGlassBackground(boxOpacity: boxOpacity))
     }
 
     /// Split a long text into bubble-sized pages (conservative width estimate for the current
@@ -911,7 +876,7 @@ struct StoryScreenView: View {
                 .font(readerFont)
                 .foregroundStyle(.white.opacity(0.95))
                 .lineSpacing(4)
-                .lineLimit(3)
+                .lineLimit(4)
                 .truncationMode(.tail)
                 .padding(11)
                 .glassSurface(radius: 12, tint: accent, tintOpacity: 0.22,
@@ -1169,7 +1134,7 @@ struct StoryScreenView: View {
             }
             HStack(spacing: 8) {
                 ProgressView().tint(accent)
-                Text("Writing the next beat\u{2026} \(Int(runner.progress * 100))%")
+                Text("Writing the next beat\u{2026}")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.92))
                 Spacer()
             }
@@ -1186,11 +1151,7 @@ struct StoryScreenView: View {
     private var openingButton: some View {
         VStack(alignment: .leading, spacing: 10) {
             if player.busy {
-                HStack {
-                    Text("Writing the opening beat").font(.headline).foregroundStyle(.white)
-                    Spacer()
-                    Text("\(Int(runner.progress * 100))%").font(.title3.weight(.bold).monospacedDigit()).foregroundStyle(accent)
-                }
+                Text("Writing the opening beat").font(.headline).foregroundStyle(.white)
                 ProgressView(value: min(1, max(0, runner.progress))).tint(accent)
                 Text(runner.progress < 0.08 ? "Reading the prompt\u{2026}" : engineLine)
                     .font(.caption).foregroundStyle(.white.opacity(0.65))
@@ -1240,8 +1201,7 @@ struct StoryScreenView: View {
                 }
                 .padding(.bottom, 2)
                 menuRow("play.fill", "Resume", "Back to the story", id: "menu-resume") { showMenu = false }
-                menuRow("chevron.left", "Library", busyNow ? "Hold on \u{2014} the story is still writing." : "Back to your stories", id: "menu-library") {
-                    guard !busyNow else { return }
+                menuRow("chevron.left", "Library", "Back to your stories", id: "menu-library") {
                     showMenu = false; closeStory()
                 }
                 menuRow("text.alignleft", "Story log", "Everything that happened so far", id: "menu-log") { showMenu = false; showBacklog = true }
@@ -1288,17 +1248,6 @@ struct StoryScreenView: View {
         .accessibilityIdentifier(id)
     }
 
-    private func loadPhoto(_ item: PhotosPickerItem?) {
-        guard let item else { return }
-        Task {
-            defer { photoItem = nil }
-            guard let data = try? await item.loadTransferable(type: Data.self),
-                  let img = UIImage(data: data),
-                  let ref = images.saveCustomBackground(img) else { return }
-            let ts = StoryLogic.intVal(player.beat?["ts"]) ?? 0
-            player.setBackgroundImage(ref, turnTS: ts)
-        }
-    }
 
 }
 
@@ -1656,6 +1605,7 @@ struct SavesView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var label = ""
     @State private var pendingDelete: String?
+    @State private var confirmDeleteAll = false
 
     var body: some View {
         NavigationStack {
@@ -1682,6 +1632,19 @@ struct SavesView: View {
                         }
                         Text("\(player.saves.count) / \(StoryLogic.saveLimit) save points \u{00B7} autosave is always on")
                             .font(.caption).foregroundStyle(.white.opacity(0.45))
+                        if !player.saves.isEmpty {
+                            Button {
+                                confirmDeleteAll = true
+                            } label: {
+                                Text("Delete all save points").font(.caption.weight(.semibold))
+                                    .foregroundStyle(lanternRed.opacity(0.9))
+                                    .frame(maxWidth: .infinity).padding(.vertical, 9)
+                                    .background(Capsule().fill(Color.red.opacity(0.1)))
+                                    .overlay(Capsule().strokeBorder(lanternRed.opacity(0.25), lineWidth: 1))
+                            }
+                            .buttonStyle(PressableButtonStyle())
+                            .accessibilityIdentifier("saves-delete-all")
+                        }
                         if let err = player.error {
                             Text(err).font(.caption).foregroundStyle(lanternRed)
                         }
@@ -1706,6 +1669,12 @@ struct SavesView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .confirmationDialog("Delete all save points for this story?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
+            Button("Delete all", role: .destructive) { player.deleteAllSaves() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This story's save points are removed; the story itself and its autosave stay.")
+        }
     }
 
     private func saveRow(_ s: [String: Any]) -> some View {

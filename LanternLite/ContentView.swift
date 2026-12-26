@@ -175,10 +175,13 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             if storyActive {
+                // Transform-only transition (no opacity group): the in-game screen is full of
+                // live blur materials, and a material inside a fading group loses its backdrop
+                // and snaps to a different color when the animation ends. Zoom only.
                 StoryScreenView(player: player, runner: runner, library: library, store: store,
                                 inStory: $inStory, onOpenProfile: presentProfile)
-                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94)),
-                                            removal: .opacity.combined(with: .scale(scale: 1.06))))
+                    .transition(.asymmetric(insertion: .scale(scale: 0.94),
+                                            removal: .scale(scale: 1.06)))
                     .zIndex(1)
             } else {
                 startScreen
@@ -199,13 +202,16 @@ struct ContentView: View {
                 NewStoryView(library: library, onClose: { closeNewStory() }) { story in
                     closeNewStory(then: { openStory(story) })
                 }
+                // Zoom only (the creator form has live glass fields; no opacity group).
                 .zIndex(15)
-                .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                .transition(.asymmetric(insertion: .scale(scale: 0.95),
+                                        removal: .scale(scale: 0.97)))
             }
             if showProfile {
+                // No whole-view transition: ProfileDialogBackdrop's blur stays opaque and the
+                // card + dim animate themselves inside ProfileView (cardIn).
                 ProfileView(library: library, store: store, runner: runner, onClose: { closeProfile() })
                     .zIndex(20)
-                    .transition(.opacity)
             }
         }
         .preferredColorScheme(.dark)
@@ -260,7 +266,7 @@ struct ContentView: View {
     // MARK: Overlay presentation (profile dialog, story creator)
 
     private func presentProfile() {
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { showProfile = true }
+        showProfile = true
     }
 
     private func closeDetail() {
@@ -268,7 +274,8 @@ struct ContentView: View {
     }
 
     private func closeProfile() {
-        withAnimation(.easeInOut(duration: 0.24)) { showProfile = false }
+        // ProfileView already animated its card + dim out before calling this.
+        showProfile = false
     }
 
     /// Creator overlay: animate it out, then run `after` (e.g. open the story just created).

@@ -97,9 +97,11 @@ struct ProfileView: View {
 
     var body: some View {
         // Windows profile dialog: the page behind stays visible, blurred + dimmed, with the dark
-        // glass card floating on top (spring scale-in on open; ContentView fades it out).
+        // glass card floating on top (spring scale-in on open; the card scales/fades out on close).
+        // The blur layer itself is never faded (fading a live material makes it lose its backdrop
+        // and snap back to a different color when the animation ends); only the dim + card animate.
         ZStack {
-            ProfileDialogBackdrop()
+            ProfileDialogBackdrop(dim: cardIn ? 1 : 0)
                 .ignoresSafeArea()
             dialogCard
                 .padding(.horizontal, 10)
@@ -130,6 +132,14 @@ struct ProfileView: View {
         }
     }
 
+    /// Close the dialog: scale/fade the card + dim out, then let ContentView remove the overlay
+    /// (the blur layer is removed instantly, never faded).
+    private func dismissDialog() {
+        guard cardIn else { return }
+        withAnimation(.easeInOut(duration: 0.20)) { cardIn = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { onClose() }
+    }
+
     // MARK: Dialog card (PC `.modal-card`: dark glass, rounded, hairline border, deep shadow)
 
     private var dialogCard: some View {
@@ -138,7 +148,7 @@ struct ProfileView: View {
                 Text("Your profile").font(.title3.weight(.bold)).foregroundStyle(.white)
                 Spacer()
                 Button {
-                    onClose()
+                    dismissDialog()
                 } label: {
                     Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
                         .staticGlassCircle(size: 32, tintOpacity: 0.36)
@@ -213,8 +223,10 @@ struct ProfileView: View {
     private var panelBg: some View {
         // PC `.p-acc`: inner frosted card (white .045 fill, hairline border); blur carries the
         // backdrop through each tile so the profile reads like the PC's glass sheet.
-        GlassSurface(radius: 16, tintOpacity: 0.34, border: Color.white.opacity(0.075),
-                     shadowOpacity: 0.14, shadowRadius: 10, shadowY: 5)
+        // Static glass (no live material): the card scales/fades in as a group, and a material
+        // inside a fading group loses its backdrop and changes color when the animation ends.
+        StaticGlassSurface(radius: 16, tintOpacity: 0.34, border: Color.white.opacity(0.075),
+                           shadowOpacity: 0.14, shadowRadius: 10, shadowY: 5)
     }
 
     // MARK: Identity card
@@ -1319,16 +1331,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 3.6" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 3.7" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 3.6 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 3.7 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v3.6")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v3.7")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1394,7 +1406,7 @@ struct ProfileView: View {
                 if let payload = mergedProfilePayload() {
                     Task { await library.pushProfile(payload) }
                 }
-                onClose()
+                dismissDialog()
             } label: {
                 Text("Done").font(.caption.weight(.bold)).foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
                     .padding(.horizontal, 22).padding(.vertical, 10)
@@ -1543,12 +1555,16 @@ struct RainbowSlider: View {
 /// PC `.modal-backdrop`: the page behind the profile dialog stays visible through a heavy blur +
 /// dim. Real blur material on device; `-lantern.uitest` uses solid dark glass for fast snapshots.
 private struct ProfileDialogBackdrop: View {
+    /// 0...1 dim amount (animated with the card). The blur material itself is constant so it
+    /// never sits inside a fading group.
+    var dim: Double = 1
     var body: some View {
         ZStack {
             Rectangle().fill(lanternUITestMode ? AnyShapeStyle(glassDark) : AnyShapeStyle(.regularMaterial))
-            glassDark.opacity(lanternUITestMode ? 0.72 : 0.46)
+            glassDark.opacity((lanternUITestMode ? 0.72 : 0.46) * dim)
             LinearGradient(colors: [Color.black.opacity(0.10), Color.black.opacity(0.32)],
                            startPoint: .top, endPoint: .bottom)
+                .opacity(dim)
         }
         .contentShape(Rectangle())
         .onTapGesture { } // swallow taps so the page behind doesn't react

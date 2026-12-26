@@ -248,10 +248,14 @@ struct StoryDetailView: View {
                 footer
             }
             // PC phone story page: full-height frosted card inset 10 pt with 30 pt corners.
+            // Static dark glass (no live material): the page's own backdrop is static, so a blur
+            // only re-sampled this card while the overlay faded in -> colors shifted at the end
+            // of the animation and a bright rim showed during the fade.
             .background(
                 ZStack {
-                    Rectangle().fill(lanternMaterialStyle())
-                    glassDark.opacity(0.86)
+                    Color(red: 22.0 / 255.0, green: 22.0 / 255.0, blue: 28.0 / 255.0).opacity(0.94)
+                    LinearGradient(colors: [Color.white.opacity(0.05), Color.clear],
+                                   startPoint: .top, endPoint: .center)
                 }
             )
             .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
@@ -336,7 +340,7 @@ struct StoryDetailView: View {
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12).padding(.vertical, 7)
-                .glassCapsule(tintOpacity: 0.48, border: Color.white.opacity(0.12), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
+                .staticGlassCapsule(tintOpacity: 0.48, border: Color.white.opacity(0.12), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
             }
             .buttonStyle(PressableButtonStyle())
             .accessibilityIdentifier("detail-back")
@@ -354,7 +358,7 @@ struct StoryDetailView: View {
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 11).padding(.vertical, 7)
-                    .glassCapsule(tintOpacity: 0.48, border: Color.white.opacity(0.12), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
+                    .staticGlassCapsule(tintOpacity: 0.48, border: Color.white.opacity(0.12), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityIdentifier("detail-edit")
@@ -363,7 +367,7 @@ struct StoryDetailView: View {
                 } label: {
                     Text("Delete story").font(.caption.weight(.semibold)).foregroundStyle(lanternRed)
                         .padding(.horizontal, 11).padding(.vertical, 7)
-                        .glassCapsule(tintOpacity: 0.48, border: lanternRed.opacity(0.35), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
+                        .staticGlassCapsule(tintOpacity: 0.48, border: lanternRed.opacity(0.35), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityIdentifier("detail-delete")
@@ -400,7 +404,7 @@ struct StoryDetailView: View {
             Text(text).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.88)).lineLimit(1)
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
-        .glassCapsule(tintOpacity: 0.38, border: Color.white.opacity(0.12), shadowOpacity: 0.0, shadowRadius: 0, shadowY: 0)
+        .staticGlassCapsule(tintOpacity: 0.38, border: Color.white.opacity(0.12), shadowOpacity: 0.0, shadowRadius: 0, shadowY: 0)
     }
 
     // MARK: Characters
@@ -648,12 +652,8 @@ struct StoryDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 10).padding(.bottom, 12)
-        .background(
-            ZStack {
-                Rectangle().fill(lanternMaterialStyle())
-                Color(red: 22.0 / 255.0, green: 22.0 / 255.0, blue: 27.0 / 255.0).opacity(0.88)
-            }
-        )
+        // Static footer fill (no live material inside the fading overlay).
+        .background(Color(red: 22.0 / 255.0, green: 22.0 / 255.0, blue: 27.0 / 255.0).opacity(0.97))
         .overlay(alignment: .top) {
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
         }

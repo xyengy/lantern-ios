@@ -132,6 +132,16 @@ struct StoryScreenView: View {
         let b = player.beat
         return "\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(images.version)|\(StoryLogic.str(b?["speaker"]))|\(StoryLogic.str(b?["mood"]))|\(autoBackgrounds)|\(autoCharacters)"
     }
+    private var beatStamp: Int { StoryLogic.intVal(player.beat?["ts"]) ?? 0 }
+    /// Keep the beat box / growing composer pinned to the bottom of the scroll area.
+    private func pinBottom(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            withoutAnimation { proxy.scrollTo("story-bottom", anchor: .bottom) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+            withoutAnimation { proxy.scrollTo("story-bottom", anchor: .bottom) }
+        }
+    }
     /// Copy for the "writing" pills: the PC engine writes on the desktop, the phone engine on-device.
     private var engineLine: String {
         let onPC = (UserDefaults.standard.string(forKey: "lantern.textEngine") ?? "phone") == "pc"
@@ -167,19 +177,37 @@ struct StoryScreenView: View {
                 characterStage
                 VStack(alignment: .leading, spacing: 0) {
                     topBar
-                    calendarAndStatus
+                    if !inputFocused { calendarAndStatus }
                     if !busyLine.isEmpty { paintingPill.padding(.horizontal, 14).padding(.top, 6) }
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Spacer(minLength: geo.size.height * 0.26)
-                            content
-                            errorArea
+                    // PC dialogue-box behaviour: the beat sits at the bottom just above the composer
+                    // (bottom-anchored, scrolling up only when it's taller than the space), and the
+                    // bottom is re-pinned when the keyboard opens or the box grows.
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 10) {
+                                content
+                                errorArea
+                                Color.clear.frame(height: 1).id("story-bottom")
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .padding(.top, 12)
+                            .padding(.bottom, 10)
+                            .dismissKeyboardOnTap()
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 16)
-                        .dismissKeyboardOnTap()
+                        .defaultScrollAnchor(.bottom)
+                        .scrollDismissesKeyboard(.immediately)
+                        .onAppear { pinBottom(proxy) }
+                        .onChange(of: inputFocused) { _, focused in
+                            if focused { pinBottom(proxy) } else { pinBottom(proxy) }
+                        }
+                        .onChange(of: actionText) { _, _ in
+                            if inputFocused { pinBottom(proxy) }
+                        }
+                        .onChange(of: beatStamp) { _, _ in pinBottom(proxy) }
+                        .onChange(of: player.busy) { _, _ in pinBottom(proxy) }
+                        .onChange(of: hasPending) { _, _ in pinBottom(proxy) }
                     }
-                    .scrollDismissesKeyboard(.immediately)
                     bottomBar
                 }
             }

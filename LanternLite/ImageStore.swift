@@ -12,8 +12,28 @@ final class ImageStore: ObservableObject {
 
     @Published var version = 0
     @Published var status = ""
+    /// Latest /api/image-options payload (ComfyUI model lists for the Image engine panel).
+    @Published var imageOptions: [String: Any] = [:]
 
     private let defaults = UserDefaults.standard
+
+    /// User-picked ComfyUI model files ("unet"/"clip"/"vae"); empty string = let the PC pick its default.
+    func selectedModels() -> [String: String] {
+        var out: [String: String] = [:]
+        for (key, def) in [("unet", "lantern.selectedUnet"), ("clip", "lantern.selectedClip"), ("vae", "lantern.selectedVae")] {
+            let v = (defaults.string(forKey: def) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !v.isEmpty { out[key] = v }
+        }
+        return out
+    }
+
+    func fetchImageOptions() async {
+        guard canPaint else { return }
+        do {
+            let o = try await pcPost("api/image-options", [:], timeout: 25)
+            if !o.isEmpty { imageOptions = o }
+        } catch { /* PC offline: keep the last lists */ }
+    }
 
     var base: String {
         var s = (defaults.string(forKey: "lantern.base") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -71,6 +91,18 @@ final class ImageStore: ObservableObject {
 
     func pcPost(_ path: String, _ body: [String: Any], timeout: TimeInterval = 700) async throws -> [String: Any] {
         guard var req = request(path: path, method: "POST", body: body) else {
+            throw NSError(domain: "Lantern", code: 1, userInfo: [NSLocalizedDescriptionKey: "Not signed in to your PC."])
+        }
+        req.timeoutInterval = timeout
+        let (data, resp) = try await session.data(for: req)
+        if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
+            throw NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "PC returned HTTP \(http.statusCode)."])
+        }
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    func pcGet(_ path: String, timeout: TimeInterval = 25) async throws -> [String: Any] {
+        guard var req = request(path: path, method: "GET", body: nil) else {
             throw NSError(domain: "Lantern", code: 1, userInfo: [NSLocalizedDescriptionKey: "Not signed in to your PC."])
         }
         req.timeoutInterval = timeout
@@ -179,6 +211,7 @@ final class ImageStore: ObservableObject {
             "story_id": storyID, "turn_ts": turnTS, "bg_prompt": bgPrompt, "scene_tag": sceneTag,
             "force": force, "save_prompt": false, "tier": "auto", "auto_advanced": true,
         ]
+        for (k, v) in selectedModels() { body[k] = v }
         if let auto = defaults.object(forKey: "lantern.autoAdvancedBg") as? Bool { body["auto_advanced"] = auto }
         do {
             let data = try await pcPost("api/background", body)
@@ -192,6 +225,7 @@ final class ImageStore: ObservableObject {
         guard canPaint else { return nil }
         var body: [String: Any] = ["story_id": storyID, "mood": mood, "force": force]
         if let guestID, !guestID.isEmpty { body["guest_id"] = guestID }
+        for (k, v) in selectedModels() { body[k] = v }
         do {
             let data = try await pcPost("api/character", body)
             guard StoryLogic.boolVal(data["ok"]), let url = data["url"] as? String, !url.isEmpty else { return nil }

@@ -21,6 +21,8 @@ struct LibraryView: View {
     @State private var startersOpen = true
     @State private var savedOpen = true
     @State private var showSyncCard = false
+    @State private var ollamaModels: [String] = []
+    @State private var comfyReady = false
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var q: String { search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -62,6 +64,7 @@ struct LibraryView: View {
         .onAppear {
             if library.savedToken.isEmpty { showSyncCard = true }
         }
+        .task { refreshStatus() }
     }
 
     // MARK: Hero
@@ -85,21 +88,67 @@ struct LibraryView: View {
     }
 
     private var pillsRow: some View {
-        HStack(spacing: 8) {
-            statusPill(dot: .green, text: "On-device model ready")
-            statusPill(dot: images.canPaint ? .green : .orange, text: images.canPaint ? "PC art ready \u{00B7} Anima" : "PC art: sync first")
-            Button {
-                library.reload()
-                Task { await library.fetchProfile() }
-            } label: {
-                Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(.white.opacity(0.06)))
-                    .overlay(Circle().stroke(.white.opacity(0.09), lineWidth: 1))
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if let latest = library.stories.first(where: { ($0.turns ?? 0) > 0 }) {
+                    Button {
+                        if let d = library.storyDict(id: latest.id) { onOpenStory(d) }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "play.fill").font(.system(size: 10, weight: .bold))
+                            Text("Continue: \(latest.title)").font(.caption.weight(.semibold)).lineLimit(1)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11).padding(.vertical, 7)
+                        .background(Capsule().fill(accent.opacity(0.85)))
+                        .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+                statusPill(dot: .green, text: ollamaPillText)
+                statusPill(dot: comfyReady ? .green : .orange, text: comfyPillText)
+                Button {
+                    refreshStatus()
+                } label: {
+                    Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(.white.opacity(0.06)))
+                        .overlay(Circle().stroke(.white.opacity(0.09), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Refresh")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Refresh")
+        }
+        .scrollClipDisabled()
+    }
+
+    private var ollamaPillText: String {
+        if !ollamaModels.isEmpty {
+            return "Ollama ready \u{00B7} \(ollamaModels.count) model\(ollamaModels.count == 1 ? "" : "s")"
+        }
+        return "On-device model ready"
+    }
+    private var comfyPillText: String {
+        if comfyReady { return "ComfyUI ready \u{00B7} Anima backgrounds on" }
+        if images.canPaint { return "ComfyUI offline \u{00B7} text still works" }
+        return "PC art: sync first"
+    }
+
+    private func refreshStatus() {
+        library.reload()
+        Task {
+            await library.fetchProfile()
+            guard images.canPaint else {
+                comfyReady = false
+                return
+            }
+            if let r = try? await images.pcGet("api/ollama/models", timeout: 8),
+               let list = r["models"] as? [[String: Any]] {
+                ollamaModels = list.compactMap { $0["name"] as? String }
+            }
+            await images.fetchImageOptions()
+            comfyReady = StoryLogic.boolVal(images.imageOptions["ok"])
         }
     }
 
@@ -111,6 +160,7 @@ struct LibraryView: View {
         .padding(.horizontal, 11).padding(.vertical, 7)
         .background(Capsule().fill(.white.opacity(0.06)))
         .overlay(Capsule().stroke(.white.opacity(0.09), lineWidth: 1))
+        .fixedSize()
     }
 
     // MARK: Search

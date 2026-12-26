@@ -206,6 +206,43 @@ final class ModelStore: ObservableObject {
         }
     }
 
+    /// Ask the PC's Ollama to pull a model, then wait for the PC pull job to finish.
+    func pullModel(_ name: String) async -> String {
+        let d = UserDefaults.standard
+        let base = normalize(d.string(forKey: "lantern.base") ?? "")
+        let token = d.string(forKey: "lantern.token") ?? ""
+        guard !base.isEmpty, !token.isEmpty, let baseURL = URL(string: base) else { return "Sync with your PC first." }
+        var req = URLRequest(url: baseURL.appendingPathComponent("api/ollama/pull"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["name": name])
+        req.timeoutInterval = 30
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let j = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            guard code == 200 else { return (j["error"] as? String) ?? "Couldn't start the pull (HTTP \(code))." }
+        } catch {
+            return "Couldn't reach your PC: \(error.localizedDescription)"
+        }
+        for _ in 0..<600 {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            var jr = URLRequest(url: baseURL.appendingPathComponent("api/ollama/job"))
+            jr.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
+            jr.timeoutInterval = 20
+            guard let (data, _) = try? await URLSession.shared.data(for: jr),
+                  let j = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) else { continue }
+            let st = (j["status"] as? String) ?? ""
+            let detail = (j["detail"] as? String) ?? ""
+            if st == "done" { return "Pulled \(name) on your PC." }
+            if st == "error" { return "Pull failed: \(detail.isEmpty ? "unknown error" : detail)" }
+            if let pct = j["percent"] as? Int { status = "Pulling \(name) on your PC \u{2014} \(pct)%" }
+            else { status = "Pulling \(name) on your PC\u{2026} \(detail)" }
+        }
+        return "Still pulling \(name) on your PC \u{2014} check the Model manager again in a bit."
+    }
+
     private func normalize(_ raw: String) -> String {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while s.hasSuffix("/") { s.removeLast() }

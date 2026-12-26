@@ -99,29 +99,40 @@ final class LibraryStore: ObservableObject {
             if let v = prof[pk] as? Bool { d.set(v, forKey: lk) }
         }
         if let f = prof["font"] as? String {
-            d.set(["serif", "rounded"].contains(f) ? f : "default", forKey: "lantern.fontDesign")
+            let mapped = ["bold", "sans", "serif", "mono"].contains(f) ? f : (f == "serif" ? "serif" : "bold")
+            d.set(mapped, forKey: "lantern.fontDesign")
         }
         if let ts = prof["textSize"] as? String {
+            let label: String
             let size: Double
             switch ts {
-            case "sm": size = 14
-            case "lg": size = 19
-            case "xl": size = 22
-            default: size = 16
+            case "sm", "small": label = "small"; size = 14
+            case "lg", "large": label = "large"; size = 19
+            case "xl": label = "large"; size = 22
+            default: label = "medium"; size = 16
             }
+            d.set(label, forKey: "lantern.textSize")
             d.set(size, forKey: "lantern.fontSize")
         }
+        if let sp = prof["typeSpeed"] as? String, ["slow", "normal", "fast", "instant"].contains(sp) {
+            d.set(sp, forKey: "lantern.textSpeed")
+        }
         if let op = prof["boxOpacity"] as? NSNumber {
-            // PC stores a percentage (35 = 35%); the phone box uses a 0.35…0.95 range.
-            d.set(min(0.95, max(0.35, Double(op.doubleValue) / 100.0 + 0.12)), forKey: "lantern.boxOpacity")
+            // PC stores a percentage (35..96 = 35%..96%); the phone box uses 0.15…0.95 opacity.
+            let raw = op.doubleValue
+            let frac = raw > 1.5 ? raw / 100.0 : raw
+            d.set(min(0.95, max(0.15, frac)), forKey: "lantern.boxOpacity")
         }
         for (pk, lk) in [("inputAssist", "lantern.inputAssist"), ("autoBackgrounds", "lantern.autoBackgrounds"),
                          ("autoAdvancedBg", "lantern.autoAdvancedBg"), ("autoCharacter", "lantern.autoCharacters"),
                          ("showChoices", "lantern.showChoices")] {
             if let v = prof[pk] as? Bool { d.set(v, forKey: lk) }
         }
+        // PC "theme" is really the backdrop mood chip: dusk / ember / forest / ocean / ink / gray / black.
         if let th = prof["theme"] as? String {
-            d.set(th == "gray" ? "gray" : (th == "black" ? "black" : "glass"), forKey: "lantern.theme")
+            let moodVal = ["dusk", "ember", "forest", "ocean", "ink", "gray", "black"].contains(th) ? th : "dusk"
+            d.set(moodVal, forKey: "lantern.mood")
+            d.set((moodVal == "gray" || moodVal == "black") ? moodVal : "glass", forKey: "lantern.theme")
         }
     }
 

@@ -158,19 +158,21 @@ enum StoryLogic {
     static func makeCustomStory(title: String, premise: String, charName: String, charRole: String,
                                 playerName: String, playerRole: String, artStyleID: String, artStylePrompt: String,
                                 accent: String, palette: [String], description: String, tone: String,
-                                openingBrief: String, characterLook: String, features: [String: Bool]) -> [String: Any] {
+                                openingBrief: String, characterLook: String, features: [String: Bool],
+                                playerPronouns: String = "", coverImage: String = "",
+                                backgroundImage: String = "", characterImage: String = "") -> [String: Any] {
         let cn = String(charName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
         let t = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
         let clean: (String, Int) -> String = { v, n in
             String(replace(v, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(n))
         }
-        return baseStory(
+        var story = baseStory(
             title: t.isEmpty ? (cn.isEmpty ? "The Stranger" : cn) : t,
             description: clean(description, 240),
             presetID: "custom",
             premise: String(premise.trimmingCharacters(in: .whitespacesAndNewlines).prefix(800)).isEmpty ? "Somewhere unexpected." : String(premise.trimmingCharacters(in: .whitespacesAndNewlines).prefix(800)),
             playerName: playerName,
-            playerPronouns: "",
+            playerPronouns: String(playerPronouns.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20)),
             playerRole: clean(playerRole, 2000).isEmpty ? "a traveler who just arrived" : clean(playerRole, 2000),
             charName: cn.isEmpty ? "The Stranger" : cn,
             charRole: clean(charRole, 600).isEmpty ? "a mysterious stranger" : clean(charRole, 600),
@@ -182,6 +184,18 @@ enum StoryLogic {
             features: normalizeFeatures(features),
             tone: clean(tone, 80),
             openingBrief: clean(openingBrief, 600))
+        // Creator uploads / AI drafts (same rules as server.py new_story for custom stories).
+        let cover = coverImage.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bg = backgroundImage.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ch = characterImage.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cover.hasPrefix("/media/covers/") { story["cover_image"] = cover }
+        if bg.hasPrefix("/media/") { story["background_image"] = bg }
+        if ch.hasPrefix("/media/characters/") {
+            story["character_images"] = ["calm": ch]
+            story["character_image"] = ch
+            story["character_mood"] = "calm"
+        }
+        return story
     }
 
     static func firstMatch(_ s: String, pattern: String, flags: NSRegularExpression.Options = []) -> String? {

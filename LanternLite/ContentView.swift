@@ -24,16 +24,57 @@ func storyString(_ v: Any?) -> String {
 }
 
 /// Dusk backdrop like the site: deep navy with purple + warm coral glows.
+/// `mood` matches the PC backdrop chips: dusk / ember / forest / ocean / ink / gray / black.
 struct LanternBackdrop: View {
+    var mood: String = "dusk"
+
+    private var palette: (base: Color, a: Color, b: Color, c: Color) {
+        switch mood {
+        case "ember":
+            return (Color(red: 0.11, green: 0.05, blue: 0.05),
+                    Color(red: 0.75, green: 0.30, blue: 0.15).opacity(0.42),
+                    Color(red: 0.55, green: 0.12, blue: 0.12).opacity(0.35),
+                    Color(red: 0.90, green: 0.55, blue: 0.20).opacity(0.16))
+        case "forest":
+            return (Color(red: 0.04, green: 0.09, blue: 0.07),
+                    Color(red: 0.16, green: 0.50, blue: 0.30).opacity(0.40),
+                    Color(red: 0.30, green: 0.55, blue: 0.20).opacity(0.20),
+                    Color(red: 0.12, green: 0.40, blue: 0.38).opacity(0.30))
+        case "ocean":
+            return (Color(red: 0.03, green: 0.07, blue: 0.13),
+                    Color(red: 0.14, green: 0.42, blue: 0.75).opacity(0.45),
+                    Color(red: 0.20, green: 0.65, blue: 0.72).opacity(0.18),
+                    Color(red: 0.20, green: 0.25, blue: 0.65).opacity(0.32))
+        case "ink":
+            return (Color(red: 0.03, green: 0.04, blue: 0.09),
+                    Color(red: 0.15, green: 0.20, blue: 0.50).opacity(0.45),
+                    Color(red: 0.30, green: 0.25, blue: 0.55).opacity(0.20),
+                    Color(red: 0.12, green: 0.20, blue: 0.45).opacity(0.30))
+        case "gray":
+            return (Color(white: 0.12),
+                    Color(white: 0.32).opacity(0.35),
+                    Color(white: 0.22).opacity(0.28),
+                    Color(white: 0.28).opacity(0.22))
+        case "black":
+            return (Color.black,
+                    Color(white: 0.10).opacity(0.35),
+                    Color.clear,
+                    Color(white: 0.08).opacity(0.25))
+        default: // dusk
+            return (Color(red: 0.06, green: 0.05, blue: 0.13),
+                    Color(red: 0.32, green: 0.20, blue: 0.64).opacity(0.55),
+                    Color(red: 0.82, green: 0.36, blue: 0.28).opacity(0.30),
+                    Color(red: 0.34, green: 0.20, blue: 0.68).opacity(0.32))
+        }
+    }
+
     var body: some View {
+        let p = palette
         ZStack {
-            Color(red: 0.06, green: 0.05, blue: 0.13)
-            RadialGradient(colors: [Color(red: 0.32, green: 0.2, blue: 0.64).opacity(0.55), .clear],
-                           center: .topLeading, startRadius: 10, endRadius: 560)
-            RadialGradient(colors: [Color(red: 0.82, green: 0.36, blue: 0.28).opacity(0.30), .clear],
-                           center: .bottomLeading, startRadius: 20, endRadius: 520)
-            RadialGradient(colors: [Color(red: 0.34, green: 0.2, blue: 0.68).opacity(0.32), .clear],
-                           center: .topTrailing, startRadius: 10, endRadius: 480)
+            p.base
+            RadialGradient(colors: [p.a, .clear], center: .topLeading, startRadius: 10, endRadius: 560)
+            RadialGradient(colors: [p.b, .clear], center: .bottomLeading, startRadius: 20, endRadius: 520)
+            RadialGradient(colors: [p.c, .clear], center: .topTrailing, startRadius: 10, endRadius: 480)
         }
         .ignoresSafeArea()
     }
@@ -47,6 +88,7 @@ struct ContentView: View {
 
     @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
     @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
+    @AppStorage("lantern.mood") private var backdropMood = "dusk"
     @State private var passcode = ""
     @State private var showDeleteConfirm = false
     @State private var inStory = false
@@ -64,7 +106,7 @@ struct ContentView: View {
                 StoryScreenView(player: player, runner: runner, inStory: $inStory)
                     .transition(.opacity)
             } else {
-                LanternBackdrop()
+                LanternBackdrop(mood: backdropMood)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         topBar

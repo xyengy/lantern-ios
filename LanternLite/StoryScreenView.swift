@@ -23,34 +23,51 @@ struct StoryScreenView: View {
     @FocusState private var inputFocused: Bool
 
     @AppStorage("lantern.theme") private var theme = "glass"
+    @AppStorage("lantern.mood") private var backdropMood = "dusk"
     @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
     @AppStorage("lantern.fontSize") private var fontSize = 16.0
-    @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.72
-    @AppStorage("lantern.fontDesign") private var fontDesign = "default"
+    @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.35
+    @AppStorage("lantern.fontDesign") private var fontDesign = "bold"
+    @AppStorage("lantern.textSpeed") private var textSpeed = "instant"
     @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
     @AppStorage("lantern.autoCharacters") private var autoCharacters = true
     @AppStorage("lantern.showChoices") private var showChoices = true
     @AppStorage("lantern.storyColors") private var storyColors = true
+    @AppStorage("lantern.bgMotion") private var bgMotion = true
+    @State private var bgDrift = false
 
     private var accent: Color {
-        if !accentHex.isEmpty { return Color(hex: accentHex) }
-        let s = storyString(player.story["accent"])
-        return s.isEmpty ? lanternAccent : Color(hex: s)
+        // "Stories recolour the interface": each story's accent wins while that option is on.
+        if storyColors {
+            let s = storyString(player.story["accent"])
+            if s.hasPrefix("#"), s.count >= 7 { return Color(hex: s) }
+        }
+        return accentHex.isEmpty ? lanternAccent : Color(hex: accentHex)
     }
     private var busyNow: Bool { player.busy || runner.generating || runner.loading }
     private var hasPending: Bool { player.pendingCheck != nil }
     private var trimmedInput: String { actionText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var bodyPoint: CGFloat { CGFloat(fontSize) }
     private var panelFill: Color {
-        if theme == "black" { return Color.black.opacity(min(0.94, boxOpacity + 0.12)) }
-        if theme == "gray" { return Color(white: 0.16).opacity(boxOpacity) }
-        return Color(red: 0.07, green: 0.07, blue: 0.11).opacity(min(0.9, boxOpacity))
+        let op = min(0.95, max(0.15, boxOpacity))
+        if theme == "black" { return Color.black.opacity(op) }
+        if theme == "gray" { return Color(white: 0.16).opacity(op) }
+        return Color(red: 0.09, green: 0.07, blue: 0.2).opacity(op)
     }
     private var readerFont: Font {
         switch fontDesign {
-        case "serif": return .system(size: bodyPoint, design: .serif)
-        case "rounded": return .system(size: bodyPoint, design: .rounded)
-        default: return .system(size: bodyPoint)
+        case "serif": return .system(size: bodyPoint, weight: .medium, design: .serif)
+        case "mono": return .system(size: max(12, bodyPoint - 1), weight: .medium, design: .monospaced)
+        case "sans": return .system(size: bodyPoint, weight: .regular)
+        default: return .system(size: bodyPoint, weight: .semibold)
+        }
+    }
+    private var dialogueFont: Font {
+        switch fontDesign {
+        case "serif": return .system(size: bodyPoint, weight: .semibold, design: .serif)
+        case "mono": return .system(size: max(12, bodyPoint - 1), weight: .semibold, design: .monospaced)
+        case "sans": return .system(size: bodyPoint, weight: .medium)
+        default: return .system(size: bodyPoint, weight: .bold)
         }
     }
 
@@ -130,6 +147,7 @@ struct StoryScreenView: View {
             if autoBackgrounds { director.refresh(player: player, beat: player.beat) }
         }
         .onChange(of: photoItem) { _, item in loadPhoto(item) }
+        .onAppear { bgDrift = true }
         .sheet(isPresented: $showBacklog) { BacklogView(player: player) }
         .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner) }
         .sheet(isPresented: $showSaves) { SavesView(player: player) }
@@ -141,11 +159,14 @@ struct StoryScreenView: View {
 
     private func backdrop(_ geo: GeometryProxy) -> some View {
         ZStack {
-            if theme == "glass" { LanternBackdrop() } else { Color(white: theme == "black" ? 0 : 0.12) }
+            LanternBackdrop(mood: theme == "gray" ? "gray" : (theme == "black" ? "black" : backdropMood))
             if let ui = bgImage {
                 Image(uiImage: ui)
                     .resizable()
                     .scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .scaleEffect(bgMotion && bgDrift ? 1.06 : 1.0)
+                    .animation(bgMotion ? .easeInOut(duration: 22).repeatForever(autoreverses: true) : nil, value: bgDrift)
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
                 LinearGradient(colors: [Color.black.opacity(0.42), Color.black.opacity(0.05), Color.black.opacity(0.12), Color.black.opacity(0.62)],
@@ -170,48 +191,52 @@ struct StoryScreenView: View {
     // MARK: Top bar
 
     private var topBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             circleButton("line.3.horizontal", action: { showMenu = true })
             circleButton("house", action: { inStory = false })
-            HStack(spacing: 6) {
-                Circle().fill(accent).frame(width: 7, height: 7)
-                Text(sceneName).font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-            }
-            .padding(.horizontal, 11).padding(.vertical, 7)
-            .background(Capsule().fill(Color.black.opacity(0.42)))
-            .overlay(Capsule().stroke(.white.opacity(0.1), lineWidth: 1))
-            Spacer(minLength: 4)
             HStack(spacing: 5) {
-                Text(avatarText).font(.footnote)
-                Text("Profile").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                Circle().fill(accent).frame(width: 6, height: 6)
+                Text(sceneName).font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                    .lineLimit(1).truncationMode(.tail)
             }
-            .padding(.leading, 4).padding(.trailing, 10).padding(.vertical, 5)
+            .padding(.horizontal, 9).padding(.vertical, 6)
+            .background(Capsule().fill(Color.black.opacity(0.45)))
+            .overlay(Capsule().stroke(.white.opacity(0.1), lineWidth: 1))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(-1)
+            HStack(spacing: 4) {
+                Text(avatarText).font(.caption2)
+                Text("Profile").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+            }
+            .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 5)
             .background(Capsule().fill(.white.opacity(0.08)))
             .overlay(Capsule().stroke(accent.opacity(0.6), lineWidth: 1))
             .onTapGesture { showSettings = true }
+            .fixedSize()
             circleButton("arrow.uturn.backward", action: { player.undo() }, disabled: busyNow || player.turns.count <= 1)
             PhotosPicker(selection: $photoItem, matching: .images) {
                 Image(systemName: "photo").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 32, height: 32)
+                    .frame(width: 30, height: 30)
                     .background(Circle().fill(Color.black.opacity(0.42)))
                     .overlay(Circle().stroke(.white.opacity(0.1), lineWidth: 1))
             }
             .buttonStyle(.plain)
             circleButton("arrow.clockwise", action: { player.regenerate(using: runner) }, disabled: busyNow || player.turns.count < 2)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.top, 6)
     }
 
     private func circleButton(_ name: String, action: @escaping () -> Void, disabled: Bool = false) -> some View {
         Button(action: action) {
             Image(systemName: name).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(disabled ? 0.4 : 0.9))
-                .frame(width: 32, height: 32)
+                .frame(width: 30, height: 30)
                 .background(Circle().fill(Color.black.opacity(0.42)))
                 .overlay(Circle().stroke(.white.opacity(0.1), lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(disabled)
+        .fixedSize()
     }
 
     // MARK: Calendar card + status chips
@@ -371,7 +396,7 @@ struct StoryScreenView: View {
             if let say = beat["player_say"] as? String, !say.isEmpty {
                 HStack {
                     Spacer(minLength: 36)
-                    Text(say)
+                    RevealText(text: say, speed: textSpeed)
                         .font(readerFont)
                         .foregroundStyle(.white.opacity(0.95))
                         .lineSpacing(4)
@@ -381,7 +406,7 @@ struct StoryScreenView: View {
                 }
             }
             if let narration = beat["narration"] as? String, !narration.isEmpty {
-                Text(attributedText(narration))
+                RevealText(text: narration, speed: textSpeed, markdown: true)
                     .font(readerFont)
                     .foregroundStyle(.white.opacity(0.84))
                     .lineSpacing(5)
@@ -394,8 +419,8 @@ struct StoryScreenView: View {
                     if !sp.isEmpty {
                         Text(sp).font(.footnote.weight(.bold)).foregroundStyle(accent)
                     }
-                    Text(dialogue)
-                        .font(.system(size: bodyPoint, weight: .semibold, design: fontDesign == "serif" ? .serif : (fontDesign == "rounded" ? .rounded : .default)))
+                    RevealText(text: dialogue, speed: textSpeed)
+                        .font(dialogueFont)
                         .foregroundStyle(.white)
                         .lineSpacing(4)
                         .textSelection(.enabled)
@@ -678,8 +703,55 @@ struct StoryScreenView: View {
         }
     }
 
-    private func attributedText(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+}
+
+/// Typewriter text that honours the "Text speed" setting (slow / normal / fast / instant).
+/// `instant` renders the full text right away; the others reveal characters over time.
+struct RevealText: View {
+    let text: String
+    let speed: String
+    var markdown: Bool = false
+    @State private var shown = 0
+
+    private var full: AttributedString {
+        if markdown,
+           let a = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
+            return a
+        }
+        return AttributedString(text)
+    }
+    private var charsPerSecond: Double {
+        switch speed {
+        case "slow": return 26
+        case "normal": return 55
+        case "fast": return 120
+        default: return 0
+        }
+    }
+    private func visible(_ a: AttributedString, _ count: Int) -> AttributedString {
+        if speed == "instant" || count >= a.characters.count { return a }
+        let n = max(0, min(count, a.characters.count))
+        let end = a.characters.index(a.startIndex, offsetBy: n)
+        return AttributedString(a[..<end])
+    }
+    var body: some View {
+        let f = full
+        let instant = speed == "instant"
+        Text(visible(f, instant ? Int.max : shown))
+            .task(id: text + "\u{1F}" + speed) {
+                if instant {
+                    shown = Int.max
+                    return
+                }
+                shown = 0
+                let total = f.characters.count
+                let step = max(1, Int((charsPerSecond / 30.0).rounded()))
+                while shown < total {
+                    try? await Task.sleep(nanoseconds: 33_000_000)
+                    if Task.isCancelled { break }
+                    shown = min(total, shown + step)
+                }
+            }
     }
 }
 

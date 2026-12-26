@@ -1,209 +1,605 @@
 import SwiftUI
+import PhotosUI
 import UIKit
 
+/// "Create your own story" — visual port of the PC creator form (index.html #custom-form):
+/// Story block + cover art, "You play / You talk to" cards, Opening scene,
+/// Story features and the sticky "Begin story →" footer.
 struct NewStoryView: View {
     @ObservedObject var library: LibraryStore
+    @ObservedObject private var images = ImageStore.shared
     let onCreated: ([String: Any]) -> Void
     @Environment(\.dismiss) private var dismiss
 
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
-    @State private var mode = 0
+    @AppStorage("lantern.pronouns") private var playerPronouns = ""
+    @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
+    @AppStorage("lantern.textEngine") private var textEngine = "phone"
 
-    // Custom story fields
-    @State private var title = ""
-    @State private var charName = ""
-    @State private var charRole = ""
-    @State private var charLook = ""
-    @State private var setting = ""
-    @State private var playerRole = ""
-    @State private var openingBrief = ""
-    @State private var tone = ""
-    @State private var styleIndex = 0
-    @State private var dice = true
-    @State private var phone = false
-    @State private var status = false
+    // Draft is remembered on the device for next time (like the PC creator).
+    @AppStorage("lantern.draft.title") private var title = ""
+    @AppStorage("lantern.draft.desc") private var summary = ""
+    @AppStorage("lantern.draft.tone") private var tone = ""
+    @AppStorage("lantern.draft.style") private var styleID = ""
+    @AppStorage("lantern.draft.playerRole") private var playerRole = ""
+    @AppStorage("lantern.draft.charName") private var charName = ""
+    @AppStorage("lantern.draft.charRole") private var charRole = ""
+    @AppStorage("lantern.draft.charLook") private var charLook = ""
+    @AppStorage("lantern.draft.setting") private var setting = ""
+    @AppStorage("lantern.draft.opening") private var openingBrief = ""
+    @AppStorage("lantern.draft.dice") private var dice = true
+    @AppStorage("lantern.draft.phone") private var phone = false
+    @AppStorage("lantern.draft.status") private var statusHUD = false
+    @AppStorage("lantern.draft.cover") private var coverRef = ""
+    @AppStorage("lantern.draft.bg") private var bgRef = ""
+    @AppStorage("lantern.draft.char") private var charRef = ""
+
+    @State private var coverItem: PhotosPickerItem?
+    @State private var bgItem: PhotosPickerItem?
+    @State private var charItem: PhotosPickerItem?
+    @State private var busyKind = ""
+    @State private var mediaMsg = ""
+    @State private var warning = ""
+
+    private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
+    private var youTint: Color { Color(red: 0.43, green: 0.66, blue: 1.0) }
+
+    private let tones: [(v: String, label: String)] = [
+        ("", "Auto \u{2014} fit the setting"),
+        ("Whimsical and warm", "Whimsical & warm"),
+        ("Dark, tense and dangerous", "Dark & tense"),
+        ("Romantic and yearning", "Romantic & yearning"),
+        ("Mysterious and uncanny", "Mysterious & uncanny"),
+        ("Action-packed and fast", "Action-packed"),
+        ("Cozy and comforting", "Cozy & comforting"),
+        ("Melancholy and bittersweet", "Melancholy & bittersweet"),
+    ]
+    private let pronounOptions = ["", "she/her", "he/him", "they/them", "it/its"]
+
+    private var currentStyle: [String: Any] {
+        if let hit = library.artStyles.first(where: { storyString($0["id"]) == styleID }) { return hit }
+        return library.artStyles.first ?? [:]
+    }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                lanternBg.ignoresSafeArea()
+        ZStack {
+            LanternBackdrop()
+            VStack(spacing: 0) {
+                header
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        Picker("Mode", selection: $mode) {
-                            Text("Starter stories").tag(0)
-                            Text("Custom story").tag(1)
+                        storyBlock
+                        youCard
+                        themCard
+                        openingBlock
+                        featuresBlock
+                        if !mediaMsg.isEmpty {
+                            Text(mediaMsg).font(.caption2).foregroundStyle(.white.opacity(0.7))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .pickerStyle(.segmented)
-
-                        HStack(spacing: 8) {
-                            Text("You play").font(.caption).foregroundStyle(.white.opacity(0.5))
-                            TextField("Your name", text: $playerName)
-                                .padding(9)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.08)))
-                                .foregroundStyle(.white)
-                                .textInputAutocapitalization(.words)
-                        }
-
-                        if mode == 0 {
-                            presetList
-                        } else {
-                            customForm
-                        }
+                        Text("Both characters, your images and these switches are remembered on this device for next time.")
+                            .font(.caption2).foregroundStyle(.white.opacity(0.45))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(16)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 6)
+                    .padding(.bottom, 24)
                 }
-            }
-            .navigationTitle("New story")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
+                .scrollDismissesKeyboard(.interactively)
+                footer
             }
         }
         .preferredColorScheme(.dark)
+        .onChange(of: coverItem) { _, item in Task { await picked(item, kind: "cover"); coverItem = nil } }
+        .onChange(of: bgItem) { _, item in Task { await picked(item, kind: "bg"); bgItem = nil } }
+        .onChange(of: charItem) { _, item in Task { await picked(item, kind: "char"); charItem = nil } }
     }
 
-    // MARK: Presets
-
-    private var presetList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if library.presets.isEmpty {
-                Text("No presets loaded yet. Sync from your PC to bring the 25 starter stories over.")
-                    .font(.footnote).foregroundStyle(.white.opacity(0.55))
+    private var header: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Create your own story").font(.title3.weight(.bold)).foregroundStyle(.white)
+                Text("Characters, art, features & model \u{2014} everything in one place")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
             }
-            ForEach(Array(library.presets.enumerated()), id: \.offset) { item in
-                presetCard(item.element)
+            Spacer(minLength: 8)
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(.white.opacity(0.1)))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    // MARK: Shared pieces
+
+    private func blockCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 11) { content() }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(LinearGradient(colors: [.white.opacity(0.06), .white.opacity(0.02)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+            )
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.09), lineWidth: 1))
+    }
+
+    private func blockHead(_ title: String, _ sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.subheadline.weight(.bold)).foregroundStyle(.white)
+            Text(sub).font(.caption2).foregroundStyle(.white.opacity(0.55))
+        }
+    }
+
+    private func fieldLabel(_ label: String, hint: String = "") -> some View {
+        HStack(spacing: 4) {
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.68))
+            if !hint.isEmpty {
+                Text(hint).font(.caption2).foregroundStyle(.white.opacity(0.42)).lineLimit(1)
             }
         }
     }
 
-    private func presetCard(_ p: [String: Any]) -> some View {
-        let pid = storyString(p["id"])
-        let title = storyString(p["title"])
-        let tagline = storyString(p["tagline"])
-        let char = p["character"] as? [String: Any] ?? [:]
-        let cname = storyString(char["name"])
-        let accent = Color(hex: storyString(p["accent"]))
-        let coverPath = library.coverFile(pid)?.path
-        let intro = library.introFor(presetID: pid, playerName: playerName)
-        let imgs = library.cachedPresetCharacter(presetID: pid)
-        return Button {
-            if let story = StoryLogic.makePresetStory(preset: p, playerName: playerName,
-                                                      introTurn: intro?.turn, introBg: intro?.bg ?? "",
-                                                      characterImages: imgs) {
-                onCreated(story)
-                dismiss()
-            }
-        } label: {
-            HStack(spacing: 12) {
-                coverThumb(coverPath: coverPath, accent: accent)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    if !tagline.isEmpty {
-                        Text(tagline).font(.caption).foregroundStyle(.white.opacity(0.55)).lineLimit(2)
-                    }
-                    if !cname.isEmpty {
-                        Text("with \(cname)").font(.caption2.weight(.medium)).foregroundStyle(accent)
-                    }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.white.opacity(0.3))
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.05)))
+    private func textInput(_ placeholder: String, text: Binding<String>, lines: Int = 1) -> some View {
+        TextField(placeholder, text: text, axis: lines > 1 ? Axis.vertical : Axis.horizontal)
+            .lineLimit(lines > 1 ? 1...max(lines, 2) : 1...1)
+            .font(.footnote)
+            .padding(.horizontal, 10).padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1), lineWidth: 1))
+            .foregroundStyle(.white)
+            .textInputAutocapitalization(lines > 1 ? .sentences : .words)
+    }
+
+    private func menuBox<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 4) {
+            content()
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 10).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1), lineWidth: 1))
+    }
+
+    // MARK: Media tiles
+
+    private func wideTile(ref: String, kind: String, emptyTitle: String, emptySub: String) -> some View {
+        Color.clear
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .overlay(tileContent(ref: ref, kind: kind, emptyTitle: emptyTitle, emptySub: emptySub))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.1), lineWidth: 1))
+    }
+
+    private func portraitTile(ref: String, kind: String) -> some View {
+        ZStack {
+            tileContent(ref: ref, kind: kind, emptyTitle: "Character art", emptySub: "Upload or paint")
+        }
+        .frame(width: 96, height: 128)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.1), lineWidth: 1))
     }
 
     @ViewBuilder
-    private func coverThumb(coverPath: String?, accent: Color) -> some View {
-        if let coverPath, let img = UIImage(contentsOfFile: coverPath) {
+    private func tileContent(ref: String, kind: String, emptyTitle: String, emptySub: String) -> some View {
+        if let img = ImageStore.uiImage(ref: ref) {
             Image(uiImage: img).resizable().scaledToFill()
-                .frame(width: 72, height: 52).clipShape(RoundedRectangle(cornerRadius: 9))
         } else {
-            RoundedRectangle(cornerRadius: 9)
-                .fill(accent.opacity(0.25))
-                .frame(width: 72, height: 52)
-                .overlay(Image(systemName: "sparkles").foregroundStyle(accent))
-        }
-    }
-
-    // MARK: Custom
-
-    private var customForm: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            labeledField("Title", placeholder: "Story title", text: $title)
-            labeledField("Lead character's name", placeholder: "e.g. Maren", text: $charName)
-            labeledField("Who they are", placeholder: "personality, role in the world…", text: $charRole, lines: 3)
-            labeledField("Their look", placeholder: "age, hair, eyes, outfit, colours (optional)", text: $charLook, lines: 2)
-            labeledField("Setting / premise", placeholder: "Where and when does the story open?", text: $setting, lines: 4)
-            labeledField("Who you play", placeholder: "a traveler who just arrived", text: $playerRole, lines: 2)
-            labeledField("Opening brief (optional)", placeholder: "What should the opening scene set up?", text: $openingBrief, lines: 2)
-            labeledField("Tone (optional)", placeholder: "e.g. cozy mystery, dark fantasy", text: $tone)
-            stylePicker
-            featureToggles
-            Button {
-                createCustom()
-            } label: {
-                Text("Create story").fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 12)
+            VStack(spacing: 3) {
+                Text(emptyTitle).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
+                Text(emptySub).font(.caption2).foregroundStyle(.white.opacity(0.48))
+                    .multilineTextAlignment(.center)
             }
-            .buttonStyle(.borderedProminent).tint(lanternAccent).foregroundStyle(.black)
+            .padding(6)
+        }
+        if busyKind == kind {
+            Color.black.opacity(0.6)
+            VStack(spacing: 6) {
+                ProgressView().tint(.white)
+                Text("Painting\u{2026}").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+            }
         }
     }
 
-    private var stylePicker: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("ART STYLE").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(Array(library.artStyles.enumerated()), id: \.offset) { item in
-                        let idx = item.offset
-                        Button {
-                            styleIndex = idx
-                        } label: {
-                            Text(storyString(item.element["label"]))
-                                .font(.caption.weight(.medium))
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(Capsule().fill(styleIndex == idx ? lanternAccent.opacity(0.25) : Color.white.opacity(0.06)))
-                                .foregroundStyle(styleIndex == idx ? lanternAccent : .white.opacity(0.7))
+    private func actionButton(_ label: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(disabled ? 0.4 : 0.92))
+                .frame(maxWidth: .infinity).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+    }
+
+    private func mediaActions(kind: String, item: Binding<PhotosPickerItem?>, ref: Binding<String>, fill: String) -> some View {
+        HStack(spacing: 6) {
+            PhotosPicker(selection: item, matching: .images) {
+                Text("Upload\u{2026}").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.92))
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+            .disabled(!busyKind.isEmpty)
+            actionButton("Paint with AI", disabled: !busyKind.isEmpty) {
+                Task { await paint(kind: kind, fill: fill) }
+            }
+            if !ref.wrappedValue.isEmpty {
+                Button { ref.wrappedValue = "" } label: {
+                    Text("Remove").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
+                        .padding(.horizontal, 10).padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.05)))
+                }
+                .buttonStyle(.plain)
+                .disabled(!busyKind.isEmpty)
+            }
+        }
+    }
+
+    // MARK: Story block
+
+    private var storyBlock: some View {
+        blockCard {
+            blockHead("Story", "Title, hook & cover art")
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    fieldLabel("Title", hint: "optional \u{2014} defaults to their name")
+                    textInput("e.g. Fog on the Old Pier", text: $title)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    fieldLabel("Art style")
+                    Menu {
+                        ForEach(Array(library.artStyles.enumerated()), id: \.offset) { item in
+                            Button(storyString(item.element["label"])) { styleID = storyString(item.element["id"]) }
                         }
-                        .buttonStyle(.plain)
+                    } label: {
+                        menuBox {
+                            Text(storyString(currentStyle["label"]).isEmpty ? "Art style" : storyString(currentStyle["label"]))
+                                .font(.footnote.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                        }
                     }
                 }
+                .frame(width: 128)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                fieldLabel("Short description", hint: "shown on the story card & details page")
+                textInput("One or two lines that hook a reader\u{2026}", text: $summary, lines: 2)
+            }
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    fieldLabel("Tone", hint: "optional")
+                    Menu {
+                        ForEach(tones, id: \.v) { t in
+                            Button(t.label) { tone = t.v }
+                        }
+                    } label: {
+                        menuBox {
+                            Text(tones.first(where: { $0.v == tone })?.label ?? tones[0].label)
+                                .font(.footnote.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    fieldLabel("Story model")
+                    Menu {
+                        Button("Auto \u{2014} this phone (on-device)") { textEngine = "phone" }
+                        Button("PC over Wi-Fi") { textEngine = "pc" }
+                    } label: {
+                        menuBox {
+                            Text(textEngine == "pc" ? "PC over Wi-Fi" : "Auto \u{2014} this phone")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                        }
+                    }
+                }
+                .frame(width: 122)
+            }
+            Text(textEngine == "pc" ? "Beats are written by your PC's model over Wi-Fi; falls back to the phone if the PC is off."
+                                    : "Beats are written on this phone with the downloaded model. Pick PC over Wi-Fi for speed at home.")
+                .font(.caption2).foregroundStyle(.white.opacity(0.5))
+            wideTile(ref: coverRef, kind: "cover", emptyTitle: "Cover art", emptySub: "16:9 \u{00B7} shown in your library")
+            mediaActions(kind: "cover", item: $coverItem, ref: $coverRef, fill: "a moody lantern-lit scene that hints at a story about to begin")
+        }
+    }
+
+    // MARK: Character cards
+
+    private var youCard: some View {
+        blockCard {
+            HStack(alignment: .center) {
+                Text("Your character").font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                Spacer()
+                Text("YOU PLAY").font(.system(size: 9, weight: .bold)).tracking(1.1)
+                    .foregroundStyle(youTint)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Capsule().fill(youTint.opacity(0.12)))
+                    .overlay(Capsule().stroke(youTint.opacity(0.4), lineWidth: 1))
+            }
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    fieldLabel("Name")
+                    textInput("e.g. Rowan Ashby", text: $playerName)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    fieldLabel("Pronouns")
+                    Menu {
+                        ForEach(pronounOptions, id: \.self) { p in
+                            Button(p.isEmpty ? "unspecified" : p) { playerPronouns = p }
+                        }
+                    } label: {
+                        menuBox {
+                            Text(playerPronouns.isEmpty ? "unspecified" : playerPronouns)
+                                .font(.footnote.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                        }
+                    }
+                }
+                .frame(width: 116)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                fieldLabel("Who are you?")
+                textInput("Background, personality, what you're carrying, what you want\u{2026}", text: $playerRole, lines: 3)
             }
         }
-    }
-
-    private var featureToggles: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("FEATURES").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
-            Toggle("Dice luck checks", isOn: $dice).tint(lanternAccent).font(.footnote)
-            Toggle("Phone messages", isOn: $phone).tint(lanternAccent).font(.footnote)
-            Toggle("Status HUD", isOn: $status).tint(lanternAccent).font(.footnote)
+        .overlay(alignment: .topLeading) {
+            LinearGradient(colors: [youTint.opacity(0.9), .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: 150, height: 2).clipShape(Capsule())
+                .padding(.leading, 16).padding(.top, 1)
         }
     }
 
-    private func labeledField(_ label: String, placeholder: String, text: Binding<String>, lines: Int = 1) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label.uppercased()).font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.45))
-            TextField(placeholder, text: text, axis: lines > 1 ? Axis.vertical : Axis.horizontal)
-                .lineLimit(lines > 1 ? 1...lines : 1...1)
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
-                .foregroundStyle(.white)
-                .textInputAutocapitalization(.sentences)
+    private var themCard: some View {
+        blockCard {
+            HStack(alignment: .center) {
+                Text("The character you meet").font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                Spacer()
+                Text("YOU TALK TO").font(.system(size: 9, weight: .bold)).tracking(1.1)
+                    .foregroundStyle(accent)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Capsule().fill(accent.opacity(0.14)))
+                    .overlay(Capsule().stroke(accent.opacity(0.45), lineWidth: 1))
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                fieldLabel("Name")
+                textInput("e.g. Wren", text: $charName)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                fieldLabel("Who are they?")
+                textInput("Personality, voice, quirks, secrets, how they treat you\u{2026}", text: $charRole, lines: 3)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                fieldLabel("Appearance", hint: "optional \u{2014} guides painted sprites")
+                textInput("e.g. silver hair, patched coastguard coat, sharp grey eyes", text: $charLook, lines: 2)
+            }
+            HStack(alignment: .top, spacing: 10) {
+                portraitTile(ref: charRef, kind: "char")
+                VStack(spacing: 6) {
+                    mediaActions(kind: "char", item: $charItem, ref: $charRef, fill: "a mysterious stranger")
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            LinearGradient(colors: [accent.opacity(0.9), .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: 150, height: 2).clipShape(Capsule())
+                .padding(.leading, 16).padding(.top, 1)
         }
     }
 
-    private func createCustom() {
-        let style = styleIndex < library.artStyles.count ? library.artStyles[styleIndex] : [:]
+    // MARK: Opening scene
+
+    private var openingBlock: some View {
+        blockCard {
+            blockHead("Opening scene", "The first beat the local model writes")
+            VStack(alignment: .leading, spacing: 4) {
+                fieldLabel("Where and when does it begin? What\u{2019}s happening?")
+                textInput("Where and when does the story begin? What's happening right now?", text: $setting, lines: 3)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                fieldLabel("Opening cue", hint: "optional \u{2014} a better intro")
+                textInput("How should the first scene play out? e.g. Start mid-storm with a stranger pulling you out of the water.", text: $openingBrief, lines: 2)
+            }
+            wideTile(ref: bgRef, kind: "bg", emptyTitle: "Opening background", emptySub: "Painted from the scene text or upload your own")
+            mediaActions(kind: "bg", item: $bgItem, ref: $bgRef, fill: "the opening scene of a visual novel")
+        }
+    }
+
+    // MARK: Story features
+
+    private var featuresBlock: some View {
+        blockCard {
+            blockHead("Story features", "Switch on the extras that appear while you play")
+            featureRow("Luck checks", "Dice appear only at moments where luck decides the outcome \u{2014} never a button you can press yourself", isOn: $dice)
+            featureRow("Phone messages", "A virtual phone: your character texts you between beats, and you can text back", isOn: $phone)
+            featureRow("Status window", "A small HUD tracking location, time, weather, money & condition", isOn: $statusHUD)
+        }
+    }
+
+    private func featureRow(_ title: String, _ sub: String, isOn: Binding<Bool>) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.92))
+                Text(sub).font(.caption2).foregroundStyle(.white.opacity(0.5)).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            Toggle("", isOn: isOn).labelsHidden().tint(Color(red: 0.2, green: 0.78, blue: 0.35))
+        }
+        .padding(.horizontal, 11).padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 13).fill(.white.opacity(0.045)))
+        .overlay(RoundedRectangle(cornerRadius: 13).stroke(.white.opacity(0.06), lineWidth: 1))
+    }
+
+    // MARK: Footer
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !warning.isEmpty {
+                Text(warning).font(.caption2).foregroundStyle(lanternRed)
+            }
+            HStack(spacing: 10) {
+                Button { dismiss() } label: {
+                    Text("Cancel").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.82))
+                        .padding(.horizontal, 16).padding(.vertical, 11)
+                        .background(Capsule().fill(.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                Button { create() } label: {
+                    Text("Begin story \u{2192}").font(.footnote.weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 22).padding(.vertical, 12)
+                        .background(Capsule().fill(LinearGradient(colors: [accent, accent.opacity(0.72)],
+                                                                  startPoint: .topLeading, endPoint: .bottomTrailing)))
+                        .overlay(Capsule().stroke(.white.opacity(0.2), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(!busyKind.isEmpty)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 8).padding(.bottom, 10)
+        .background(Color(red: 0.09, green: 0.08, blue: 0.12).opacity(0.96))
+    }
+
+    // MARK: Create
+
+    private func create() {
+        warning = ""
+        let pn = playerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cn = charName.trimmingCharacters(in: .whitespacesAndNewlines)
+        var missing: [String] = []
+        if pn.isEmpty { missing.append("your name") }
+        if playerRole.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { missing.append("who you are") }
+        if cn.isEmpty { missing.append("their name") }
+        if charRole.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { missing.append("who they are") }
+        if setting.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { missing.append("the opening scene") }
+        guard missing.isEmpty else {
+            warning = "Fill in " + missing.joined(separator: ", ") + " first."
+            return
+        }
+        let style = currentStyle
+        let acc = storyString(style["accent"])
         let story = StoryLogic.makeCustomStory(
             title: title, premise: setting, charName: charName, charRole: charRole,
-            playerName: playerName, playerRole: playerRole,
+            playerName: pn, playerRole: playerRole,
             artStyleID: storyString(style["id"]), artStylePrompt: storyString(style["prompt"]),
-            accent: storyString(style["accent"]), palette: (style["palette"] as? [String]) ?? [],
-            description: "", tone: tone, openingBrief: openingBrief, characterLook: charLook,
-            features: ["dice": dice, "phone": phone, "status": status])
+            accent: acc.isEmpty ? "#e8b063" : acc,
+            palette: (style["palette"] as? [String]) ?? [],
+            description: summary, tone: tone, openingBrief: openingBrief, characterLook: charLook,
+            features: ["dice": dice, "phone": phone, "status": statusHUD],
+            playerPronouns: playerPronouns,
+            coverImage: coverRef, backgroundImage: bgRef, characterImage: charRef)
         onCreated(story)
         dismiss()
+    }
+
+    // MARK: Media upload / AI draft painting
+
+    private func picked(_ item: PhotosPickerItem?, kind: String) async {
+        guard let item, busyKind.isEmpty else { return }
+        busyKind = kind
+        mediaMsg = ""
+        defer { busyKind = "" }
+        guard let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) else {
+            mediaMsg = "Couldn't read that photo."
+            return
+        }
+        let sized: UIImage
+        switch kind {
+        case "cover": sized = prepared(img, maxW: 1280, maxH: 720)
+        case "bg": sized = prepared(img, maxW: 1920, maxH: 1080)
+        default: sized = prepared(img, maxW: 768, maxH: 1024)
+        }
+        if let ref = await upload(sized, kind: kind) {
+            setRef(kind, ref)
+        } else {
+            mediaMsg = "Couldn't save that image. Try a smaller one."
+        }
+    }
+
+    /// Opaque (white-backed) downscale so PNG/HEIC photos and transparent sprites both upload cleanly.
+    private func prepared(_ img: UIImage, maxW: CGFloat, maxH: CGFloat) -> UIImage {
+        let w = img.size.width, h = img.size.height
+        guard w > 0, h > 0 else { return img }
+        let scale = min(1.0, min(maxW / w, maxH / h))
+        let nw = max(1, Int((w * scale).rounded())), nh = max(1, Int((h * scale).rounded()))
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        fmt.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: nw, height: nh), format: fmt).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: nw, height: nh))
+            img.draw(in: CGRect(x: 0, y: 0, width: nw, height: nh))
+        }
+    }
+
+    private func upload(_ img: UIImage, kind: String) async -> String? {
+        guard let png = img.pngData() else { return nil }
+        if images.canPaint {
+            let dataURL = "data:image/png;base64," + png.base64EncodedString()
+            if let r = try? await images.pcPost("api/upload", ["kind": kind, "data_url": dataURL], timeout: 90),
+               StoryLogic.boolVal(r["ok"]), let url = r["url"] as? String, !url.isEmpty {
+                _ = await images.downloadRef(url)
+                return url
+            }
+        }
+        // PC offline: keep the image on the phone (same /media/... scheme).
+        let sub = kind == "cover" ? "covers" : (kind == "char" ? "characters" : "")
+        return images.saveImageData(png, ext: "png", subdir: sub)
+    }
+
+    private func setRef(_ kind: String, _ ref: String) {
+        switch kind {
+        case "cover": coverRef = ref
+        case "bg": bgRef = ref
+        default: charRef = ref
+        }
+    }
+
+    private func paint(kind: String, fill: String) async {
+        guard busyKind.isEmpty else { return }
+        guard images.canPaint else {
+            mediaMsg = "Connect to your PC first (Sync from PC on the start screen) so Lantern can paint with AI."
+            return
+        }
+        busyKind = kind
+        mediaMsg = ""
+        defer { busyKind = "" }
+        let style = currentStyle
+        var body: [String: Any] = ["style_id": storyString(style["id"])]
+        var path = ""
+        switch kind {
+        case "cover":
+            let bits = [title, summary, setting].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            body["prompt"] = bits.isEmpty ? fill : bits.joined(separator: ", ")
+            path = "api/cover/draft"
+        case "bg":
+            let st = setting.trimmingCharacters(in: .whitespacesAndNewlines)
+            let ob = openingBrief.trimmingCharacters(in: .whitespacesAndNewlines)
+            body["prompt"] = [st.isEmpty ? fill : st, ob].filter { !$0.isEmpty }.joined(separator: ". ")
+            path = "api/background/draft"
+        default:
+            let cn = charName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cr = charRole.trimmingCharacters(in: .whitespacesAndNewlines)
+            body["name"] = cn.isEmpty ? "The Stranger" : cn
+            body["role"] = cr.isEmpty ? fill : cr
+            body["look"] = charLook
+            path = "api/character/draft"
+        }
+        for (k, v) in images.selectedModels() { body[k] = v }
+        do {
+            let r = try await images.pcPost(path, body, timeout: 700)
+            if StoryLogic.boolVal(r["ok"]), let url = r["url"] as? String, !url.isEmpty {
+                _ = await images.downloadRef(url)
+                setRef(kind, url)
+            } else {
+                let e = StoryLogic.str(r["error"])
+                mediaMsg = e.isEmpty ? "Your PC couldn't paint that right now." : e
+            }
+        } catch {
+            mediaMsg = "Couldn't reach your PC to paint."
+        }
     }
 }

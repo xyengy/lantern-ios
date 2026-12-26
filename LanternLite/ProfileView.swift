@@ -2,7 +2,7 @@ import SwiftUI
 import PhotosUI
 import UIKit
 
-/// Visual port of the PC "Your profile" dialog: identity card + accordion of cards.
+/// Visual port of the PC "Your profile" dialog (screenshots 1-6): identity card + accordion tiles.
 struct ProfileView: View {
     @ObservedObject var library: LibraryStore
     @ObservedObject var store: ModelStore
@@ -11,14 +11,17 @@ struct ProfileView: View {
     @StateObject private var onDevice = OnDeviceImageEngine.shared
     @Environment(\.dismiss) private var dismiss
 
-    @AppStorage("lantern.theme") private var theme = "glass"
     @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
     @AppStorage("lantern.fontSize") private var fontSize = 16.0
-    @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.72
-    @AppStorage("lantern.fontDesign") private var fontDesign = "default"
+    @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.35
+    @AppStorage("lantern.fontDesign") private var fontDesign = "bold"
+    @AppStorage("lantern.textSize") private var textSize = "medium"
+    @AppStorage("lantern.textSpeed") private var textSpeed = "instant"
+    @AppStorage("lantern.mood") private var mood = "dusk"
+    @AppStorage("lantern.theme") private var theme = "glass"
     @AppStorage("lantern.inputAssist") private var inputAssist = false
     @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
-    @AppStorage("lantern.autoAdvancedBg") private var autoAdvancedBg = true
+    @AppStorage("lantern.autoAdvancedBg") private var autoAdvancedBg = false
     @AppStorage("lantern.autoCharacters") private var autoCharacters = true
     @AppStorage("lantern.showChoices") private var showChoices = true
     @AppStorage("lantern.storyColors") private var storyColors = true
@@ -27,13 +30,27 @@ struct ProfileView: View {
     @AppStorage("lantern.pronouns") private var pronouns = ""
     @AppStorage("lantern.avatar") private var avatar = "\u{1F98A}"
     @AppStorage("lantern.textEngine") private var textEngine = "phone"
+    @AppStorage("lantern.selectedUnet") private var selUnet = ""
+    @AppStorage("lantern.selectedClip") private var selClip = ""
+    @AppStorage("lantern.selectedVae") private var selVae = ""
 
     @State private var openTile = ""
     @State private var engineMsg = ""
     @State private var showClearConfirm = false
     @State private var showModelList = false
+    @State private var pullName = ""
+    @State private var pullMsg = ""
+    @State private var comfyOn = false
+    @State private var aboutInfo: [String: Any] = [:]
+    @State private var updateMsg = ""
+    @State private var passCurrent = ""
+    @State private var passNew = ""
+    @State private var passMsg = ""
+    @State private var copiedMsg = ""
+    @State private var exportURL: URL?
+    @State private var ioLoaded = false
 
-    // My character (persona roster)
+    // My character
     @State private var personas: [[String: String]] = []
     @State private var activeID = ""
     @State private var charName = ""
@@ -44,18 +61,29 @@ struct ProfileView: View {
     @State private var loadedPersonas = false
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
-    private let swatches = ["#805bf1", "#f0a75a", "#ff7a9c", "#9fd67a", "#a99bff", "#6fc3ff", "#ffd166"]
+    private let swatches = ["#ec6a9a", "#f0a75a", "#9bd47a", "#6fd6c3", "#6fa8f0", "#8f6cf0"]
     private let avatars = ["\u{1F98A}", "\u{1F431}", "\u{1F9D1}\u{200D}\u{1F3A4}", "\u{1F409}", "\u{1F319}", "\u{2B50}", "\u{1F3EE}", "\u{1F525}", "\u{1F43A}", "\u{1F3AD}", "\u{1F989}", "\u{1F9D9}"]
     private let pronounOptions = ["", "he/him", "she/her", "they/them", "he/they", "she/they"]
-
+    private let moods: [(id: String, label: String, color: Color)] = [
+        ("dusk", "Dusk", Color(red: 0.42, green: 0.3, blue: 0.75)),
+        ("ember", "Ember", Color(red: 0.62, green: 0.28, blue: 0.2)),
+        ("forest", "Forest", Color(red: 0.16, green: 0.38, blue: 0.28)),
+        ("ocean", "Ocean", Color(red: 0.12, green: 0.3, blue: 0.45)),
+        ("ink", "Ink", Color(red: 0.08, green: 0.1, blue: 0.2)),
+        ("gray", "Gray", Color(white: 0.28)),
+        ("black", "Black", Color.black),
+    ]
     private let tiles: [(id: String, title: String, sub: String)] = [
-        ("character", "My character", "Your personal roster \u{2014} save several characters, each with pronouns and a portrait"),
+        ("character", "My character", "Your personal roster \u{2014} save several characters, e"),
         ("ai", "AI Settings", "Model, speed, scenes & characters"),
         ("interface", "Interface", "Colours, mood, fonts, box opacity & live preview"),
         ("image", "Image engine", "ComfyUI diffusion model, text encoder & VAE"),
         ("data", "Data & stats", "Saved stories, cached images & export"),
         ("about", "About & updates", "Version, components & check for updates"),
     ]
+    private var visibleTiles: [(id: String, title: String, sub: String)] {
+        tiles.filter { $0.id != openTile }
+    }
 
     private static var profileDir: URL {
         let d = ImageStore.docs.appendingPathComponent("profile", isDirectory: true)
@@ -65,90 +93,107 @@ struct ProfileView: View {
 
     var body: some View {
         ZStack {
-            LanternBackdrop()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    header
-                    identityCard
-                    if !openTile.isEmpty { expandedCard }
-                    tileGrid
-                    footer
+            LanternBackdrop(mood: mood)
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Your profile").font(.title3.weight(.bold)).foregroundStyle(.white)
+                    Spacer()
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(.white.opacity(0.1)))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .padding(16)
-                .padding(.bottom, 30)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        identityCard
+                        if !openTile.isEmpty { expandedCard }
+                        tileGrid
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 16)
+                }
+
+                footer
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color(red: 0.09, green: 0.08, blue: 0.12).opacity(0.96))
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear { loadPersonas() }
+        .onAppear {
+            loadPersonas()
+            if !ioLoaded {
+                ioLoaded = true
+                Task {
+                    await images.fetchImageOptions()
+                    await fetchAbout()
+                }
+            }
+        }
         .onChange(of: portraitItem) { _, item in loadPortrait(item) }
         .onChange(of: profilePhotoItem) { _, item in loadProfilePhoto(item) }
     }
 
-    private var header: some View {
-        HStack {
-            Text("Your profile").font(.title3.weight(.bold)).foregroundStyle(.white)
-            Spacer()
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.85))
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(.white.opacity(0.09)))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close profile")
-        }
-        .padding(.top, 6)
+    private var panelBg: some View {
+        RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.055))
     }
 
-    // MARK: Identity
+    // MARK: Identity card
 
     private var identityCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                avatarCircle(size: 64, fontSize: 30)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Name stories call you by default")
-                        .font(.caption2).foregroundStyle(.white.opacity(0.55))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                avatarCircle(size: 52, fontSize: 26)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Name stories call you by default").font(.caption2).foregroundStyle(.white.opacity(0.6))
                     TextField("Your name", text: $playerName)
                         .textInputAutocapitalization(.words)
-                        .padding(.horizontal, 12).padding(.vertical, 11)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.75), lineWidth: 1.5))
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.8), lineWidth: 1.2))
                         .foregroundStyle(.white)
-                        .onChange(of: playerName) { _, v in syncActivePersona() }
+                        .onChange(of: playerName) { _, _ in syncActivePersona() }
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Your pronouns").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Your pronouns").font(.caption2).foregroundStyle(.white.opacity(0.6))
                     Menu {
                         ForEach(pronounOptions, id: \.self) { p in
                             Button(p.isEmpty ? "None" : p) { pronouns = p; syncActivePersona() }
                         }
                     } label: {
                         HStack {
-                            Text(pronouns.isEmpty ? "Pronouns" : pronouns).font(.footnote).foregroundStyle(.white)
+                            Text(pronouns.isEmpty ? "Pronouns" : pronouns).font(.footnote.weight(.semibold)).foregroundStyle(.white)
                             Spacer()
-                            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
                         }
-                        .padding(.horizontal, 11).padding(.vertical, 11)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .padding(.horizontal, 9).padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1), lineWidth: 1))
                     }
                 }
-                .frame(width: 120)
+                .frame(width: 104)
             }
             Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-            Text("PROFILE PICTURE").font(.caption2.weight(.semibold)).tracking(1.0).foregroundStyle(.white.opacity(0.5))
+            Text("PROFILE PICTURE").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.5))
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 7) {
                     ForEach(avatars, id: \.self) { a in
                         Button {
                             avatar = a
                         } label: {
-                            Text(a).font(.body)
-                                .frame(width: 36, height: 36)
-                                .background(Circle().fill(.white.opacity(0.07)))
-                                .overlay(Circle().stroke(avatar == a ? accent : .clear, lineWidth: 2.5))
+                            Text(a).font(.footnote)
+                                .frame(width: 30, height: 30)
+                                .background(Circle().fill(.white.opacity(0.08)))
+                                .overlay(Circle().stroke(avatar == a ? accent : .clear, lineWidth: 2))
                         }
                         .buttonStyle(.plain)
                     }
@@ -156,25 +201,24 @@ struct ProfileView: View {
             }
             HStack(spacing: 8) {
                 PhotosPicker(selection: $profilePhotoItem, matching: .images) {
-                    Text("Upload photo\u{2026}").font(.footnote.weight(.semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(Capsule().fill(.white.opacity(0.08)))
+                    Text("Upload photo\u{2026}").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Capsule().fill(.white.opacity(0.09)))
                 }
                 .buttonStyle(.plain)
                 Button {
-                    let initial = playerName.trimmingCharacters(in: .whitespaces)
-                    avatar = initial.isEmpty ? "T" : String(initial.prefix(1)).uppercased()
+                    let t = playerName.trimmingCharacters(in: .whitespaces)
+                    avatar = t.isEmpty ? "T" : String(t.prefix(1)).uppercased()
                 } label: {
-                    Text("Use initial").font(.footnote.weight(.semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(Capsule().fill(.white.opacity(0.08)))
+                    Text("Use initial").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Capsule().fill(.white.opacity(0.09)))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 20).fill(.white.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.09), lineWidth: 1))
+        .padding(12)
+        .background(panelBg)
     }
 
     @ViewBuilder
@@ -188,7 +232,7 @@ struct ProfileView: View {
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
                 .background(Circle().fill(
-                    LinearGradient(colors: [accent, accent.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+                    LinearGradient(colors: [accent, accent.opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing)))
         }
     }
 
@@ -215,77 +259,73 @@ struct ProfileView: View {
         }
     }
 
-    // MARK: Tiles
+    // MARK: Tile grid
 
     private var tileGrid: some View {
-        let cols = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-        return LazyVGrid(columns: cols, spacing: 10) {
-            ForEach(Array(tiles.enumerated()), id: \.offset) { item in
-                tileButton(id: item.element.id, title: item.element.title, sub: item.element.sub)
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            ForEach(Array(visibleTiles.enumerated()), id: \.offset) { item in
+                tileButton(item.element)
             }
         }
     }
 
-    private func tileButton(id: String, title: String, sub: String) -> some View {
-        let active = openTile == id
-        return Button {
-            withAnimation(.easeInOut(duration: 0.18)) {
-                openTile = active ? "" : id
-            }
+    private func tileButton(_ t: (id: String, title: String, sub: String)) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.18)) { openTile = t.id }
         } label: {
-            HStack(alignment: .center, spacing: 8) {
+            HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
-                    Text(sub).font(.caption2).foregroundStyle(.white.opacity(0.5)).lineLimit(2)
+                    Text(t.title).font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                    Text(t.sub).font(.caption2).foregroundStyle(.white.opacity(0.55)).lineLimit(2)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: active ? "chevron.down" : "chevron.right")
-                    .font(.caption.weight(.semibold)).foregroundStyle(accent.opacity(active ? 1 : 0.55))
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.5))
             }
             .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 14).fill(active ? accent.opacity(0.14) : .white.opacity(0.05)))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(active ? accent.opacity(0.5) : .white.opacity(0.08), lineWidth: 1))
+            .frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
+            .background(panelBg)
         }
         .buttonStyle(.plain)
     }
 
     @ViewBuilder
     private var expandedCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(openTitle).font(.headline.weight(.bold)).foregroundStyle(.white)
-                Spacer()
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) { openTile = "" }
-                } label: {
-                    Image(systemName: "chevron.up").font(.footnote.weight(.semibold)).foregroundStyle(accent)
-                        .frame(width: 30, height: 30)
+        let meta = tiles.first { $0.id == openTile } ?? tiles[0]
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) { openTile = "" }
+            } label: {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(meta.title).font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                        Text(meta.sub).font(.caption).foregroundStyle(.white.opacity(0.55))
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(accent)
+                        .padding(.top, 2)
                 }
-                .buttonStyle(.plain)
+                .padding(12)
+                .contentShape(Rectangle())
             }
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-            switch openTile {
-            case "character": characterPanel
-            case "ai": aiPanel
-            case "interface": interfacePanel
-            case "image": imagePanel
-            case "data": dataPanel
-            default: aboutPanel
+            .buttonStyle(.plain)
+            Rectangle().fill(accent.opacity(0.55)).frame(height: 1)
+            VStack(alignment: .leading, spacing: 11) {
+                switch openTile {
+                case "character": characterPanel
+                case "ai": aiPanel
+                case "interface": interfacePanel
+                case "image": imagePanel
+                case "data": dataPanel
+                default: aboutPanel
+                }
             }
+            .padding(12)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+        .background(panelBg)
     }
 
-    private var openTitle: String {
-        (tiles.first { $0.id == openTile })?.title ?? ""
-    }
-
-    // MARK: My character (matches PC: roster chips, portrait tile, name/pronouns, description)
+    // MARK: My character (screenshot 1)
 
     private func loadPersonas() {
         guard !loadedPersonas else { return }
@@ -357,7 +397,6 @@ struct ProfileView: View {
         playerName = charName
         pronouns = charPronouns
         savePersonas()
-        _ = id
     }
 
     private func personaImage(_ p: [String: String]) -> UIImage? {
@@ -384,50 +423,46 @@ struct ProfileView: View {
     }
 
     private var characterPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(personas, id: \.self) { p in
-                        let pid = p["id"] ?? ""
-                        let active = pid == activeID
-                        Button {
-                            selectPersona(pid)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(String((p["name"] ?? "?").prefix(1)).uppercased())
-                                    .font(.caption.weight(.bold)).foregroundStyle(.white)
-                                    .frame(width: 22, height: 22)
-                                    .background(Circle().fill(active ? accent : .white.opacity(0.25)))
-                                Text(p["name"] ?? "").font(.footnote.weight(.semibold))
-                                    .foregroundStyle(active ? accent : .white.opacity(0.85)).lineLimit(1)
-                                if active && personas.count > 1 {
-                                    Button {
-                                        deletePersona(pid)
-                                    } label: {
-                                        Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
-                                            .foregroundStyle(accent)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        ForEach(personas, id: \.self) { p in
+                            let pid = p["id"] ?? ""
+                            let active = pid == activeID
+                            Button {
+                                selectPersona(pid)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text(String((p["name"] ?? "?").prefix(1)).uppercased())
+                                        .font(.caption2.weight(.bold)).foregroundStyle(.white)
+                                        .frame(width: 20, height: 20)
+                                        .background(Circle().fill(active ? accent : .white.opacity(0.25)))
+                                    Text(p["name"] ?? "").font(.caption.weight(.semibold))
+                                        .foregroundStyle(active ? accent : .white.opacity(0.85)).lineLimit(1)
+                                    if active && personas.count > 1 {
+                                        Button {
+                                            deletePersona(pid)
+                                        } label: {
+                                            Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(accent)
+                                        }
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
                                 }
+                                .padding(.horizontal, 9).padding(.vertical, 5)
+                                .background(Capsule().fill(active ? accent.opacity(0.18) : .white.opacity(0.06)))
+                                .overlay(Capsule().stroke(active ? accent : .white.opacity(0.12), lineWidth: active ? 1.5 : 1))
                             }
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(Capsule().fill(active ? accent.opacity(0.18) : .white.opacity(0.05)))
-                            .overlay(Capsule().stroke(active ? accent : .white.opacity(0.12), lineWidth: active ? 1.5 : 1))
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
-                    Spacer(minLength: 4)
                 }
-            }
-            HStack {
-                Spacer()
                 Button {
                     addPersona()
                 } label: {
-                    Text("+ New character").font(.footnote.weight(.semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(Capsule().fill(.white.opacity(0.08)))
-                        .overlay(Capsule().stroke(.white.opacity(0.1), lineWidth: 1))
+                    Text("+ New character").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Capsule().fill(.white.opacity(0.09)))
                 }
                 .buttonStyle(.plain)
             }
@@ -435,44 +470,45 @@ struct ProfileView: View {
                 VStack(spacing: 8) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 12)
-                            .fill(LinearGradient(colors: [accent.opacity(0.35), Color(red: 0.2, green: 0.15, blue: 0.35)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .fill(LinearGradient(colors: [accent.opacity(0.35), Color(red: 0.19, green: 0.15, blue: 0.3)], startPoint: .topLeading, endPoint: .bottomTrailing))
                         if let p = personas.first(where: { $0["id"] == activeID }), let img = personaImage(p) {
                             Image(uiImage: img).resizable().scaledToFill()
-                                .frame(width: 96, height: 120).clipShape(RoundedRectangle(cornerRadius: 12))
+                                .frame(width: 96, height: 128).clipShape(RoundedRectangle(cornerRadius: 12))
                         } else {
                             Text(charName.isEmpty ? "?" : String(charName.prefix(1)).uppercased())
                                 .font(.system(size: 40, weight: .bold)).foregroundStyle(accent)
                         }
                     }
-                    .frame(width: 96, height: 120)
+                    .frame(width: 96, height: 128)
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.14), lineWidth: 1))
                     PhotosPicker(selection: $portraitItem, matching: .images) {
-                        Text("Upload image\u{2026}").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        Text("Upload image\u{2026}").font(.caption2.weight(.semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 10).padding(.vertical, 7)
-                            .background(Capsule().fill(.white.opacity(0.08)))
+                            .background(Capsule().fill(.white.opacity(0.09)))
                     }
                     .buttonStyle(.plain)
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(alignment: .top, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 3) {
                             HStack {
-                                Text("Character name").font(.caption).foregroundStyle(.white.opacity(0.55))
+                                Text("Character name").font(.caption2).foregroundStyle(.white.opacity(0.55))
                                 Spacer()
                                 Text("\(charName.count)/100").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
                             }
                             TextField("Character name", text: $charName)
+                                .font(.footnote.weight(.semibold))
                                 .textInputAutocapitalization(.words)
-                                .padding(.horizontal, 11).padding(.vertical, 10)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+                                .padding(.horizontal, 9).padding(.vertical, 9)
+                                .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
                                 .foregroundStyle(.white)
                                 .onChange(of: charName) { _, v in
                                     if v.count > 100 { charName = String(v.prefix(100)) }
                                     updateActivePersona()
                                 }
                         }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Pronouns").font(.caption).foregroundStyle(.white.opacity(0.55))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Pronouns").font(.caption2).foregroundStyle(.white.opacity(0.55))
                             Menu {
                                 ForEach(pronounOptions, id: \.self) { p in
                                     Button(p.isEmpty ? "None" : p) { charPronouns = p; updateActivePersona() }
@@ -481,26 +517,27 @@ struct ProfileView: View {
                                 HStack {
                                     Text(charPronouns.isEmpty ? "Pronouns" : charPronouns).font(.footnote).foregroundStyle(.white)
                                     Spacer()
-                                    Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                                    Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
                                 }
-                                .padding(.horizontal, 11).padding(.vertical, 11)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1), lineWidth: 1))
+                                .padding(.horizontal, 8).padding(.vertical, 9)
+                                .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.1), lineWidth: 1))
                             }
                         }
-                        .frame(width: 104)
+                        .frame(width: 92)
                     }
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 3) {
                         HStack {
-                            Text("Character description").font(.caption).foregroundStyle(.white.opacity(0.55))
+                            Text("Character description").font(.caption2).foregroundStyle(.white.opacity(0.55))
                             Spacer()
                             Text("\(charDesc.count)/2000").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
                         }
                         TextField("Who are you? Background, personality, appearance, what you're carrying, what you want\u{2026}",
                                   text: $charDesc, axis: .vertical)
+                            .font(.footnote)
                             .lineLimit(4...6)
-                            .padding(10)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+                            .padding(9)
+                            .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
                             .foregroundStyle(.white)
                             .onChange(of: charDesc) { _, v in
                                 if v.count > 2000 { charDesc = String(v.prefix(2000)) }
@@ -510,110 +547,208 @@ struct ProfileView: View {
                 }
             }
             Text("The selected character is used for \u{201C}You play\u{201D} when you create your own story.")
-                .font(.caption).foregroundStyle(.white.opacity(0.5))
+                .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 
-    // MARK: AI settings
+    // MARK: AI Settings (screenshot 2)
+
+    private func toggleRow(_ title: String, _ sub: String, isOn: Binding<Bool>, disabled: Bool = false) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(disabled ? 0.45 : 0.92))
+                Text(sub).font(.caption2).foregroundStyle(.white.opacity(disabled ? 0.3 : 0.5)).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            Toggle("", isOn: isOn).labelsHidden().tint(Color(red: 0.2, green: 0.78, blue: 0.35)).disabled(disabled)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 11).fill(.white.opacity(0.04)))
+    }
+
+    private func selectBox<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption2).foregroundStyle(.white.opacity(0.55))
+            content()
+                .padding(.horizontal, 10).padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1), lineWidth: 1))
+                .foregroundStyle(.white)
+        }
+    }
+
+    private var chatModelLabel: String {
+        switch textEngine {
+        case "pc": return "PC over Wi-Fi \u{2014} qwen35rp:q4 on your PC"
+        case "phone": return "Auto \u{2014} this phone (\(store.currentFile ?? "model"))"
+        default: return "Auto \u{2014} default model, strongest for complex beats"
+        }
+    }
 
     private var aiPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("TEXT ENGINE").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.45))
-            Picker("Text engine", selection: $textEngine) {
-                Text("On this phone").tag("phone")
-                Text("PC over Wi-Fi").tag("pc")
+            selectBox("Chat model Auto = default model, upgraded to your strongest model for complex beats") {
+                HStack {
+                    Menu {
+                        Button("Auto \u{2014} this phone (downloaded model)") { textEngine = "phone" }
+                        Button("PC over Wi-Fi \u{2014} qwen35rp:q4 on your PC") { textEngine = "pc" }
+                    } label: {
+                        HStack {
+                            Text(chatModelLabel).font(.footnote.weight(.semibold)).lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
+                        }
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                Button {
+                    Task { await store.fetchModels() }
+                } label: {
+                    Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                Text(textEngine == "pc" ? "PC mode: beats are written by your PC's model; falls back to the phone if the PC is off." : "Phone mode: beats run on this phone. Pick PC over Wi-Fi for speed while at home.")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.5))
+            }
+            Text("Text speed").font(.caption2).foregroundStyle(.white.opacity(0.55))
+            Picker("Text speed", selection: $textSpeed) {
+                Text("Slow").tag("slow")
+                Text("Normal").tag("normal")
+                Text("Fast").tag("fast")
+                Text("Instant").tag("instant")
             }
             .pickerStyle(.segmented)
-            Text(textEngine == "pc"
-                 ? "Uses your PC's qwen35rp:q4 over Wi-Fi (8\u{2013}22 s a beat). If the PC is off or not synced, it falls back to the model on this phone."
-                 : "Runs the GGUF model on this phone. Slow on the 9B; pick a smaller model below or switch to PC over Wi-Fi.")
-                .font(.caption).foregroundStyle(.white.opacity(0.5))
-            if textEngine == "pc" && !images.canPaint {
-                Text("Sync from your PC first so the phone knows its address + session.")
-                    .font(.caption).foregroundStyle(.orange.opacity(0.9))
-            }
+            toggleRow("Paint scene backgrounds", "ComfyUI paints a backdrop whenever the scene changes", isOn: $autoBackgrounds)
+            toggleRow("Auto high-detail backgrounds", "Complex scenes get an extra 1.5\u{00D7} hi-res refine pass (slower, sharper)", isOn: $autoAdvancedBg)
+            toggleRow("Show full-body character", "Generate and display the character sprite over the scene", isOn: $autoCharacters)
+            toggleRow("Multiple-choice buttons", "Show 2-4 suggested actions after each beat. Off = simply type what you do (default)", isOn: $showChoices)
+            toggleRow("AI input assist", "Let the AI turn what you type into a natural spoken line. Off = your words are used exactly as you wrote them (default)", isOn: $inputAssist)
             modelManager
-            Divider().background(.white.opacity(0.08))
-            Toggle(isOn: $inputAssist) {
-                Text("AI input assist (model rephrases your typed line)").font(.footnote).foregroundStyle(.white.opacity(0.85))
-            }.tint(accent)
-            Toggle(isOn: $autoBackgrounds) {
-                Text("Paint scene backgrounds").font(.footnote).foregroundStyle(.white.opacity(0.85))
-            }.tint(accent)
-            Toggle(isOn: $autoAdvancedBg) {
-                Text("Auto high-detail backgrounds (PC)").font(.footnote).foregroundStyle(.white.opacity(0.85))
-            }.tint(accent)
-            Toggle(isOn: $autoCharacters) {
-                Text("Show full-body character sprites").font(.footnote).foregroundStyle(.white.opacity(0.85))
-            }.tint(accent)
-            Toggle(isOn: $showChoices) {
-                Text("Multiple-choice buttons").font(.footnote).foregroundStyle(.white.opacity(0.85))
-            }.tint(accent)
-            Text("Same prompts, same story JSON either way.")
-                .font(.caption).foregroundStyle(.white.opacity(0.45))
         }
     }
 
     private var modelManager: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("PHONE MODEL").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.45))
+                Text("Model manager").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
                 Spacer()
+                Circle().fill(comfyOn ? Color.green : Color.gray).frame(width: 7, height: 7)
+                Text("ComfyUI \(comfyOn ? "on" : "off")").font(.caption2).foregroundStyle(.white.opacity(0.55))
                 Button {
-                    showModelList.toggle()
-                    if showModelList && store.models.isEmpty { Task { await store.fetchModels() } }
+                    Task { await startComfy() }
                 } label: {
-                    Text(showModelList ? "Hide models" : "Get models from PC").font(.caption.weight(.semibold)).foregroundStyle(accent)
+                    Text("Start").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Capsule().fill(.white.opacity(0.1)))
                 }
                 .buttonStyle(.plain)
             }
             ForEach(Array(store.downloadedModels().enumerated()), id: \.offset) { item in
-                downloadedRow(name: item.element.name, size: item.element.size)
+                modelRow(name: item.element.name, size: item.element.size)
             }
             if let err = store.error {
-                Text(err).font(.caption).foregroundStyle(lanternRed)
+                Text(err).font(.caption2).foregroundStyle(lanternRed)
             }
             if store.busy {
                 if let p = store.progress { ProgressView(value: p).tint(accent) }
-                Text(store.status).font(.caption).foregroundStyle(.white.opacity(0.55))
+                Text(store.status).font(.caption2).foregroundStyle(.white.opacity(0.55))
             }
-            if showModelList {
-                if store.models.isEmpty && !store.busy {
-                    Text("Asking your PC which models it has\u{2026}").font(.caption).foregroundStyle(.white.opacity(0.5))
+            HStack(spacing: 8) {
+                TextField("Model name \u{2014} e.g. qwen3:8b", text: $pullName)
+                    .font(.footnote)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+                    .foregroundStyle(.white)
+                Button {
+                    let n = pullName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !n.isEmpty else { return }
+                    Task {
+                        pullMsg = await store.pullModel(n)
+                        pullName = ""
+                        showModelList = true
+                    }
+                } label: {
+                    Text("Pull").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Capsule().fill(.white.opacity(0.12)))
                 }
+                .buttonStyle(.plain)
+                .disabled(store.busy)
+            }
+            if !pullMsg.isEmpty {
+                Text(pullMsg).font(.caption2).foregroundStyle(.white.opacity(0.6))
+            }
+            Button {
+                showModelList.toggle()
+                if showModelList { Task { await store.fetchModels() } }
+            } label: {
+                Text(showModelList ? "Hide PC models" : "Download models from PC\u{2026}")
+                    .font(.caption.weight(.semibold)).foregroundStyle(accent)
+            }
+            .buttonStyle(.plain)
+            if showModelList {
                 ForEach(Array(store.models.enumerated()), id: \.offset) { item in
                     remoteRow(item.element)
                 }
             }
+            Text("Browse the Ollama library or GGUF models on Hugging Face, copy a name and pull. Pulling happens on your PC's Ollama; the phone downloads the GGUF once over Wi-Fi.")
+                .font(.caption2).foregroundStyle(.white.opacity(0.45))
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.04)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.035)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.08), lineWidth: 1))
     }
 
-    private func sizeText(_ bytes: Int64) -> String {
-        String(format: "%.1f GB", Double(bytes) / 1_000_000_000.0)
+    private func prettyModelName(_ n: String) -> String {
+        let low = n.lowercased()
+        if low.contains("qwen3.5-uncensored-aggressive-4b") { return "tripolskypetr/qwen3.5-uncensored-aggressive:4b" }
+        if low.contains("qwen35rp-q4") { return "qwen35rp:q4" }
+        if low.contains("aetherweave") { return "aetherweave:q4" }
+        return n.replacingOccurrences(of: ".gguf", with: "")
     }
 
-    private func downloadedRow(name: String, size: Int64) -> some View {
+    private func isDefaultModel(_ name: String) -> Bool {
+        name.lowercased().contains("qwen35rp-q4") || name.lowercased().contains("qwen35rp:q4")
+    }
+
+    private func modelRow(name: String, size: Int64) -> some View {
         let active = store.currentFile == name
-        return HStack(spacing: 8) {
-            Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                .font(.footnote).foregroundStyle(active ? Color.green : .white.opacity(0.45))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(shortName(name)).font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                Text(sizeText(size) + (active ? " \u{00B7} in use" : " \u{00B7} tap to use")).font(.caption2).foregroundStyle(.white.opacity(0.5))
+        let isDefault = isDefaultModel(name)
+        return HStack(spacing: 6) {
+            if active { Circle().fill(.white).frame(width: 5, height: 5) }
+            Text(prettyModelName(name)).font(.caption.weight(isDefault ? .bold : .semibold)).foregroundStyle(.white.opacity(0.92)).lineLimit(1)
+            Spacer(minLength: 4)
+            Text(String(format: "%.1f GB", Double(size) / 1_000_000_000.0)).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
+            if isDefault {
+                Text("Default").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.5))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Capsule().fill(.white.opacity(0.07)))
+            } else {
+                Button {
+                    if active {
+                        store.deleteModel()
+                        runner.loaded = false
+                    } else {
+                        store.useModel(file: name)
+                        runner.loaded = false
+                        if let url = store.modelURL { runner.load(path: url.path) }
+                    }
+                } label: {
+                    Text(active ? "Delete" : "Use").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Capsule().fill(.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+                .disabled(store.busy)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.vertical, 5).padding(.horizontal, 8)
-        .background(RoundedRectangle(cornerRadius: 9).fill(active ? accent.opacity(0.16) : .white.opacity(0.03)))
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard !active, !store.busy else { return }
-            store.useModel(file: name)
-            runner.loaded = false
-            if let url = store.modelURL { runner.load(path: url.path) }
-        }
+        .padding(.vertical, 2)
     }
 
     private func remoteRow(_ m: [String: Any]) -> some View {
@@ -623,14 +758,10 @@ struct ProfileView: View {
         let guess: String = defaultOne ? "qwen35rp-q4.gguf"
             : (model.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") + ".gguf")
         let downloaded = store.downloadedModels().contains { $0.name == guess }
-        return HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(defaultOne ? "9B \u{00B7} qwen35rp:q4 (quality, slow)" : shortName(model))
-                    .font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                Text(size > 0 ? sizeText(size) + (defaultOne ? " \u{00B7} already on phone" : "") : "size unknown")
-                    .font(.caption2).foregroundStyle(.white.opacity(0.5))
-            }
-            Spacer(minLength: 0)
+        return HStack(spacing: 6) {
+            Text(prettyModelName(guess)).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+            Spacer(minLength: 4)
+            Text(size > 0 ? String(format: "%.1f GB", Double(size) / 1_000_000_000.0) : "").font(.caption2).foregroundStyle(.white.opacity(0.5))
             Button {
                 Task {
                     await store.downloadModel(model)
@@ -640,76 +771,142 @@ struct ProfileView: View {
                     }
                 }
             } label: {
-                Text(downloaded ? "Re-download" : "Download")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 9).padding(.vertical, 5)
-                    .background(Capsule().fill(accent.opacity(0.22)))
-                    .foregroundStyle(accent)
+                Text(downloaded ? "Re-download" : "Download").font(.caption2.weight(.semibold)).foregroundStyle(accent)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Capsule().fill(accent.opacity(0.2)))
             }
             .buttonStyle(.plain)
             .disabled(store.busy)
         }
-        .padding(.vertical, 4).padding(.horizontal, 8)
-        .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.03)))
     }
 
-    private func shortName(_ n: String) -> String {
-        let low = n.lowercased()
-        if low.contains("uncensored-aggressive") && low.contains("4b") { return "Qwen3.5 4B RP (fast, smaller)" }
-        if low.contains("qwen35rp") { return "qwen35rp 9B (quality)" }
-        if low.contains("aetherweave") { return "Aetherweave 9B" }
-        return n.replacingOccurrences(of: ".gguf", with: "")
+    private func startComfy() async {
+        do {
+            let r = try await images.pcPost("api/comfy/start", [:], timeout: 30)
+            comfyOn = true
+            engineMsg = StoryLogic.boolVal(r["already"]) ? "ComfyUI is already running." : "Starting ComfyUI on your PC\u{2026}"
+        } catch {
+            engineMsg = "Couldn't reach your PC to start ComfyUI."
+        }
     }
 
-    // MARK: Interface
+    private func fetchAbout() async {
+        do {
+            let a = try await images.pcGet("api/about", timeout: 25)
+            aboutInfo = a
+        } catch { /* PC offline */ }
+        do {
+            let io = try await images.pcGet("api/image-options", timeout: 25)
+            if !io.isEmpty { images.imageOptions = io }
+            comfyOn = StoryLogic.boolVal(io["ok"])
+        } catch { comfyOn = false }
+    }
+
+    // MARK: Interface (screenshot 3)
 
     private var interfacePanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("THEME").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.45))
-            Picker("Theme", selection: $theme) {
-                Text("Glass").tag("glass")
-                Text("Gray flat").tag("gray")
-                Text("Black flat").tag("black")
+        VStack(alignment: .leading, spacing: 11) {
+            previewCard
+            Text("Accent colour").font(.caption2).foregroundStyle(.white.opacity(0.55))
+            HStack(spacing: 10) {
+                ForEach(swatches, id: \.self) { hex in
+                    Button {
+                        accentHex = hex
+                    } label: {
+                        Circle().fill(Color(hex: hex))
+                            .frame(width: 26, height: 26)
+                            .overlay(Circle().stroke(.white.opacity(accentHex.lowercased() == hex ? 0.95 : 0.25), lineWidth: accentHex.lowercased() == hex ? 2 : 1.5))
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .pickerStyle(.segmented)
-            Text("ACCENT").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.45))
+            HStack {
+                Text("Custom colour").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                Spacer()
+                Circle().fill(accent).frame(width: 11, height: 11)
+                Text(accentHex.lowercased()).font(.caption2.monospaced()).foregroundStyle(.white.opacity(0.6))
+            }
+            RainbowSlider(hex: $accentHex)
+            Text("Backdrop mood").font(.caption2).foregroundStyle(.white.opacity(0.55))
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(swatches, id: \.self) { hex in
+                HStack(spacing: 7) {
+                    ForEach(Array(moods.enumerated()), id: \.offset) { item in
+                        let m = item.element
+                        let active = mood == m.id
                         Button {
-                            accentHex = hex
+                            mood = m.id
+                            theme = (m.id == "gray" || m.id == "black") ? m.id : "glass"
                         } label: {
-                            Circle().fill(Color(hex: hex))
-                                .frame(width: 28, height: 28)
-                                .overlay(Circle().stroke(.white.opacity(accentHex == hex ? 0.95 : 0.15), lineWidth: accentHex == hex ? 2 : 1))
+                            Text(m.label).font(.caption.weight(.semibold)).foregroundStyle(active ? .white : .white.opacity(0.75))
+                                .padding(.horizontal, 11).padding(.vertical, 6)
+                                .background(Capsule().fill(active ? m.color.opacity(0.85) : m.color.opacity(0.35)))
+                                .overlay(Capsule().stroke(active ? .white.opacity(0.9) : .white.opacity(0.1), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                     }
                 }
             }
-            Text("READING FONT").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.45))
-            Picker("Font", selection: $fontDesign) {
-                Text("Default").tag("default")
-                Text("Serif").tag("serif")
-                Text("Rounded").tag("rounded")
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Text size").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    Picker("Text size", selection: Binding(get: { textSize }, set: { v in
+                        textSize = v
+                        fontSize = v == "small" ? 14 : (v == "large" ? 19 : 16)
+                    })) {
+                        Text("Small").tag("small")
+                        Text("Medium").tag("medium")
+                        Text("Large").tag("large")
+                    }
+                    .pickerStyle(.segmented)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Reading font").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    Picker("Reading font", selection: $fontDesign) {
+                        Text("Bold").tag("bold")
+                        Text("Sans").tag("sans")
+                        Text("Serif").tag("serif")
+                        Text("Mono").tag("mono")
+                    }
+                    .pickerStyle(.segmented)
+                }
             }
-            .pickerStyle(.segmented)
-            sliderRow("Text size", value: $fontSize, range: 13...21, label: "\(Int(fontSize)) pt")
-            sliderRow("Box opacity", value: $boxOpacity, range: 0.35...0.95, label: "\(Int(boxOpacity * 100))%")
-            Toggle(isOn: $storyColors) {
-                Text("Stories recolour the UI with their accent").font(.footnote).foregroundStyle(.white.opacity(0.85))
-            }.tint(accent)
-            Toggle(isOn: $bgMotion) {
-                Text("Subtle background motion").font(.footnote).foregroundStyle(.white.opacity(0.85))
-            }.tint(accent)
-            Text("Preview: the rain drums on the tavern roof while Maren slides a chipped cup across the bar.")
-                .font(previewFont)
-                .foregroundStyle(.white)
-                .lineSpacing(4)
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(boxOpacity * (theme == "gray" ? 0.35 : 0.12))))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.35), lineWidth: 1))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text("Dialogue box opacity").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    Spacer()
+                    Text("\(Int(boxOpacity * 100))%").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
+                }
+                Slider(value: $boxOpacity, in: 0.15...0.95).tint(accent)
+            }
+            toggleRow("Stories recolour the interface", "Each story sets its own accent & mood. Off = keep your theme", isOn: $storyColors)
+            toggleRow("Subtle background motion", "Slowly drift the painted scene behind the dialogue", isOn: $bgMotion)
+            toggleRow("Keep running when the window closes", "Desktop app only: closing the Lantern window hides it to the tray and the server keeps running (phone stays connected). Off = closing quits Lantern", isOn: .constant(true), disabled: true)
+        }
+    }
+
+    private var previewCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("\u{25CF} Moonlit Courtyard").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Capsule().fill(.white.opacity(0.08)))
+                Spacer()
+                Text("\u{201C}Tell me what happened.\u{201D}").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Capsule().fill(.white.opacity(0.08)))
+                    .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(playerName.uppercased()).font(.caption2.weight(.bold)).tracking(0.5).foregroundStyle(.white)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(Capsule().fill(accent.opacity(0.75)))
+                Text("Rain softly taps the lantern glass.").font(previewFont).foregroundStyle(.white.opacity(0.85))
+                Text("\u{201C}Looks like our story is just beginning.\u{201D}").font(previewFont.weight(.bold)).foregroundStyle(.white)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.1, green: 0.06, blue: 0.24).opacity(0.9)))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.4), lineWidth: 1))
         }
     }
 
@@ -717,75 +914,261 @@ struct ProfileView: View {
         let size = CGFloat(fontSize)
         switch fontDesign {
         case "serif": return .system(size: size, design: .serif)
-        case "rounded": return .system(size: size, design: .rounded)
-        default: return .system(size: size)
+        case "mono": return .system(size: size - 1, design: .monospaced)
+        case "sans": return .system(size: size, weight: .regular)
+        default: return .system(size: size, weight: .semibold)
         }
     }
 
-    private func sliderRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(title).font(.footnote).foregroundStyle(.white.opacity(0.85))
-                Spacer()
-                Text(label).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
-            }
-            Slider(value: value, in: range).tint(accent)
-        }
-    }
-
-    // MARK: Image engine / Data / About
+    // MARK: Image engine (screenshot 4)
 
     private var imagePanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Circle().fill(images.canPaint ? Color.green : Color.gray).frame(width: 8, height: 8)
-                Text(images.canPaint ? "PC painting ready (\(images.base))" : "PC painting: sync from your PC first")
-                    .font(.footnote).foregroundStyle(.white.opacity(0.8))
-            }
-            HStack(spacing: 8) {
-                Circle().fill(onDevice.isInstalled ? Color.green : Color.gray).frame(width: 8, height: 8)
-                Text(onDevice.isInstalled ? "On-device Core ML image model installed" : "On-device image model: not installed")
-                    .font(.footnote).foregroundStyle(.white.opacity(0.8))
-            }
-            Button {
-                Task { engineMsg = await onDevice.downloadFromPC() }
-            } label: {
-                HStack {
-                    if onDevice.busy { ProgressView().tint(.white) }
-                    Text(onDevice.busy ? "Downloading…" : "Download image model from PC").font(.footnote.weight(.semibold))
+        let o = images.imageOptions
+        let unets = (o["unets"] as? [String]) ?? []
+        let clips = (o["clips"] as? [String]) ?? []
+        let vaes = (o["vaes"] as? [String]) ?? []
+        let def = (o["defaults"] as? [String: String]) ?? [:]
+        let adv = (o["advanced"] as? [String: Any]) ?? [:]
+        let advW = StoryLogic.intVal(adv["width"]) ?? 2880
+        let advH = StoryLogic.intVal(adv["height"]) ?? 1620
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                Text(o.isEmpty ? "Connect to your PC to list its ComfyUI models." :
+                        "Found \(unets.count) diffusion model(s), \(clips.count) text encoder(s), \(vaes.count) VAE(s). High-detail pass: \(advW)\u{00D7}\(advH).")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                Spacer()
+                Button {
+                    Task { await images.fetchImageOptions() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.clockwise").font(.caption2.weight(.bold))
+                        Text("Refresh").font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(Capsule().fill(.white.opacity(0.1)))
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.white)
-            .disabled(onDevice.busy || !images.canPaint)
+            HStack(alignment: .top, spacing: 8) {
+                optionMenu("Diffusion model (UNET)", selection: $selUnet, options: unets, autoName: def["unet"] ?? "")
+                optionMenu("Text encoder (CLIP)", selection: $selClip, options: clips, autoName: def["clip"] ?? "")
+                optionMenu("VAE", selection: $selVae, options: vaes, autoName: def["vae"] ?? "")
+            }
+            HStack(spacing: 8) {
+                Circle().fill(images.canPaint ? Color.green : Color.gray).frame(width: 7, height: 7)
+                Text(images.canPaint ? "PC painting ready \u{2014} \(images.base)" : "PC painting: sync from your PC first")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.6))
+            }
+            HStack(spacing: 8) {
+                Circle().fill(onDevice.isInstalled ? Color.green : Color.gray).frame(width: 7, height: 7)
+                Text(onDevice.isInstalled ? "On-device Core ML fallback installed" : "On-device Core ML fallback: not installed")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.6))
+                Spacer()
+                Button {
+                    Task { engineMsg = await onDevice.downloadFromPC() }
+                } label: {
+                    Text("Download").font(.caption2.weight(.semibold)).foregroundStyle(accent)
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(Capsule().fill(accent.opacity(0.2)))
+                }
+                .buttonStyle(.plain)
+                .disabled(onDevice.busy || !images.canPaint)
+            }
             if onDevice.busy { ProgressView(value: onDevice.progress).tint(accent) }
-            if !onDevice.status.isEmpty { Text(onDevice.status).font(.caption).foregroundStyle(.white.opacity(0.55)) }
-            if !engineMsg.isEmpty { Text(engineMsg).font(.caption).foregroundStyle(.white.opacity(0.55)) }
-            Text("Images use your PC's ComfyUI + Anima (same art as the exe) when reachable, then the on-device Core ML Stable Diffusion model (512 px), then a plain backdrop.")
-                .font(.caption).foregroundStyle(.white.opacity(0.45))
+            if !onDevice.status.isEmpty { Text(onDevice.status).font(.caption2).foregroundStyle(.white.opacity(0.55)) }
+            if !engineMsg.isEmpty { Text(engineMsg).font(.caption2).foregroundStyle(.white.opacity(0.55)) }
         }
+    }
+
+    private func optionMenu(_ label: String, selection: Binding<String>, options: [String], autoName: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.caption2).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+            Menu {
+                Button("Auto (\(autoName.isEmpty ? "default" : autoName))") { selection.wrappedValue = "" }
+                ForEach(options, id: \.self) { name in
+                    Button(name) { selection.wrappedValue = name }
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Text(selection.wrappedValue.isEmpty ? "Auto (\(autoName.isEmpty ? "default" : autoName))" : selection.wrappedValue)
+                        .font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
+                }
+                .padding(.horizontal, 8).padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.1), lineWidth: 1))
+            }
+        }
+    }
+
+    // MARK: Data & stats (screenshot 5)
+
+    private func mediaStats() -> (bg: Int, sprites: Int, bytes: Int64) {
+        let fm = FileManager.default
+        var bg = 0, sprites = 0
+        var bytes: Int64 = 0
+        if let en = fm.enumerator(at: ImageStore.mediaDir, includingPropertiesForKeys: [.fileSizeKey]) {
+            for case let u as URL in en {
+                guard let sz = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) else { continue }
+                bytes += Int64(sz)
+                let rel = u.path.replacingOccurrences(of: ImageStore.mediaDir.path, with: "")
+                if rel.hasPrefix("/characters/") { sprites += 1 } else if !rel.hasPrefix("/covers/") && u.pathExtension.lowercased() != "json" { bg += 1 }
+            }
+        }
+        let beats = library.stories.reduce(0) { $0 + ($1.turns ?? 0) }
+        _ = beats
+        return (bg, sprites, bytes)
     }
 
     private var dataPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("\(library.stories.count) stories on this phone \u{00B7} \(library.presets.count) starter presets \u{00B7} \(library.coverURLs.count) covers cached")
-                .font(.footnote).foregroundStyle(.white.opacity(0.8))
-            Button(role: .destructive) {
-                showClearConfirm = true
-            } label: {
-                Text("Clear cached images").font(.footnote.weight(.semibold))
-                    .padding(.horizontal, 12).padding(.vertical, 7)
-                    .background(Capsule().fill(Color.red.opacity(0.15)))
-                    .foregroundStyle(lanternRed)
+        let st = mediaStats()
+        let beats = library.stories.reduce(0) { $0 + ($1.turns ?? 0) }
+        let urlStr = images.base.isEmpty ? "http://192.168.1.186:7777" : images.base
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                statTile("\(library.stories.count)", "STORIES")
+                statTile("\(beats)", "BEATS PLAYED")
+                statTile("\(st.bg)", "BACKGROUNDS")
+                statTile("\(st.sprites)", "SPRITES")
             }
-            .buttonStyle(.plain)
-            .confirmationDialog("Delete cached background/character images on the phone?", isPresented: $showClearConfirm) {
-                Button("Clear images", role: .destructive) { clearMediaCache() }
-                Button("Cancel", role: .cancel) {}
+            HStack(spacing: 8) {
+                Button {
+                    exportAll()
+                } label: {
+                    Text("Export all stories (JSON)").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Capsule().fill(.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+                if let url = exportURL {
+                    ShareLink(item: url) {
+                        Text("Share export").font(.caption.weight(.semibold)).foregroundStyle(accent)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Capsule().fill(accent.opacity(0.2)))
+                    }
+                }
+                Button {
+                    showClearConfirm = true
+                } label: {
+                    Text(String(format: "Clear image cache (%.1f MB)", Double(st.bytes) / 1_048_576.0))
+                        .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Capsule().fill(.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+                .confirmationDialog("Delete cached background/character images on the phone?", isPresented: $showClearConfirm) {
+                    Button("Clear images", role: .destructive) { clearMediaCache() }
+                    Button("Cancel", role: .cancel) {}
+                }
             }
-            Text("Export a story as JSON from its share button in the library; import JSON from PC or Files. Cached images live in Documents/media.")
-                .font(.caption).foregroundStyle(.white.opacity(0.45))
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Open Lantern on your PC").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                Text("Same Wi-Fi as this phone. Start Lantern on your PC to paint art and write beats over Wi-Fi.")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                HStack(spacing: 8) {
+                    Text(urlStr).font(.caption.monospaced()).foregroundStyle(.white).lineLimit(1)
+                        .padding(.horizontal, 10).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+                    Button {
+                        UIPasteboard.general.string = urlStr
+                        copiedMsg = "Copied"
+                    } label: {
+                        Text("Copy").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(Capsule().fill(.white.opacity(0.1)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.035)))
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Sign-in passcode").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                Text("Passcode protects your PC's Lantern on Wi-Fi. Change it here (saved on the PC).")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                TextField("Current passcode", text: $passCurrent)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+                    .foregroundStyle(.white)
+                TextField("New passcode (4+ characters)", text: $passNew)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+                    .foregroundStyle(.white)
+                HStack(spacing: 8) {
+                    Button {
+                        Task {
+                            do {
+                                _ = try await images.pcPost("api/auth/password", ["action": "change", "current": passCurrent, "new": passNew], timeout: 20)
+                                passMsg = "Passcode changed on your PC."
+                                passCurrent = ""; passNew = ""
+                            } catch {
+                                passMsg = "Couldn't change passcode: check the current one."
+                            }
+                        }
+                    } label: {
+                        Text("Change passcode").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Capsule().fill(.white.opacity(0.1)))
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        Task {
+                            do {
+                                _ = try await images.pcPost("api/auth/password", ["action": "disable", "current": passCurrent], timeout: 20)
+                                passMsg = "Passcode turned off on your PC."
+                                passCurrent = ""
+                            } catch {
+                                passMsg = "Couldn't turn off the passcode: check the current one."
+                            }
+                        }
+                    } label: {
+                        Text("Turn off").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Capsule().fill(.white.opacity(0.1)))
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        UserDefaults.standard.removeObject(forKey: "lantern.token")
+                        passMsg = "Signed out on this phone. Sync again to reconnect."
+                    } label: {
+                        Text("Sign out this device").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Capsule().fill(.white.opacity(0.1)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                if !passMsg.isEmpty { Text(passMsg).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
+                if !copiedMsg.isEmpty { Text(copiedMsg).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.035)))
         }
+    }
+
+    private func statTile(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.title3.weight(.bold)).foregroundStyle(accent)
+            Text(label).font(.system(size: 9, weight: .semibold)).tracking(0.5).foregroundStyle(.white.opacity(0.5))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 11).fill(.white.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(.white.opacity(0.08), lineWidth: 1))
+    }
+
+    private func exportAll() {
+        var arr: [[String: Any]] = []
+        for s in library.stories {
+            if let d = library.storyDict(id: s.id) { arr.append(d) }
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: arr, options: [.prettyPrinted]) else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("lantern-stories-export.json")
+        if (try? data.write(to: url, options: .atomic)) != nil { exportURL = url }
     }
 
     private func clearMediaCache() {
@@ -800,13 +1183,70 @@ struct ProfileView: View {
         images.version += 1
     }
 
+    // MARK: About (screenshot 6)
+
     private var aboutPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Lantern Lite \u{00B7} v0.9 (10)").font(.footnote.weight(.semibold)).foregroundStyle(.white)
-            Text("100% local AI visual novel on your iPhone \u{2014} no accounts, no ads, no subscriptions. Stories are written by the same GGUF model on-device (or your PC's model over Wi-Fi); painted art comes from your own PC's Lantern + ComfyUI (identical art), or the on-device Core ML fallback.")
-                .font(.caption).foregroundStyle(.white.opacity(0.55))
-            Text("Profile, accent, fonts and story files are synced from the PC; updates are installed by sideloading the new LanternLite.ipa (stories stay).")
-                .font(.caption).foregroundStyle(.white.opacity(0.45))
+        let a = aboutInfo
+        let exe = (a["exe"] as? [String: Any]) ?? [:]
+        let df = DateFormatter()
+        df.dateFormat = "MMM d, h:mm a"
+        let exeMtime = StoryLogic.intVal(exe["mtime"]).map { Date(timeIntervalSince1970: Double($0) / 1000.0) }
+        let srvMtime = StoryLogic.intVal(a["server_mtime"]).map { Date(timeIntervalSince1970: Double($0) / 1000.0) }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
+                Spacer()
+                Text(a.isEmpty ? "Lite 1.1" : "v\(storyString(a["version"]))")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Capsule().fill(.white.opacity(0.12)))
+            }
+            if a.isEmpty {
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 1.1 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
+            } else {
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v1.1")
+                if let exeMtime {
+                    infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
+                }
+                if let srvMtime { infoRow("Server", "server.py \u{00B7} \(df.string(from: srvMtime))") }
+                infoRow("Python", "\(storyString(a["python"])) (\(storyString(a["platform"])))")
+            }
+            Button {
+                Task {
+                    do {
+                        let u = try await images.pcGet("api/update/check", timeout: 30)
+                        let latest = StoryLogic.str(u["latest"])
+                        let notes = StoryLogic.str(u["notes"])
+                        if StoryLogic.boolVal(u["available"]) {
+                            updateMsg = "Update available on your PC: \(latest).\(notes.isEmpty ? "" : " " + notes)"
+                        } else if !notes.isEmpty {
+                            updateMsg = notes
+                        } else {
+                            updateMsg = "Everything is up to date" + (latest.isEmpty ? "." : " (\(latest)).")
+                        }
+                    } catch {
+                        updateMsg = "Couldn't check updates: PC not reachable."
+                    }
+                }
+            } label: {
+                Text("Check for updates").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 11).padding(.vertical, 6)
+                    .background(Capsule().fill(.white.opacity(0.1)))
+            }
+            .buttonStyle(.plain)
+            Text(updateMsg.isEmpty ? "Press \u{201C}Check for updates\u{201D}." : updateMsg)
+                .font(.caption2).foregroundStyle(.white.opacity(0.55))
+            Text("Stories, settings and models stay on your devices. Phone updates are installed by sideloading the new LanternLite.ipa (stories stay).")
+                .font(.caption2).foregroundStyle(.white.opacity(0.45))
+        }
+    }
+
+    private func infoRow(_ k: String, _ v: String) -> some View {
+        HStack(alignment: .top) {
+            Text(k).font(.caption2).foregroundStyle(.white.opacity(0.55))
+            Spacer()
+            Text(v).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.9)).multilineTextAlignment(.trailing)
         }
     }
 
@@ -817,42 +1257,91 @@ struct ProfileView: View {
             Button {
                 resetDefaults()
             } label: {
-                Text("Reset to defaults")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .padding(.horizontal, 16).padding(.vertical, 11)
-                    .background(Capsule().fill(.white.opacity(0.08)))
-                    .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 1))
+                Text("Reset to defaults").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(Capsule().fill(.white.opacity(0.09)))
             }
             .buttonStyle(.plain)
             Spacer()
             Button {
                 dismiss()
             } label: {
-                Text("Done")
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 24).padding(.vertical, 11)
+                Text("Done").font(.footnote.weight(.bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 22).padding(.vertical, 10)
                     .background(Capsule().fill(accent))
             }
             .buttonStyle(.plain)
         }
-        .padding(.top, 4)
     }
 
     private func resetDefaults() {
-        theme = "glass"
         accentHex = "#805bf1"
-        fontDesign = "default"
+        mood = "dusk"
+        theme = "glass"
+        fontDesign = "bold"
+        textSize = "medium"
         fontSize = 16
-        boxOpacity = 0.72
+        boxOpacity = 0.35
+        textSpeed = "instant"
         inputAssist = false
         autoBackgrounds = true
-        autoAdvancedBg = true
+        autoAdvancedBg = false
         autoCharacters = true
         showChoices = true
         storyColors = true
         bgMotion = true
         textEngine = "phone"
+    }
+}
+
+// MARK: - Rainbow hue slider (custom accent colour)
+
+struct RainbowSlider: View {
+    @Binding var hex: String
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(1, geo.size.width)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(LinearGradient(colors: [.red, .yellow, .green, .cyan, .blue, .purple, .pink, .red],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(height: 10)
+                let hue = currentHue()
+                Circle().fill(Color(hue: hue, saturation: 0.75, brightness: 0.95))
+                    .frame(width: 22, height: 22)
+                    .overlay(Circle().stroke(.white, lineWidth: 2))
+                    .offset(x: max(0, min(w - 22, CGFloat(hue) * w - 11)))
+            }
+            .frame(height: 24)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                let p = max(0, min(1, v.location.x / w))
+                hex = String(format: "#%02x%02x%02x", Int(hueToRGB(p * 0.95).0 * 255), Int(hueToRGB(p * 0.95).1 * 255), Int(hueToRGB(p * 0.95).2 * 255))
+            })
+        }
+        .frame(height: 24)
+    }
+
+    private func currentHue() -> Double {
+        let c = UIColor(Color(hex: hex))
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        return Double(h) / 0.95
+    }
+
+    private func hueToRGB(_ h: Double) -> (Double, Double, Double) {
+        let hh = (h.truncatingRemainder(dividingBy: 1) + 1).truncatingRemainder(dividingBy: 1) * 6
+        let i = Int(hh)
+        let f = hh - Double(i)
+        let q = 0.95 * (1 - f)
+        let t = 0.95 * f
+        switch i % 6 {
+        case 0: return (0.95, t, 0)
+        case 1: return (q, 0.95, 0)
+        case 2: return (0, 0.95, t)
+        case 3: return (0, q, 0.95)
+        case 4: return (t, 0, 0.95)
+        default: return (0.95, 0, q)
+        }
     }
 }

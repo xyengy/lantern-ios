@@ -130,6 +130,17 @@ final class StoryPlayer: ObservableObject {
             error = "This story has no system prompt."
             return
         }
+        // The opening scene is permanent: it can never be removed or rewritten. Only a story
+        // that somehow has no opening text yet may write one.
+        let existingTurns = (story["turns"] as? [[String: Any]]) ?? []
+        let hasOpening = existingTurns.first.map { t in
+            let text = (t["narration"] as? String ?? "") + (t["dialogue"] as? String ?? "")
+            return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        } ?? false
+        if hasOpening {
+            error = "The opening scene is permanent \u{2014} start a new story instead."
+            return
+        }
         let backupStory = story
         let backupBeat = beat
         if rewrite {

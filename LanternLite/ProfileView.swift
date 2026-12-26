@@ -1210,14 +1210,14 @@ struct ProfileView: View {
                 Button {
                     showClearConfirm = true
                 } label: {
-                    Text(String(format: "Clear image cache (%.1f MB)", Double(st.bytes) / 1_048_576.0))
+                    Text(String(format: "Clean up unused images (%.1f MB)", Double(st.bytes) / 1_048_576.0))
                         .font(.caption.weight(.semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(Capsule().fill(.white.opacity(0.1)))
                 }
                 .buttonStyle(.plain)
-                .confirmationDialog("Delete cached background/character images on the phone?", isPresented: $showClearConfirm) {
-                    Button("Clear images", role: .destructive) { clearMediaCache() }
+                .confirmationDialog("Remove unused cached images from the phone?", isPresented: $showClearConfirm) {
+                    Button("Clean up", role: .destructive) { clearMediaCache() }
                     Button("Cancel", role: .cancel) {}
                 }
             }
@@ -1330,12 +1330,37 @@ struct ProfileView: View {
         if (try? data.write(to: url, options: .atomic)) != nil { exportURL = url }
     }
 
+    /// Orphan-only cleanup: removes cached media no story / cached starter intro / cover points at.
+    /// Story backgrounds, character sprites, starter art and covers are never deleted.
     private func clearMediaCache() {
         let fm = FileManager.default
+        var keep = Set<String>()
+        if let files = try? fm.contentsOfDirectory(at: LibraryStore.storiesDir, includingPropertiesForKeys: nil) {
+            for u in files where u.pathExtension.lowercased() == "json" {
+                if let d = try? Data(contentsOf: u),
+                   let obj = try? JSONSerialization.jsonObject(with: d) {
+                    for ref in LibraryStore.allMediaRefs(in: obj) {
+                        let rel = String(ref.dropFirst("/media/".count))
+                        if !rel.contains("/") { keep.insert(rel) }
+                    }
+                }
+            }
+        }
+        let lib = LibraryStore.shared
+        var localRaw: Any = [String: Any]()
+        if let d = try? Data(contentsOf: LibraryStore.localIntrosURL),
+           let j = try? JSONSerialization.jsonObject(with: d) { localRaw = j }
+        for obj in [lib.introsRaw as Any, localRaw] {
+            for ref in LibraryStore.allMediaRefs(in: obj) {
+                let rel = String(ref.dropFirst("/media/".count))
+                if !rel.contains("/") { keep.insert(rel) }
+            }
+        }
         if let items = try? fm.contentsOfDirectory(at: ImageStore.mediaDir, includingPropertiesForKeys: nil) {
             for u in items {
                 let name = u.lastPathComponent
                 if name == "covers" || name == "characters" { continue }
+                if keep.contains(name) { continue }
                 try? fm.removeItem(at: u)
             }
         }
@@ -1355,16 +1380,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 4.13" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 4.14" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.13 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.14 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.13")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.14")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }

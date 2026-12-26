@@ -371,8 +371,14 @@ final class LibraryStore: ObservableObject {
         var intros = (slot["intros"] as? [String: Any]) ?? [:]
         let key = Self.introPlayerKey(playerName, pronouns)
         var entry = (intros[key] as? [String: Any]) ?? [:]
-        entry["turn"] = clean
-        if !bg.isEmpty { entry["bg_image"] = bg } else { entry.removeValue(forKey: "bg_image") }
+        // A cached opening is permanent: once it has text it is never replaced or removed.
+        // (Its background may be repainted later via storePresetIntroBg, never cleared here.)
+        let existingTurn = entry["turn"] as? [String: Any]
+        let existingText = ((existingTurn?["narration"] as? String ?? "") +
+                            (existingTurn?["dialogue"] as? String ?? ""))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if existingText.isEmpty { entry["turn"] = clean }
+        if !bg.isEmpty { entry["bg_image"] = bg }
         let now = Int(Date().timeIntervalSince1970)
         if entry["created"] == nil { entry["created"] = now }
         entry["updated"] = now

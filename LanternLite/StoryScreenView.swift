@@ -1886,7 +1886,6 @@ struct StorySettingsView: View {
     @State private var status = false
     @State private var assist = false
     @State private var loaded = false
-    @State private var showStartOver = false
 
     var body: some View {
         NavigationStack {
@@ -1919,16 +1918,6 @@ struct StorySettingsView: View {
                         }
                         .buttonStyle(.borderedProminent).tint(lanternAccent).foregroundStyle(.white)
 
-                        section("DANGER ZONE") {
-                            Button(role: .destructive) {
-                                showStartOver = true
-                            } label: {
-                                Text("Start over (rewrite opening)").font(.footnote.weight(.semibold))
-                                    .frame(maxWidth: .infinity).padding(.vertical, 9)
-                            }
-                            .buttonStyle(.bordered).tint(lanternRed)
-                            .disabled(player.busy || runner.generating || runner.loading)
-                        }
                         if let err = player.error {
                             Text(err).font(.caption).foregroundStyle(lanternRed)
                         }
@@ -1942,17 +1931,6 @@ struct StorySettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("sheet-done") }
-            }
-            .confirmationDialog("Start over and rewrite the opening?", isPresented: $showStartOver, titleVisibility: .visible) {
-                Button("Start over", role: .destructive) {
-                    dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        player.writeOpening(using: runner, rewrite: true)
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("The current beats are replaced by a new opening. This cannot be undone.")
             }
             .onAppear {
                 guard !loaded else { return }
@@ -2146,8 +2124,7 @@ struct SceneSettingsView: View {
         }
         busy = tier == "advanced" ? "Rendering high-detail background\u{2026} (~60\u{2013}100 s)" : "Redrawing the background\u{2026}"
         note = ""
-        // Style changes drop the old-style sprites; keep the pre-change story so a failed repaint
-        // (or ComfyUI offline) restores them instead of leaving the character artless.
+        // Keep the pre-change story so a failed repaint (or ComfyUI offline) can roll the style back.
         let beforeStyle = (applyStyle && !styleID.isEmpty) ? player.story : nil
         Task {
             if applyStyle, !styleID.isEmpty {
@@ -2159,10 +2136,8 @@ struct SceneSettingsView: View {
                     if !acc.isEmpty { updated["accent"] = acc }
                     if let pal = st["palette"] as? [String], !pal.isEmpty { updated["palette"] = pal }
                 }
-                // PC handle_style_change: old-style sprites are dropped and the prompt rebuilt.
-                updated["character_images"] = [String: Any]()
-                updated["character_image"] = ""
-                updated["character_mood"] = ""
+                // Existing sprites are kept (never removed): the repaint replaces them with the
+                // new-style art when it lands. Matches PC handle_style_change.
                 StoryLogic.rebuildStoryPrompt(&updated)
                 player.applyStoryEdit(updated)
                 // Keep the PC copy in step when it has this story (phone-only stories just 404).
@@ -2185,8 +2160,7 @@ struct SceneSettingsView: View {
                 note = "The PC couldn't paint that \u{2014} check that ComfyUI is running."
                 if let beforeStyle {
                     var restored = player.story
-                    for k in ["art_style", "art_style_id", "accent", "palette", "character_images",
-                              "character_image", "character_mood", "system_prompt"] {
+                    for k in ["art_style", "art_style_id", "accent", "palette", "system_prompt"] {
                         if let v = beforeStyle[k] { restored[k] = v } else { restored.removeValue(forKey: k) }
                     }
                     player.applyStoryEdit(restored)

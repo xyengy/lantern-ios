@@ -105,7 +105,8 @@ enum StoryLogic {
 
     static func makePresetStory(preset: [String: Any], playerName: String,
                                 introTurn: [String: Any]? = nil, introBg: String = "",
-                                characterImages: [String: String] = [:]) -> [String: Any]? {
+                                characterImages: [String: String] = [:],
+                                playerPronouns: String = "") -> [String: Any]? {
         guard let pid = preset["id"] as? String, let char = preset["character"] as? [String: Any] else { return nil }
         let title = str(preset["title"])
         let charName = str(char["name"])
@@ -115,7 +116,7 @@ enum StoryLogic {
             presetID: pid,
             premise: str(preset["premise"]),
             playerName: playerName,
-            playerPronouns: "",
+            playerPronouns: String(playerPronouns.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20)),
             playerRole: str(preset["player_role"]),
             charName: charName,
             charRole: str(char["role"]),

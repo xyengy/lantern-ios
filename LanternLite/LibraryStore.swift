@@ -10,6 +10,7 @@ struct StorySummary: Identifiable, Codable, Hashable {
     var updated: Int?
     var turns: Int?
     var preset_id: String?
+    var cover_image: String?
 }
 
 struct LibraryFile: Codable {
@@ -89,9 +90,9 @@ final class LibraryStore: ObservableObject {
                 clean.append(["id": id, "name": StoryLogic.str(p["name"]), "pronouns": StoryLogic.str(p["pronouns"]),
                               "desc": StoryLogic.str(p["desc"]), "image": ""])
             }
-            if !clean.isEmpty, let data = try? JSONSerialization.data(withJSONObject: clean),
-               let s = String(data: data, encoding: .utf8) {
-                d.set(s, forKey: "lantern.personas")
+            if !clean.isEmpty, let data = try? JSONSerialization.data(withJSONObject: clean) {
+                // ProfileView reads/writes this key as Data (JSON) - keep the same format.
+                d.set(data, forKey: "lantern.personas")
                 d.set(StoryLogic.str(prof["activePersona"]), forKey: "lantern.activePersona")
             }
         }
@@ -174,8 +175,16 @@ final class LibraryStore: ObservableObject {
             obj = d
         }
         if let obj {
-            presets = (obj["presets"] as? [[String: Any]]) ?? []
-            artStyles = (obj["art_styles"] as? [[String: Any]]) ?? []
+            // Two shapes: the bundled Presets.json has { presets: [...], art_styles: [...] } at the
+            // top level, while the sync bundle (/api/ios/library) embeds the whole PC presets.json
+            // under "presets": { presets: [...], art_styles: [...] }. Support both.
+            if let nested = obj["presets"] as? [String: Any] {
+                presets = (nested["presets"] as? [[String: Any]]) ?? []
+                artStyles = (nested["art_styles"] as? [[String: Any]]) ?? ((obj["art_styles"] as? [[String: Any]]) ?? [])
+            } else {
+                presets = (obj["presets"] as? [[String: Any]]) ?? []
+                artStyles = (obj["art_styles"] as? [[String: Any]]) ?? []
+            }
             if let c = obj["covers"] as? [String: String] {
                 coverURLs = c
             } else if let c = (obj["covers"] as? [String: Any])?["covers"] as? [String: String] {
@@ -225,16 +234,18 @@ final class LibraryStore: ObservableObject {
                 guard let data = try? Data(contentsOf: url),
                       let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let id = d["id"] as? String else { continue }
+                let desc = (d["description"] as? String) ?? ""
                 out.append(StorySummary(
                     id: id,
                     title: d["title"] as? String ?? "Untitled",
-                    description: d["premise"] as? String ?? d["description"] as? String ?? "",
+                    description: desc.isEmpty ? (d["premise"] as? String ?? "") : desc,
                     accent: d["accent"] as? String,
                     palette: d["palette"] as? [String],
                     character_name: d["character_name"] as? String,
                     updated: d["updated"] as? Int ?? 0,
                     turns: (d["turns"] as? [[String: Any]])?.count ?? 0,
-                    preset_id: d["preset_id"] as? String))
+                    preset_id: d["preset_id"] as? String,
+                    cover_image: d["cover_image"] as? String))
             }
         }
         stories = out.sorted { ($0.updated ?? 0) > ($1.updated ?? 0) }
@@ -252,6 +263,13 @@ final class LibraryStore: ObservableObject {
         guard let id = story["id"] as? String,
               let data = try? JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted]) else { return }
         try? data.write(to: Self.storiesDir.appendingPathComponent(id + ".json"), options: .atomic)
+        reload()
+    }
+
+    /// Delete one saved story from the phone (server.py DELETE /api/game equivalent).
+    func deleteStory(id: String) {
+        guard !id.isEmpty else { return }
+        try? FileManager.default.removeItem(at: Self.storiesDir.appendingPathComponent(id + ".json"))
         reload()
     }
 

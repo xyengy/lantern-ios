@@ -59,8 +59,10 @@ func storyString(_ v: Any?) -> String {
 /// `mood` matches the PC backdrop chips: dusk / ember / forest / ocean / ink / gray / black.
 struct LanternBackdrop: View {
     var mood: String = "dusk"
+    /// Story palette ([base, glow] hex) — used when "Stories recolour the interface" is on.
+    var palette: [String] = []
 
-    private var palette: (base: Color, a: Color, b: Color, c: Color) {
+    private var colors: (base: Color, a: Color, b: Color, c: Color) {
         switch mood {
         case "ember":
             return (Color(red: 0.11, green: 0.05, blue: 0.05),
@@ -101,12 +103,21 @@ struct LanternBackdrop: View {
     }
 
     var body: some View {
-        let p = palette
+        let p = colors
+        let storyPal: (Color, Color)? = (mood != "gray" && mood != "black" && palette.count >= 2
+                                          && palette[0].hasPrefix("#") && palette[1].hasPrefix("#"))
+            ? (Color(hex: palette[0]), Color(hex: palette[1])) : nil
         ZStack {
-            p.base
-            RadialGradient(colors: [p.a, .clear], center: .topLeading, startRadius: 10, endRadius: 560)
-            RadialGradient(colors: [p.b, .clear], center: .bottomLeading, startRadius: 20, endRadius: 520)
-            RadialGradient(colors: [p.c, .clear], center: .topTrailing, startRadius: 10, endRadius: 480)
+            if let sp = storyPal {
+                sp.0
+                RadialGradient(colors: [sp.1.opacity(0.8), .clear], center: .topLeading, startRadius: 10, endRadius: 600)
+                RadialGradient(colors: [sp.1.opacity(0.4), .clear], center: .bottomTrailing, startRadius: 10, endRadius: 560)
+            } else {
+                p.base
+                RadialGradient(colors: [p.a, .clear], center: .topLeading, startRadius: 10, endRadius: 560)
+                RadialGradient(colors: [p.b, .clear], center: .bottomLeading, startRadius: 20, endRadius: 520)
+                RadialGradient(colors: [p.c, .clear], center: .topTrailing, startRadius: 10, endRadius: 480)
+            }
         }
         .ignoresSafeArea()
     }
@@ -126,6 +137,7 @@ struct ContentView: View {
     @State private var inStory = false
     @State private var showNewStory = false
     @State private var showProfile = false
+    @State private var pendingOpeningID: String?
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var storyActive: Bool {
@@ -168,20 +180,43 @@ struct ContentView: View {
         .task {
             if !library.savedToken.isEmpty { await library.fetchProfile() }
         }
-        .fullScreenCover(isPresented: $showNewStory) {
-            NewStoryView(library: library) { story in
-                withoutAnimation {
-                    player.open(story)
-                    inStory = true
-                    library.storeStory(story)
-                }
-                if (story["turns"] as? [Any])?.isEmpty ?? true {
+        .onChange(of: inStory) { _, active in
+            // Refresh the start screen's saved list / turn counts after a story session.
+            if !active { library.reload() }
+        }
+        .onChange(of: runner.loaded) { _, ok in
+            // An opening was requested while the on-device model was still waking up.
+            guard let sid = pendingOpeningID else { return }
+            if ok {
+                pendingOpeningID = nil
+                if inStory, (player.story["id"] as? String) == sid, player.turns.isEmpty {
                     player.writeOpening(using: runner)
                 }
+            } else if !runner.loading {
+                pendingOpeningID = nil
+            }
+        }
+        .fullScreenCover(isPresented: $showNewStory) {
+            NewStoryView(library: library) { story in
+                openStory(story)
             }
         }
         .fullScreenCover(isPresented: $showProfile) {
             ProfileView(library: library, store: store, runner: runner)
+        }
+    }
+
+    /// Open a story on the in-game screen and kick off its opening beat when it has none yet.
+    private func openStory(_ story: [String: Any]) {
+        guard player.open(story) else { return }
+        library.storeStory(story)
+        withoutAnimation { inStory = true }
+        guard (story["turns"] as? [Any])?.isEmpty ?? true else { return }
+        if textEngine != "pc" && runner.loading {
+            // Phone engine still loading the GGUF: write the opening as soon as it is ready.
+            pendingOpeningID = story["id"] as? String
+        } else {
+            player.writeOpening(using: runner)
         }
     }
 
@@ -309,14 +344,7 @@ struct ContentView: View {
                 }
             }
             LibraryView(library: library, showProfile: $showProfile, showNewStory: $showNewStory) { story in
-                withoutAnimation {
-                    player.open(story)
-                    inStory = true
-                    library.storeStory(story)
-                }
-                if (story["turns"] as? [Any])?.isEmpty ?? true {
-                    player.writeOpening(using: runner)
-                }
+                openStory(story)
             }
         }
         .task(id: textEngine + "|" + (store.modelURL?.path ?? "")) {

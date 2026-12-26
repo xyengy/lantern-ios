@@ -23,7 +23,7 @@ struct ProfileView: View {
     @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
     @AppStorage("lantern.autoAdvancedBg") private var autoAdvancedBg = false
     @AppStorage("lantern.autoCharacters") private var autoCharacters = true
-    @AppStorage("lantern.showChoices") private var showChoices = true
+    @AppStorage("lantern.showChoices") private var showChoices = false
     @AppStorage("lantern.storyColors") private var storyColors = true
     @AppStorage("lantern.bgMotion") private var bgMotion = true
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
@@ -338,10 +338,23 @@ struct ProfileView: View {
     private func loadPersonas() {
         guard !loadedPersonas else { return }
         loadedPersonas = true
+        var stored: [[String: String]] = []
         if let data = UserDefaults.standard.data(forKey: "lantern.personas"),
-           let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: String]], !arr.isEmpty {
-            personas = arr
-            activeID = UserDefaults.standard.string(forKey: "lantern.activePersona") ?? arr[0]["id"] ?? ""
+           let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: String]] {
+            stored = arr
+        } else if let s = UserDefaults.standard.string(forKey: "lantern.personas") {
+            // Older sync builds stored the roster as a JSON string - migrate it to Data.
+            if let data = s.data(using: .utf8),
+               let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: String]] {
+                stored = arr
+                UserDefaults.standard.set(data, forKey: "lantern.personas")
+            }
+        } else if let arr = UserDefaults.standard.array(forKey: "lantern.personas") as? [[String: String]] {
+            stored = arr
+        }
+        if !stored.isEmpty {
+            personas = stored
+            activeID = UserDefaults.standard.string(forKey: "lantern.activePersona") ?? stored[0]["id"] ?? ""
         }
         if personas.isEmpty {
             let id = "p" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(10))
@@ -501,6 +514,23 @@ struct ProfileView: View {
                             .background(Capsule().fill(.white.opacity(0.09)))
                     }
                     .buttonStyle(.plain)
+                    if let active = personas.first(where: { $0["id"] == activeID }), !(active["image"] ?? "").isEmpty {
+                        Button {
+                            withoutAnimation {
+                                if let i = personas.firstIndex(where: { $0["id"] == activeID }) {
+                                    if let f = personas[i]["image"], !f.isEmpty {
+                                        try? FileManager.default.removeItem(at: Self.profileDir.appendingPathComponent(f))
+                                    }
+                                    personas[i]["image"] = ""
+                                    savePersonas()
+                                }
+                            }
+                        } label: {
+                            Text("Remove image").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 9) {
                     HStack(alignment: .top, spacing: 8) {
@@ -686,6 +716,7 @@ struct ProfileView: View {
                         pullMsg = await store.pullModel(n)
                         pullName = ""
                         showModelList = true
+                        await store.fetchModels()
                     }
                 } label: {
                     Text("Pull").font(.caption.weight(.semibold)).foregroundStyle(.white)
@@ -1207,16 +1238,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 1.6" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 1.7" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 1.6 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 1.7 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v1.6")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v1.7")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1301,7 +1332,7 @@ struct ProfileView: View {
         autoBackgrounds = true
         autoAdvancedBg = false
         autoCharacters = true
-        showChoices = true
+        showChoices = false
         storyColors = true
         bgMotion = true
         textEngine = "phone"

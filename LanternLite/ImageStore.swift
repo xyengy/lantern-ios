@@ -253,16 +253,36 @@ final class ImageStore: ObservableObject {
         } catch { return nil }
     }
 
-    func paintCharacter(storyID: String, mood: String, guestID: String?, force: Bool = false) async -> (url: String, story: [String: Any]?)? {
+    func paintCharacter(storyID: String, mood: String, guestID: String?, force: Bool = false,
+                        draftName: String = "", draftRole: String = "", draftLook: String = "",
+                        draftStyleID: String = "", allowDraft: Bool = true) async -> (url: String, story: [String: Any]?)? {
         guard canPaint else { return nil }
         var body: [String: Any] = ["story_id": storyID, "mood": mood, "force": force]
         if let guestID, !guestID.isEmpty { body["guest_id"] = guestID }
         for (k, v) in selectedModels() { body[k] = v }
         do {
             let data = try await pcPost("api/character", body)
-            guard StoryLogic.boolVal(data["ok"]), let url = data["url"] as? String, !url.isEmpty else { return nil }
-            _ = await downloadRef(url)
-            return (url, data["story"] as? [String: Any])
+            if StoryLogic.boolVal(data["ok"]), let url = data["url"] as? String, !url.isEmpty {
+                _ = await downloadRef(url)
+                return (url, data["story"] as? [String: Any])
+            }
+            // /api/character needs the story to exist on the PC. Stories created on the phone
+            // (or synced only to the phone) aren't there, so paint via the stateless creator
+            // draft endpoint with the character description instead of leaving the beat spriteless.
+            guard allowDraft,
+                  StoryLogic.str(data["error"]).lowercased().contains("start a story"),
+                  !(draftName.isEmpty && draftRole.isEmpty && draftLook.isEmpty) else { return nil }
+            var draft: [String: Any] = [
+                "name": draftName.isEmpty ? "The Stranger" : draftName,
+                "role": draftRole.isEmpty ? "a mysterious stranger" : draftRole,
+                "look": draftLook,
+                "style_id": draftStyleID,
+            ]
+            for (k, v) in selectedModels() { draft[k] = v }
+            let d2 = try await pcPost("api/character/draft", draft)
+            guard StoryLogic.boolVal(d2["ok"]), let url2 = d2["url"] as? String, !url2.isEmpty else { return nil }
+            _ = await downloadRef(url2)
+            return (url2, nil)
         } catch { return nil }
     }
 
@@ -445,13 +465,16 @@ final class ImageDirector: ObservableObject {
     private let images = ImageStore.shared
     private let onDevice = OnDeviceImageEngine.shared
 
-    func refresh(player: StoryPlayer, beat: [String: Any]?, force: Bool = false) {
+    func refresh(player: StoryPlayer, beat: [String: Any]?, force: Bool = false,
+                 allowBackground: Bool = true, allowCharacter: Bool = true) {
         guard let beat else { return }
         let snapshot = player.story
-        Task { await run(player: player, story: snapshot, beat: beat, force: force) }
+        Task { await run(player: player, story: snapshot, beat: beat, force: force,
+                         allowBackground: allowBackground, allowCharacter: allowCharacter) }
     }
 
-    private func run(player: StoryPlayer, story: [String: Any], beat: [String: Any], force: Bool) async {
+    private func run(player: StoryPlayer, story: [String: Any], beat: [String: Any], force: Bool,
+                     allowBackground: Bool, allowCharacter: Bool) async {
         let ts = StoryLogic.intVal(beat["ts"]) ?? 0
         // ---- Background ----
         let sceneBg = StoryLogic.str(beat["bg_image"])
@@ -462,7 +485,7 @@ final class ImageDirector: ObservableObject {
                 attempted.insert("dl|" + ref)
                 _ = await images.downloadRef(ref)
             }
-        } else if !bgBusy {
+        } else if allowBackground && !bgBusy {
             let prompt = StoryLogic.str(beat["bg_prompt"]).isEmpty ? StoryLogic.str(beat["scene_name"]) : StoryLogic.str(beat["bg_prompt"])
             if !prompt.isEmpty {
                 let key = "bg|\(ts)|\(StoryLogic.str(beat["scene_tag"]))"
@@ -473,19 +496,25 @@ final class ImageDirector: ObservableObject {
             }
         }
         // ---- Character sprite ----
+        guard allowCharacter else { return }
         let dialogue = StoryLogic.str(beat["dialogue"])
         guard !dialogue.isEmpty, !charBusy else { return }
         let speaker = StoryLogic.str(beat["speaker"])
         let leadName = StoryLogic.str(story["character_name"])
         let mood = StoryLogic.str(beat["mood"]).isEmpty ? "calm" : StoryLogic.str(beat["mood"])
+        let styleID = StoryLogic.str(story["art_style_id"])
         var guestID: String? = nil
         var imagesMap: [String: Any] = [:]
         var targetName = leadName
+        var draftRole = StoryLogic.str(story["character_role"])
+        var draftLook = StoryLogic.str(story["character_look"])
         if !speaker.isEmpty && speaker.lowercased() != leadName.lowercased() {
             if let g = (story["guests"] as? [[String: Any]])?.first(where: { StoryLogic.str($0["name"]).lowercased() == speaker.lowercased() }) {
                 guestID = StoryLogic.str(g["id"])
                 imagesMap = (g["images"] as? [String: Any]) ?? [:]
                 targetName = StoryLogic.str(g["name"])
+                if !StoryLogic.str(g["role"]).isEmpty { draftRole = StoryLogic.str(g["role"]) }
+                draftLook = StoryLogic.str(g["look"])
             }
         } else {
             imagesMap = (story["character_images"] as? [String: Any]) ?? [:]
@@ -508,7 +537,12 @@ final class ImageDirector: ObservableObject {
             charBusy = true
             status = "Painting \(targetName.isEmpty ? "character" : targetName) on your PC\u{2026}"
             let sid = StoryLogic.str(story["id"])
-            let res = await images.paintCharacter(storyID: sid, mood: mood, guestID: guestID, force: false)
+            // A draft paints the character once (calm). If this character already has art (e.g. uploaded
+            // in the creator, or another mood painted before) don't invent a different-looking sprite;
+            // the UI falls back to the existing picture for moods that have none.
+            let res = await images.paintCharacter(storyID: sid, mood: mood, guestID: guestID, force: false,
+                                                  draftName: targetName, draftRole: draftRole, draftLook: draftLook,
+                                                  draftStyleID: styleID, allowDraft: imagesMap.isEmpty)
             charBusy = false
             if let res {
                 player.applyCharacterImage(res.url, mood: mood, guestID: guestID, serverStory: res.story)

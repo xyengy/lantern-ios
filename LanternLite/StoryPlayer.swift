@@ -12,6 +12,7 @@ final class StoryPlayer: ObservableObject {
     @Published var rawOutput: String?
     @Published var lastStats: String = ""
     @Published var phoneBusy = false
+    @Published var pendingActionText = ""
     @Published var inputAssist: Bool = UserDefaults.standard.bool(forKey: "lantern.inputAssist")
 
     private var currentURL: URL {
@@ -54,14 +55,20 @@ final class StoryPlayer: ObservableObject {
     }
 
     /// Switch to a story dict (loaded from Documents/Stories/<id>.json).
-    func open(_ d: [String: Any]) {
-        guard !busy, !d.isEmpty else { return }
+    /// Returns false when a beat is still being written (callers must not switch screens then).
+    @discardableResult
+    func open(_ d: [String: Any]) -> Bool {
+        guard !busy, !d.isEmpty else { return false }
         story = d
         beat = turns.last
         error = nil
         rawOutput = nil
         lastStats = ""
+        pendingActionText = ""
+        // The profile's "AI input assist" may have changed since this object was created.
+        inputAssist = UserDefaults.standard.bool(forKey: "lantern.inputAssist")
         save()
+        return true
     }
 
     func save() {
@@ -244,12 +251,14 @@ final class StoryPlayer: ObservableObject {
         error = nil
         rawOutput = nil
         lastStats = ""
+        pendingActionText = action
         let storySnapshot = story
         let baseTurns = snapshotTurns.count
         let expects = (resolved == nil && !isContinue) ? action : ""
         let msgs = StoryLogic.actionMessages(storySnapshot, action: action, llmAction: llmAction, verbatimInput: verbatim)
         generateWithRetry(runner: runner, messages: msgs.messages, expectReplyTo: StoryLogic.playerExpectsReply(expects) ? expects : "", maxTokens: 900) { [weak self] text, _ in
             guard let self else { return }
+            self.pendingActionText = ""
             self.rawOutput = text
             do {
                 var turn = try StoryLogic.parseTurn(text, prev: prev, story: storySnapshot)

@@ -19,10 +19,11 @@ struct LibraryView: View {
     @State private var showImporter = false
     @State private var importMsg = ""
     @State private var startersOpen = true
-    @State private var savedOpen = true
+    @State private var savedOpen = false
     @State private var showSyncCard = false
     @State private var ollamaModels: [String] = []
     @State private var comfyReady = false
+    @State private var pendingDelete: StorySummary?
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var q: String { search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -59,6 +60,17 @@ struct LibraryView: View {
                 .padding(.top, 6)
         }
         .noImplicitAnimations()
+        .confirmationDialog(
+            pendingDelete.map { "Delete \u{201C}\($0.title)\u{201D} from this phone? Its story file is removed from Documents/Stories." } ?? "",
+            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete story", role: .destructive) {
+                if let s = pendingDelete { library.deleteStory(id: s.id) }
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
             importPicked(result)
         }
@@ -324,7 +336,7 @@ struct LibraryView: View {
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 4) {
                     Image(systemName: "bubble.left").font(.system(size: 8, weight: .semibold))
-                    Text("0").font(.caption2.weight(.semibold))
+                    Text("\(library.stories.filter { $0.preset_id == pid }.count)").font(.caption2.weight(.semibold))
                 }
                 .foregroundStyle(.white.opacity(0.88))
                 .padding(.horizontal, 7).padding(.vertical, 4)
@@ -341,7 +353,7 @@ struct LibraryView: View {
             if let d = library.storyDict(id: s.id) { onOpenStory(d) }
         } label: {
             HStack(spacing: 12) {
-                storyThumb(presetID: s.preset_id, accent: tint, size: 54, radius: 12)
+                storyThumb(s, accent: tint, size: 54, radius: 12)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("CONTINUE").font(.caption2.weight(.bold)).tracking(1.2).foregroundStyle(accent)
                     Text(s.title).font(.headline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
@@ -366,7 +378,7 @@ struct LibraryView: View {
                 if let d = library.storyDict(id: s.id) { onOpenStory(d) }
             } label: {
                 HStack(spacing: 10) {
-                    storyThumb(presetID: s.preset_id, accent: tint, size: 42, radius: 9)
+                    storyThumb(s, accent: tint, size: 42, radius: 9)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
                         Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
@@ -383,16 +395,34 @@ struct LibraryView: View {
                     .background(Circle().fill(.white.opacity(0.09)))
             }
             .accessibilityLabel("Export story JSON")
+            Button {
+                pendingDelete = s
+            } label: {
+                Image(systemName: "trash").font(.footnote).foregroundStyle(.white.opacity(0.6))
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(.white.opacity(0.06)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Delete story")
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 14).fill(.black.opacity(0.22)))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.08), lineWidth: 1))
     }
 
+    /// Cover for a saved story: its own cover_image (custom upload / AI cover) first, then the starter cover.
+    private func storyImage(_ s: StorySummary) -> UIImage? {
+        let own = s.cover_image ?? ""
+        if !own.isEmpty, let img = ImageStore.uiImage(ref: own, maxPixel: 260) { return img }
+        if let pid = s.preset_id {
+            if let path = library.coverFile(pid)?.path, let img = ImageStore.decodedImage(path: path, maxPixel: 260) { return img }
+        }
+        return nil
+    }
+
     @ViewBuilder
-    private func storyThumb(presetID: String?, accent tint: Color, size: CGFloat, radius: CGFloat) -> some View {
-        let path = presetID.flatMap { library.coverFile($0)?.path }
-        if let path, let img = ImageStore.decodedImage(path: path, maxPixel: 120) {
+    private func storyThumb(_ s: StorySummary, accent tint: Color, size: CGFloat, radius: CGFloat) -> some View {
+        if let img = storyImage(s) {
             Image(uiImage: img).resizable().scaledToFill()
                 .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: radius))
@@ -405,11 +435,12 @@ struct LibraryView: View {
 
     private func openPreset(_ p: [String: Any]) {
         let pid = storyString(p["id"])
-        let intro = library.introFor(presetID: pid, playerName: playerName)
+        let pronouns = UserDefaults.standard.string(forKey: "lantern.pronouns") ?? ""
+        let intro = library.introFor(presetID: pid, playerName: playerName, pronouns: pronouns)
         let imgs = library.cachedPresetCharacter(presetID: pid)
         guard let story = StoryLogic.makePresetStory(preset: p, playerName: playerName,
                                                      introTurn: intro?.turn, introBg: intro?.bg ?? "",
-                                                     characterImages: imgs) else { return }
+                                                     characterImages: imgs, playerPronouns: pronouns) else { return }
         library.storeStory(story)
         onOpenStory(story)
         let sid = storyString(story["id"])

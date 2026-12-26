@@ -31,7 +31,7 @@ struct StoryScreenView: View {
     @AppStorage("lantern.textSpeed") private var textSpeed = "instant"
     @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
     @AppStorage("lantern.autoCharacters") private var autoCharacters = true
-    @AppStorage("lantern.showChoices") private var showChoices = true
+    @AppStorage("lantern.showChoices") private var showChoices = false
     @AppStorage("lantern.storyColors") private var storyColors = true
 
     private var accent: Color {
@@ -101,7 +101,15 @@ struct StoryScreenView: View {
 
     private var refreshKey: String {
         let b = player.beat
-        return "\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(images.version)|\(StoryLogic.str(b?["speaker"]))|\(StoryLogic.str(b?["mood"]))|\(autoBackgrounds)"
+        return "\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(images.version)|\(StoryLogic.str(b?["speaker"]))|\(StoryLogic.str(b?["mood"]))|\(autoBackgrounds)|\(autoCharacters)"
+    }
+    /// Copy for the "writing" pills: the PC engine writes on the desktop, the phone engine on-device.
+    private var engineLine: String {
+        let onPC = (UserDefaults.standard.string(forKey: "lantern.textEngine") ?? "phone") == "pc"
+        if onPC { return "Writing on your PC over Wi-Fi \u{00B7} usually 8\u{2013}25 s" }
+        let file = UserDefaults.standard.string(forKey: "lantern.modelFile") ?? ""
+        let name = file.isEmpty ? "on-device model" : file.replacingOccurrences(of: ".gguf", with: "")
+        return "On this phone (\(name)) \u{00B7} usually 20\u{2013}40 s"
     }
     private var busyLine: String {
         if !director.status.isEmpty { return director.status }
@@ -145,7 +153,8 @@ struct StoryScreenView: View {
             .noImplicitAnimations()
         }
         .task(id: refreshKey) {
-            if autoBackgrounds { director.refresh(player: player, beat: player.beat) }
+            director.refresh(player: player, beat: player.beat,
+                             allowBackground: autoBackgrounds, allowCharacter: autoCharacters)
         }
         .onChange(of: photoItem) { _, item in loadPhoto(item) }
         .sheet(isPresented: $showBacklog) { BacklogView(player: player).noImplicitAnimations() }
@@ -159,7 +168,8 @@ struct StoryScreenView: View {
 
     private func backdrop(_ geo: GeometryProxy) -> some View {
         ZStack {
-            LanternBackdrop(mood: theme == "gray" ? "gray" : (theme == "black" ? "black" : backdropMood))
+            LanternBackdrop(mood: theme == "gray" ? "gray" : (theme == "black" ? "black" : backdropMood),
+                            palette: storyColors ? ((player.story["palette"] as? [String]) ?? []) : [])
             if let ui = bgImage {
                 Image(uiImage: ui)
                     .resizable()
@@ -345,10 +355,6 @@ struct StoryScreenView: View {
             }
             if player.busy {
                 writingPill
-            } else if hasPending {
-                EmptyView()
-            } else {
-                actionRow
             }
         } else {
             openingButton
@@ -580,6 +586,18 @@ struct StoryScreenView: View {
 
     private var writingPill: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if !player.pendingActionText.isEmpty {
+                // Keep the player's submitted line on screen while the beat is being written.
+                HStack {
+                    Spacer(minLength: 36)
+                    Text(player.pendingActionText)
+                        .font(readerFont)
+                        .foregroundStyle(.white.opacity(0.95))
+                        .lineSpacing(4)
+                        .padding(11)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(accent.opacity(0.22)))
+                }
+            }
             HStack(spacing: 8) {
                 ProgressView().tint(accent)
                 Text("Writing the next beat\u{2026} \(Int(runner.progress * 100))%")
@@ -587,7 +605,7 @@ struct StoryScreenView: View {
                 Spacer()
             }
             ProgressView(value: min(1, max(0, runner.progress))).tint(accent)
-            Text("On-device 9B model \u{00B7} usually 20\u{2013}40 s")
+            Text(engineLine)
                 .font(.caption2).foregroundStyle(.white.opacity(0.6))
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
@@ -603,7 +621,7 @@ struct StoryScreenView: View {
                     Text("\(Int(runner.progress * 100))%").font(.title3.weight(.bold).monospacedDigit()).foregroundStyle(accent)
                 }
                 ProgressView(value: min(1, max(0, runner.progress))).tint(accent)
-                Text(runner.progress < 0.08 ? "Reading the prompt\u{2026}" : "The 9B model is writing the Lantern prompt on your phone \u{2014} usually 30\u{2013}90 s.")
+                Text(runner.progress < 0.08 ? "Reading the prompt\u{2026}" : engineLine)
                     .font(.caption).foregroundStyle(.white.opacity(0.65))
             } else {
                 Button {
@@ -613,7 +631,7 @@ struct StoryScreenView: View {
                 }
                 .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.white)
                 .disabled(busyNow)
-                Text("The 9B model is writing the Lantern prompt on your phone \u{2014} usually 30\u{2013}90 s.")
+                Text(engineLine)
                     .font(.caption).foregroundStyle(.white.opacity(0.65))
             }
         }

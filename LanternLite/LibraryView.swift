@@ -8,6 +8,8 @@ struct LibraryView: View {
     @ObservedObject var library: LibraryStore
     @Binding var showProfile: Bool
     @Binding var showNewStory: Bool
+    /// Story details page, presented as an overlay at the app root (ContentView).
+    @Binding var detailTarget: StoryDetailTarget?
     let onOpenStory: ([String: Any]) -> Void
 
     @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
@@ -24,7 +26,6 @@ struct LibraryView: View {
     @State private var ollamaModels: [String] = []
     @State private var comfyReady = false
     @State private var pendingDelete: StorySummary?
-    @State private var detailTarget: StoryDetailTarget?
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var q: String { search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -72,24 +73,9 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        ZStack {
-            libraryContent
-                .noImplicitAnimations()
-            // Story details page floats in over the start screen with a zoom + fade (was a plain
-            // fullScreenCover) and zooms back out on Back / after Begin.
-            if let target = detailTarget {
-                StoryDetailView(library: library, target: target, onStart: { story in
-                    detailTarget = nil
-                    onOpenStory(story)
-                }, onClose: {
-                    closeDetail()
-                })
-                .zIndex(5)
-                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.95)),
-                                        removal: .opacity.combined(with: .scale(scale: 0.97))))
-            }
-        }
-        .confirmationDialog(
+        libraryContent
+            .noImplicitAnimations()
+            .confirmationDialog(
             pendingDelete.map { "Delete \u{201C}\($0.title)\u{201D} from this phone? Its story file is removed from Documents/Stories." } ?? "",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
             titleVisibility: .visible

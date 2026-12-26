@@ -157,6 +157,7 @@ struct ContentView: View {
     @State private var inStory = false
     @State private var showNewStory = false
     @State private var showProfile = false
+    @State private var detailTarget: StoryDetailTarget?
     @State private var pendingOpeningID: String?
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
@@ -183,6 +184,16 @@ struct ContentView: View {
                 startScreen
                     .transition(.opacity)
                     .zIndex(0)
+            }
+            // Story details page: zoom + fade over the start screen (was a plain fullScreenCover).
+            if let target = detailTarget {
+                StoryDetailView(library: library, target: target, onStart: { story in
+                    detailTarget = nil
+                    openStory(story)
+                }, onClose: { closeDetail() })
+                .zIndex(10)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.95)),
+                                        removal: .opacity.combined(with: .scale(scale: 0.97))))
             }
             if showNewStory {
                 NewStoryView(library: library, onClose: { closeNewStory() }) { story in
@@ -250,6 +261,10 @@ struct ContentView: View {
 
     private func presentProfile() {
         withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { showProfile = true }
+    }
+
+    private func closeDetail() {
+        withAnimation(.easeInOut(duration: 0.24)) { detailTarget = nil }
     }
 
     private func closeProfile() {
@@ -456,7 +471,8 @@ struct ContentView: View {
                     .innerCard(radius: 14)
                 }
             }
-            LibraryView(library: library, showProfile: $showProfile, showNewStory: $showNewStory) { story in
+            LibraryView(library: library, showProfile: $showProfile, showNewStory: $showNewStory,
+                        detailTarget: $detailTarget) { story in
                 openStory(story)
             }
         }

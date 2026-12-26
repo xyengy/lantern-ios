@@ -13,7 +13,7 @@ struct ProfileView: View {
 
     @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
     @AppStorage("lantern.fontSize") private var fontSize = 16.0
-    @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.35
+    @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.78
     @AppStorage("lantern.fontDesign") private var fontDesign = "bold"
     @AppStorage("lantern.textSize") private var textSize = "medium"
     @AppStorage("lantern.textSpeed") private var textSpeed = "instant"
@@ -93,7 +93,7 @@ struct ProfileView: View {
 
     var body: some View {
         ZStack {
-            LanternBackdrop(mood: mood)
+            LanternBackdrop(mood: mood, blobs: true)
             VStack(spacing: 0) {
                 HStack {
                     Text("Your profile").font(.title3.weight(.bold)).foregroundStyle(.white)
@@ -102,10 +102,9 @@ struct ProfileView: View {
                         dismiss()
                     } label: {
                         Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
-                            .frame(width: 32, height: 32)
-                            .background(Circle().fill(.white.opacity(0.1)))
+                            .glassCircle(size: 32, tintOpacity: 0.36)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
@@ -146,7 +145,10 @@ struct ProfileView: View {
     }
 
     private var panelBg: some View {
-        RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.055))
+        // PC `.p-acc`: inner frosted card (white .045 fill, hairline border); blur carries the
+        // backdrop through each tile so the profile reads like the PC's glass sheet.
+        GlassSurface(radius: 16, tintOpacity: 0.34, border: Color.white.opacity(0.075),
+                     shadowOpacity: 0.14, shadowRadius: 10, shadowY: 5)
     }
 
     // MARK: Identity card
@@ -161,7 +163,7 @@ struct ProfileView: View {
                         .textInputAutocapitalization(.words)
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 10).padding(.vertical, 9)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+                        .glassField(radius: 10)
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.8), lineWidth: 1.2))
                         .foregroundStyle(.white)
                         .onChange(of: playerName) { _, _ in syncActivePersona() }
@@ -179,7 +181,7 @@ struct ProfileView: View {
                             Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
                         }
                         .padding(.horizontal, 9).padding(.vertical, 9)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+                        .glassField(radius: 10)
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1), lineWidth: 1))
                     }
                 }
@@ -315,7 +317,7 @@ struct ProfileView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Rectangle().fill(accent.opacity(0.55)).frame(height: 1)
+            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
             VStack(alignment: .leading, spacing: 11) {
                 switch openTile {
                 case "character": characterPanel
@@ -544,7 +546,7 @@ struct ProfileView: View {
                                 .font(.footnote.weight(.semibold))
                                 .textInputAutocapitalization(.words)
                                 .padding(.horizontal, 9).padding(.vertical, 9)
-                                .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+                                .glassField(radius: 9)
                                 .foregroundStyle(.white)
                                 .onChange(of: charName) { _, v in
                                     if v.count > 100 { charName = String(v.prefix(100)) }
@@ -564,7 +566,7 @@ struct ProfileView: View {
                                     Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
                                 }
                                 .padding(.horizontal, 8).padding(.vertical, 9)
-                                .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+                                .glassField(radius: 9)
                                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.1), lineWidth: 1))
                             }
                         }
@@ -581,7 +583,7 @@ struct ProfileView: View {
                             .font(.footnote)
                             .lineLimit(4...6)
                             .padding(9)
-                            .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+                            .glassField(radius: 9)
                             .foregroundStyle(.white)
                             .onChange(of: charDesc) { _, v in
                                 if v.count > 2000 { charDesc = String(v.prefix(2000)) }
@@ -608,7 +610,7 @@ struct ProfileView: View {
             Toggle("", isOn: isOn).labelsHidden().tint(Color(red: 0.2, green: 0.78, blue: 0.35)).disabled(disabled)
         }
         .padding(.horizontal, 10).padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 11).fill(.white.opacity(0.04)))
+        .innerCard(radius: 11)
     }
 
     private func selectBox<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
@@ -617,7 +619,7 @@ struct ProfileView: View {
             content()
                 .padding(.horizontal, 10).padding(.vertical, 9)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+                .glassField(radius: 10)
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1), lineWidth: 1))
                 .foregroundStyle(.white)
         }
@@ -707,7 +709,7 @@ struct ProfileView: View {
                     .font(.footnote)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(.horizontal, 10).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+                    .glassField(radius: 10)
                     .foregroundStyle(.white)
                 Button {
                     let n = pullName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -746,7 +748,7 @@ struct ProfileView: View {
                 .font(.caption2).foregroundStyle(.white.opacity(0.45))
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.035)))
+        .innerCard(radius: 12)
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.08), lineWidth: 1))
     }
 
@@ -1039,7 +1041,7 @@ struct ProfileView: View {
                     Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
                 }
                 .padding(.horizontal, 8).padding(.vertical, 9)
-                .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+                .glassField(radius: 9)
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.1), lineWidth: 1))
             }
         }
@@ -1113,7 +1115,7 @@ struct ProfileView: View {
                     Text(urlStr).font(.caption.monospaced()).foregroundStyle(.white).lineLimit(1)
                         .padding(.horizontal, 10).padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+                        .glassField(radius: 9)
                     Button {
                         UIPasteboard.general.string = urlStr
                         copiedMsg = "Copied"
@@ -1126,7 +1128,7 @@ struct ProfileView: View {
                 }
             }
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.035)))
+            .innerCard(radius: 12)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Sign-in passcode").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
                 Text("Passcode protects your PC's Lantern on Wi-Fi. Change it here (saved on the PC).")
@@ -1134,12 +1136,12 @@ struct ProfileView: View {
                 TextField("Current passcode", text: $passCurrent)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(.horizontal, 10).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+                    .glassField(radius: 9)
                     .foregroundStyle(.white)
                 TextField("New passcode (4+ characters)", text: $passNew)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(.horizontal, 10).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.07)))
+                    .glassField(radius: 9)
                     .foregroundStyle(.white)
                 HStack(spacing: 8) {
                     Button {
@@ -1188,7 +1190,7 @@ struct ProfileView: View {
                 if !copiedMsg.isEmpty { Text(copiedMsg).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
             }
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.035)))
+            .innerCard(radius: 12)
         }
     }
 
@@ -1199,7 +1201,7 @@ struct ProfileView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 11).fill(.white.opacity(0.05)))
+        .innerCard(radius: 11)
         .overlay(RoundedRectangle(cornerRadius: 11).stroke(.white.opacity(0.08), lineWidth: 1))
     }
 
@@ -1238,16 +1240,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 2.1" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 3.0" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 2.1 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 3.0 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v2.1")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v3.0")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1299,26 +1301,28 @@ struct ProfileView: View {
             Button {
                 withoutAnimation { resetDefaults() }
             } label: {
-                Text("Reset to defaults").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.62))
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Capsule().fill(.white.opacity(0.06)))
+                Text("Reset to defaults").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(Capsule().fill(Color.white.opacity(0.075)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             Spacer()
             Button {
                 // Phone settings stay on the phone: never push them over the PC's profile
                 // (PC is the master; Sync from PC pulls its changes down).
                 dismiss()
             } label: {
-                Text("Done").font(.caption.weight(.bold)).foregroundStyle(.white)
-                    .padding(.horizontal, 20).padding(.vertical, 8)
+                Text("Done").font(.caption.weight(.bold)).foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                    .padding(.horizontal, 22).padding(.vertical, 10)
                     .background(Capsule().fill(accent))
+                    .shadow(color: accent.opacity(0.3), radius: 12, x: 0, y: 6)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
         }
         .padding(.horizontal, 16)
-        .padding(.top, 4)
-        .padding(.bottom, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
     }
 
     private func resetDefaults() {
@@ -1328,7 +1332,7 @@ struct ProfileView: View {
         fontDesign = "bold"
         textSize = "medium"
         fontSize = 16
-        boxOpacity = 0.35
+        boxOpacity = 0.78
         textSpeed = "instant"
         inputAssist = false
         autoBackgrounds = true

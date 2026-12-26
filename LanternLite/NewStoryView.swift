@@ -63,7 +63,7 @@ struct NewStoryView: View {
 
     var body: some View {
         ZStack {
-            LanternBackdrop()
+            LanternBackdrop(blobs: true, blobAccent: accent)
             VStack(spacing: 0) {
                 header
                 ScrollView {
@@ -108,10 +108,9 @@ struct NewStoryView: View {
             Spacer(minLength: 8)
             Button { dismiss() } label: {
                 Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(.white.opacity(0.1)))
+                    .glassCircle(size: 32, tintOpacity: 0.36)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
@@ -122,14 +121,10 @@ struct NewStoryView: View {
 
     private func blockCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 11) { content() }
-            .padding(14)
+            .padding(15)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(LinearGradient(colors: [.white.opacity(0.06), .white.opacity(0.02)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-            )
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.09), lineWidth: 1))
+            .glassSurface(radius: 20, tintOpacity: 0.36, border: Color.white.opacity(0.085),
+                          shadowOpacity: 0.2, shadowRadius: 14, shadowY: 7, topHighlight: true)
     }
 
     private func blockHead(_ title: String, _ sub: String) -> some View {
@@ -152,9 +147,8 @@ struct NewStoryView: View {
         TextField(placeholder, text: text, axis: lines > 1 ? Axis.vertical : Axis.horizontal)
             .lineLimit(lines > 1 ? 1...max(lines, 2) : 1...1)
             .font(.footnote)
-            .padding(.horizontal, 10).padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1), lineWidth: 1))
+            .padding(.horizontal, 11).padding(.vertical, 10)
+            .glassField(radius: 11)
             .foregroundStyle(.white)
             .textInputAutocapitalization(lines > 1 ? .sentences : .words)
     }
@@ -165,9 +159,8 @@ struct NewStoryView: View {
             Spacer(minLength: 0)
             Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
         }
-        .padding(.horizontal, 10).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1), lineWidth: 1))
+        .padding(.horizontal, 11).padding(.vertical, 10)
+        .glassField(radius: 11)
     }
 
     // MARK: Media tiles
@@ -431,8 +424,7 @@ struct NewStoryView: View {
             Toggle("", isOn: isOn).labelsHidden().tint(Color(red: 0.2, green: 0.78, blue: 0.35))
         }
         .padding(.horizontal, 11).padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 13).fill(.white.opacity(0.045)))
-        .overlay(RoundedRectangle(cornerRadius: 13).stroke(.white.opacity(0.06), lineWidth: 1))
+        .innerCard(radius: 14)
     }
 
     // MARK: Footer
@@ -444,25 +436,25 @@ struct NewStoryView: View {
             }
             HStack(spacing: 10) {
                 Button { dismiss() } label: {
-                    Text("Cancel").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.62))
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(Capsule().fill(.white.opacity(0.06)))
+                    Text("Cancel").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(Capsule().fill(Color.white.opacity(0.075)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 Spacer()
                 Button { create() } label: {
-                    Text("Begin story \u{2192}").font(.footnote.weight(.bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 18).padding(.vertical, 9)
-                        .background(Capsule().fill(LinearGradient(colors: [accent, accent.opacity(0.72)],
-                                                                  startPoint: .topLeading, endPoint: .bottomTrailing)))
-                        .overlay(Capsule().stroke(.white.opacity(0.2), lineWidth: 1))
+                    Text("Begin story \u{2192}").font(.footnote.weight(.bold)).foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                        .padding(.horizontal, 20).padding(.vertical, 10)
+                        .background(Capsule().fill(accent))
+                        .shadow(color: accent.opacity(0.3), radius: 12, x: 0, y: 6)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 .disabled(!busyKind.isEmpty)
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 4).padding(.bottom, 8)
+        .padding(.top, 8).padding(.bottom, 10)
     }
 
     // MARK: Create

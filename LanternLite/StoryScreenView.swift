@@ -16,6 +16,8 @@ struct StoryScreenView: View {
     @StateObject private var onDevice = OnDeviceImageEngine.shared
 
     @State private var actionText = ""
+    @State private var stageIn = false
+    @State private var guestIn = false
     @State private var showBacklog = false
     @State private var showPhone = false
     @State private var showSaves = false
@@ -30,7 +32,9 @@ struct StoryScreenView: View {
     @AppStorage("lantern.mood") private var backdropMood = "dusk"
     @AppStorage("lantern.accentHex") private var accentHex = "#805bf1"
     @AppStorage("lantern.fontSize") private var fontSize = 16.0
-    @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.35
+    @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.78
+    @AppStorage("lantern.bgMotion") private var bgMotion = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("lantern.fontDesign") private var fontDesign = "bold"
     @AppStorage("lantern.textSpeed") private var textSpeed = "instant"
     @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
@@ -133,6 +137,19 @@ struct StoryScreenView: View {
         return "\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(images.version)|\(StoryLogic.str(b?["speaker"]))|\(StoryLogic.str(b?["mood"]))|\(autoBackgrounds)|\(autoCharacters)"
     }
     private var beatStamp: Int { StoryLogic.intVal(player.beat?["ts"]) ?? 0 }
+    /// PC `char-in` / `char-pop` / `guest-in`: reset without animation, then let the sprite rise in.
+    private func playStageIn() {
+        withoutAnimation {
+            stageIn = false
+            guestIn = false
+        }
+        DispatchQueue.main.async {
+            withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.42)) {
+                stageIn = true
+                guestIn = true
+            }
+        }
+    }
     /// Keep the beat box / growing composer pinned to the bottom of the scroll area.
     private func pinBottom(_ proxy: ScrollViewProxy) {
         DispatchQueue.main.async {
@@ -210,21 +227,23 @@ struct StoryScreenView: View {
                     }
                     bottomBar
                 }
+                .noImplicitAnimations()
             }
             .dismissKeyboardOnTap()
-            .noImplicitAnimations()
         }
         .task(id: refreshKey) {
             director.refresh(player: player, beat: player.beat,
                              allowBackground: autoBackgrounds, allowCharacter: autoCharacters)
         }
+        .onAppear { playStageIn() }
+        .onChange(of: refreshKey) { _, _ in playStageIn() }
         .onChange(of: photoItem) { _, item in loadPhoto(item) }
-        .sheet(isPresented: $showBacklog) { BacklogView(player: player).noImplicitAnimations() }
-        .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner).noImplicitAnimations() }
-        .sheet(isPresented: $showSaves) { SavesView(player: player).noImplicitAnimations() }
-        .sheet(isPresented: $showSettings) { StorySettingsView(player: player, runner: runner, inStory: $inStory).noImplicitAnimations() }
-        .sheet(isPresented: $showScene) { SceneSettingsView(player: player, library: library).noImplicitAnimations() }
-        .sheet(isPresented: $showMenu) { gameMenu.noImplicitAnimations() }
+        .sheet(isPresented: $showBacklog) { BacklogView(player: player).noImplicitAnimations().glassSheet() }
+        .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner).noImplicitAnimations().glassSheet() }
+        .sheet(isPresented: $showSaves) { SavesView(player: player).noImplicitAnimations().glassSheet() }
+        .sheet(isPresented: $showSettings) { StorySettingsView(player: player, runner: runner, inStory: $inStory).noImplicitAnimations().glassSheet() }
+        .sheet(isPresented: $showScene) { SceneSettingsView(player: player, library: library).noImplicitAnimations().glassSheet() }
+        .sheet(isPresented: $showMenu) { gameMenu.noImplicitAnimations().glassSheet() }
         .fullScreenCover(isPresented: $showProfile) {
             ProfileView(library: library, store: store, runner: runner)
         }
@@ -237,11 +256,8 @@ struct StoryScreenView: View {
             LanternBackdrop(mood: theme == "gray" ? "gray" : (theme == "black" ? "black" : backdropMood),
                             palette: storyColors ? ((player.story["palette"] as? [String]) ?? []) : [])
             if let ui = bgImage {
-                Image(uiImage: ui)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
+                DriftingImage(image: ui, width: geo.size.width, height: geo.size.height,
+                              enabled: bgMotion && !reduceMotion)
                 LinearGradient(colors: [Color.black.opacity(0.42), Color.black.opacity(0.05), Color.black.opacity(0.12), Color.black.opacity(0.62)],
                                startPoint: .top, endPoint: .bottom)
             }
@@ -268,6 +284,9 @@ struct StoryScreenView: View {
                                maxHeight: h * (hasGuest ? 0.90 : 0.88))
                         .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 10)
                         .offset(x: hasGuest ? -g.size.width * 0.19 : 0)
+                        .offset(y: stageIn ? 0 : 10)
+                        .scaleEffect(stageIn ? 1 : (hasGuest ? 0.93 * 0.98 : 0.98))
+                        .opacity(stageIn ? 1 : 0.35)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
                 if let guest = art.guest {
@@ -277,7 +296,9 @@ struct StoryScreenView: View {
                         .frame(maxWidth: g.size.width * 0.56, maxHeight: h * 0.93)
                         .shadow(color: .black.opacity(0.5), radius: 14, x: 0, y: 8)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                        .offset(x: g.size.width * 0.01)
+                        .offset(x: guestIn ? g.size.width * 0.01 : g.size.width * 0.12)
+                        .scaleEffect(guestIn ? 1 : 0.96, anchor: .bottomTrailing)
+                        .opacity(guestIn ? 1 : 0)
                 }
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
@@ -296,31 +317,27 @@ struct StoryScreenView: View {
             circleButton("house", action: { withoutAnimation { inStory = false } })
             HStack(spacing: 5) {
                 Circle().fill(accent).frame(width: 6, height: 6)
-                Text(sceneName).font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                Text(sceneName).font(.caption2.weight(.semibold)).foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.82))
                     .lineLimit(1).truncationMode(.tail)
             }
-            .padding(.horizontal, 9).padding(.vertical, 6)
-            .background(Capsule().fill(Color.black.opacity(0.45)))
-            .overlay(Capsule().stroke(.white.opacity(0.1), lineWidth: 1))
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09), shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(-1)
             HStack(spacing: 4) {
                 Text(avatarText).font(.caption2)
                 Text("Profile").font(.caption2.weight(.semibold)).foregroundStyle(.white)
             }
-            .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 5)
-            .background(Capsule().fill(.white.opacity(0.08)))
-            .overlay(Capsule().stroke(accent.opacity(0.6), lineWidth: 1))
+            .padding(.leading, 5).padding(.trailing, 9).padding(.vertical, 6)
+            .glassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
             .onTapGesture { showProfile = true }
             .fixedSize()
             circleButton("arrow.uturn.backward", action: { player.undo() }, disabled: busyNow || player.turns.count <= 1)
             PhotosPicker(selection: $photoItem, matching: .images) {
-                Image(systemName: "photo").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(Color.black.opacity(0.42)))
-                    .overlay(Circle().stroke(.white.opacity(0.1), lineWidth: 1))
+                Image(systemName: "photo").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.88))
+                    .glassCircle(size: 32)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             circleButton("arrow.clockwise", action: { player.regenerate(using: runner) }, disabled: busyNow || player.turns.count < 2)
         }
         .padding(.horizontal, 10)
@@ -329,12 +346,10 @@ struct StoryScreenView: View {
 
     private func circleButton(_ name: String, action: @escaping () -> Void, disabled: Bool = false) -> some View {
         Button(action: action) {
-            Image(systemName: name).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(disabled ? 0.4 : 0.9))
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(Color.black.opacity(0.42)))
-                .overlay(Circle().stroke(.white.opacity(0.1), lineWidth: 1))
+            Image(systemName: name).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(disabled ? 0.38 : 0.86))
+                .glassCircle(size: 32, border: Color.white.opacity(disabled ? 0.06 : 0.10))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .disabled(disabled)
         .fixedSize()
     }
@@ -361,8 +376,7 @@ struct StoryScreenView: View {
                             }
                             .foregroundStyle(.white.opacity(0.9))
                             .padding(.horizontal, 10).padding(.vertical, 7)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.45)))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1), lineWidth: 1))
+                            .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09), shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
                         }
                     }
                     .padding(.horizontal, 12)
@@ -380,23 +394,28 @@ struct StoryScreenView: View {
         let parts = calendarParts(cal)
         return HStack(spacing: 8) {
             Image(systemName: "calendar").font(.footnote.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
                 .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(red: 0.93, green: 0.68, blue: 0.36)))
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(LinearGradient(colors: [accent, accent.opacity(0.82)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+                .shadow(color: accent.opacity(0.35), radius: 6, x: 0, y: 3)
             VStack(alignment: .leading, spacing: 1) {
                 Text(parts.0).font(.caption.weight(.bold)).foregroundStyle(.white)
                 HStack(spacing: 6) {
                     Text(parts.1).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
                     Text(parts.2).font(.system(size: 9, weight: .bold)).tracking(0.5)
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(accent)
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(.white.opacity(0.12)))
+                        .background(Capsule().fill(accent.opacity(0.15)))
+                        .overlay(Capsule().stroke(accent.opacity(0.34), lineWidth: 1))
                 }
             }
         }
-        .padding(.horizontal, 9).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.45)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+        .padding(.horizontal, 8).padding(.vertical, 7)
+        .glassSurface(radius: 14, tint: Color(red: 12.0 / 255.0, green: 12.0 / 255.0, blue: 20.0 / 255.0),
+                      tintOpacity: 0.58, border: Color.white.opacity(0.10),
+                      shadowOpacity: 0.3, shadowRadius: 14, shadowY: 8, topHighlight: true)
+        .appearRise(distance: -6, scale: 0.99)
     }
 
     private func calendarParts(_ cal: [String: Any]?) -> (String, String, String) {
@@ -430,7 +449,7 @@ struct StoryScreenView: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(Capsule().fill(Color.black.opacity(0.5)))
+        .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09), shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
     }
 
     // MARK: Main content (choices + narration box)
@@ -464,20 +483,22 @@ struct StoryScreenView: View {
                 } label: {
                     HStack(spacing: 10) {
                         Text("\(item.offset + 1)")
-                            .font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.7))
+                            .font(.caption.weight(.bold)).foregroundStyle(accent)
                             .frame(width: 22, height: 22)
-                            .background(Circle().fill(.white.opacity(0.12)))
+                            .background(Circle().fill(accent.opacity(0.2)))
+                            .overlay(Circle().stroke(accent.opacity(0.4), lineWidth: 1))
                         Text(item.element)
-                            .font(.subheadline.weight(.medium)).foregroundStyle(.white)
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.88))
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 11)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(panelFill))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+                    .padding(.horizontal, 14).padding(.vertical, 11)
+                    .glassSurface(radius: 15, tintOpacity: 0.48, border: Color.white.opacity(0.09),
+                                  shadowOpacity: 0.22, shadowRadius: 10, shadowY: 6)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 .disabled(busyNow)
+                .appearRise(delay: Double(item.offset) * 0.05)
             }
         }
     }
@@ -497,23 +518,31 @@ struct StoryScreenView: View {
                         .foregroundStyle(.white.opacity(0.95))
                         .lineSpacing(4)
                         .padding(11)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(accent.opacity(0.22)))
+                        .glassSurface(radius: 12, tint: accent, tintOpacity: 0.22,
+                                      border: accent.opacity(0.32), shadowOpacity: 0.14,
+                                      shadowRadius: 8, shadowY: 4)
                         .textSelection(.enabled)
                 }
             }
             if let narration = beat["narration"] as? String, !narration.isEmpty {
                 RevealText(text: narration, speed: textSpeed, markdown: true)
                     .font(readerFont)
-                    .foregroundStyle(.white.opacity(0.84))
+                    .foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62))
                     .lineSpacing(5)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let dialogue = beat["dialogue"] as? String, !dialogue.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 8) {
                     let sp = beat["speaker"] as? String ?? ""
                     if !sp.isEmpty {
-                        Text(sp).font(.footnote.weight(.bold)).foregroundStyle(accent)
+                        Text(sp.uppercased()).font(.caption.weight(.bold)).tracking(0.5)
+                            .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                            .padding(.horizontal, 12).padding(.vertical, 5)
+                            .background(Capsule().fill(
+                                LinearGradient(colors: [accent, accent.opacity(0.8)],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing)))
+                            .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
                     }
                     RevealText(text: dialogue, speed: textSpeed)
                         .font(dialogueFont)
@@ -528,8 +557,9 @@ struct StoryScreenView: View {
                     Text("\u{00B7} \(storyString(res["trait"])) \(res["target"] ?? 0)+ \u{00B7} \(storyString(res["verdict"]))").font(.caption)
                 }
                 .foregroundStyle(accent)
-                .padding(.horizontal, 9).padding(.vertical, 5)
-                .background(Capsule().fill(.white.opacity(0.08)))
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .glassCapsule(tint: accent, tintOpacity: 0.12, border: accent.opacity(0.35),
+                              shadowOpacity: 0.0, shadowRadius: 0, shadowY: 0)
             }
             if let texts = beat["texts"] as? [String], !texts.isEmpty {
                 HStack(spacing: 5) {
@@ -539,10 +569,9 @@ struct StoryScreenView: View {
                 .foregroundStyle(accent)
             }
         }
-        .padding(14)
+        .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(panelFill))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.12), lineWidth: 1))
+        .background(DialogueGlassBackground(boxOpacity: boxOpacity))
     }
 
     // MARK: Dice panel
@@ -590,8 +619,9 @@ struct StoryScreenView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(panelFill))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(accent.opacity(0.4), lineWidth: 1))
+        .glassSurface(radius: 18, tint: accent, tintOpacity: 0.10, border: accent.opacity(0.4),
+                      shadowOpacity: 0.24, shadowRadius: 16, shadowY: 8, topHighlight: true)
+        .appearRise()
     }
 
     private func dieFace(_ n: Int) -> String {
@@ -617,10 +647,10 @@ struct StoryScreenView: View {
         VStack(spacing: 8) {
             if let beat = player.beat, !player.busy {
                 actionRow
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 10)
             }
             HStack(spacing: 8) {
-                Image(systemName: "pencil.tip").font(.footnote).foregroundStyle(.white.opacity(0.55))
+                Image(systemName: "pencil.tip").font(.footnote).foregroundStyle(.white.opacity(0.5))
                 TextField("Act freely", text: $actionText, axis: .vertical)
                     .focused($inputFocused)
                     .lineLimit(1...4)
@@ -632,10 +662,15 @@ struct StoryScreenView: View {
                         inputFocused = false
                         player.sendAction("", using: runner, isContinue: true)
                     } label: {
-                        Text("Continue").font(.caption.weight(.semibold)).foregroundStyle(accent)
+                        Text("Continue").font(.caption.weight(.bold))
+                            .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                            .padding(.horizontal, 16).padding(.vertical, 9)
+                            .background(Capsule().fill(accent))
+                            .shadow(color: accent.opacity(0.3), radius: 10, x: 0, y: 5)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .disabled(busyNow || player.beat == nil || hasPending)
+                    .opacity((busyNow || player.beat == nil || hasPending) ? 0.45 : 1)
                 } else {
                     Button {
                         let a = trimmedInput
@@ -645,36 +680,40 @@ struct StoryScreenView: View {
                     } label: {
                         Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(accent)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .disabled(busyNow)
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 22).fill(panelFill))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.12), lineWidth: 1))
+            .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
+            .glassCapsule(tintOpacity: 0.55, border: Color.white.opacity(0.11),
+                          shadowOpacity: 0.3, shadowRadius: 18, shadowY: 8)
             .padding(.horizontal, 10)
         }
         .padding(.bottom, 4)
     }
 
     private var actionRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 14) {
             Button {
                 player.undo()
             } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.8))
+                Label("Undo", systemImage: "arrow.uturn.backward").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.82))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .disabled(busyNow || player.turns.count <= 1)
             Button {
                 player.regenerate(using: runner)
             } label: {
-                Label("Regenerate", systemImage: "arrow.clockwise").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.8))
+                Label("Regenerate", systemImage: "arrow.clockwise").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.82))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .disabled(busyNow || player.turns.count < 2)
-            Spacer()
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .glassSurface(radius: 15, tint: Color(red: 14.0 / 255.0, green: 14.0 / 255.0, blue: 22.0 / 255.0),
+                      tintOpacity: 0.55, border: Color.white.opacity(0.08),
+                      shadowOpacity: 0.26, shadowRadius: 12, shadowY: 7)
     }
 
     private var writingPill: some View {
@@ -688,7 +727,9 @@ struct StoryScreenView: View {
                         .foregroundStyle(.white.opacity(0.95))
                         .lineSpacing(4)
                         .padding(11)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(accent.opacity(0.22)))
+                        .glassSurface(radius: 12, tint: accent, tintOpacity: 0.22,
+                                      border: accent.opacity(0.32), shadowOpacity: 0.14,
+                                      shadowRadius: 8, shadowY: 4)
                 }
             }
             HStack(spacing: 8) {
@@ -701,8 +742,10 @@ struct StoryScreenView: View {
             Text(engineLine)
                 .font(.caption2).foregroundStyle(.white.opacity(0.6))
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(panelFill))
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .glassSurface(radius: 16, tintOpacity: 0.5, border: Color.white.opacity(0.10),
+                      shadowOpacity: 0.24, shadowRadius: 14, shadowY: 7, topHighlight: true)
+        .appearRise()
     }
 
     private var openingButton: some View {
@@ -728,8 +771,9 @@ struct StoryScreenView: View {
                     .font(.caption).foregroundStyle(.white.opacity(0.65))
             }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 16).fill(panelFill))
+        .padding(16)
+        .glassSurface(radius: 20, tintOpacity: 0.62, border: Color.white.opacity(0.10),
+                      shadowOpacity: 0.3, shadowRadius: 22, shadowY: 12, topHighlight: true)
     }
 
     private var errorArea: some View {
@@ -745,7 +789,7 @@ struct StoryScreenView: View {
 
     private var gameMenu: some View {
         ZStack {
-            lanternBg.ignoresSafeArea()
+            GlassSheetBackdrop()
             VStack(alignment: .leading, spacing: 10) {
                 Text((player.story["title"] as? String) ?? "Story").font(.headline.weight(.bold)).foregroundStyle(.white)
                     .padding(.bottom, 4)
@@ -777,10 +821,9 @@ struct StoryScreenView: View {
                 Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.white.opacity(0.4))
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.05)))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.08), lineWidth: 1))
+            .innerCard(radius: 14)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
     }
 
     private func loadPhoto(_ item: PhotosPickerItem?) {
@@ -860,7 +903,7 @@ struct BacklogView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                lanternBg.ignoresSafeArea()
+                GlassSheetBackdrop()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(Array(player.turns.enumerated()), id: \.offset) { item in
@@ -907,7 +950,7 @@ struct BacklogView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
+        .innerCard(radius: 12)
     }
 }
 
@@ -925,7 +968,7 @@ struct PhoneView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                lanternBg.ignoresSafeArea()
+                GlassSheetBackdrop()
                 VStack(spacing: 0) {
                     ScrollViewReader { proxy in
                         ScrollView {
@@ -961,7 +1004,7 @@ struct PhoneView: View {
                         TextField("Text \(charName)…", text: $draft, axis: .vertical)
                             .lineLimit(1...4)
                             .padding(10)
-                            .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08)))
+                            .glassField(radius: 14)
                             .foregroundStyle(.white)
                         Button {
                             let t = draft
@@ -1012,13 +1055,13 @@ struct SavesView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                lanternBg.ignoresSafeArea()
+                GlassSheetBackdrop()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 8) {
                             TextField("Save label (optional)", text: $label)
                                 .padding(10)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+                                .glassField(radius: 12)
                                 .foregroundStyle(.white)
                             Button {
                                 player.createSave(label: label)
@@ -1096,7 +1139,7 @@ struct SavesView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
+        .innerCard(radius: 12)
     }
 }
 
@@ -1119,7 +1162,7 @@ struct StorySettingsView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                lanternBg.ignoresSafeArea()
+                GlassSheetBackdrop()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         section("STORY") {
@@ -1204,7 +1247,7 @@ struct StorySettingsView: View {
             Text(label.uppercased()).font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.4))
             content()
                 .padding(9)
-                .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.06)))
+                .glassField(radius: 10)
                 .foregroundStyle(.white)
         }
     }
@@ -1246,7 +1289,7 @@ struct SceneSettingsView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                lanternBg.ignoresSafeArea()
+                GlassSheetBackdrop()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         VStack(alignment: .leading, spacing: 4) {
@@ -1262,9 +1305,8 @@ struct SceneSettingsView: View {
                                     Spacer()
                                     Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
                                 }
-                                .padding(.horizontal, 10).padding(.vertical, 10)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+                                .padding(.horizontal, 12).padding(.vertical, 11)
+                                .glassField(radius: 12)
                             }
                         }
                         VStack(alignment: .leading, spacing: 4) {
@@ -1275,9 +1317,8 @@ struct SceneSettingsView: View {
                             TextField("Describe the scene backdrop.", text: $bgPrompt, axis: .vertical)
                                 .lineLimit(3...6)
                                 .font(.footnote)
-                                .padding(10)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+                                .padding(11)
+                                .glassField(radius: 12)
                                 .foregroundStyle(.white)
                                 .textInputAutocapitalization(.sentences)
                         }
@@ -1339,12 +1380,13 @@ struct SceneSettingsView: View {
     private func actionBtn(_ label: String, primary: Bool, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label).font(.footnote.weight(.semibold))
-                .foregroundStyle(primary ? .white : .white.opacity(disabled ? 0.4 : 0.9))
-                .frame(maxWidth: .infinity).padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 12).fill(primary ? accent : .white.opacity(0.07)))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(primary ? .clear : .white.opacity(0.1), lineWidth: 1))
+                .foregroundStyle(primary ? Color(red: 0.09, green: 0.07, blue: 0.04) : .white.opacity(disabled ? 0.4 : 0.9))
+                .frame(maxWidth: .infinity).padding(.vertical, 11)
+                .background(Capsule().fill(primary ? accent : Color.white.opacity(0.075)))
+                .overlay(Capsule().strokeBorder(primary ? Color.clear : Color.white.opacity(0.10), lineWidth: 1))
+                .shadow(color: primary ? accent.opacity(0.28) : .clear, radius: 10, x: 0, y: 5)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .disabled(disabled)
     }
 

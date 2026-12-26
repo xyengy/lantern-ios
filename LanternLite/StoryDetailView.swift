@@ -211,7 +211,7 @@ struct StoryDetailView: View {
 
     var body: some View {
         ZStack {
-            LanternBackdrop(mood: "dusk", palette: palette)
+            LanternBackdrop(mood: "dusk", palette: palette, blobs: true)
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -231,6 +231,20 @@ struct StoryDetailView: View {
                 .scrollDismissesKeyboard(.immediately)
                 footer
             }
+            // PC phone story page: full-height frosted card inset 10 pt with 30 pt corners.
+            .background(
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    glassDark.opacity(0.86)
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+            .shadow(color: .black.opacity(0.55), radius: 28, x: 0, y: 16)
+            .padding(.horizontal, 10)
+            .padding(.top, 6)
+            .padding(.bottom, 8)
         }
         .noImplicitAnimations()
         .preferredColorScheme(.dark)
@@ -306,10 +320,9 @@ struct StoryDetailView: View {
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(Capsule().fill(Color.black.opacity(0.45)))
-                .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
+                .glassCapsule(tintOpacity: 0.48, border: Color.white.opacity(0.12), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             Spacer(minLength: 4)
             if !isPreset {
                 Button {
@@ -323,19 +336,17 @@ struct StoryDetailView: View {
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 11).padding(.vertical, 7)
-                    .background(Capsule().fill(Color.black.opacity(0.45)))
-                    .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
+                    .glassCapsule(tintOpacity: 0.48, border: Color.white.opacity(0.12), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 Button {
                     showDelete = true
                 } label: {
                     Text("Delete story").font(.caption.weight(.semibold)).foregroundStyle(lanternRed)
                         .padding(.horizontal, 11).padding(.vertical, 7)
-                        .background(Capsule().fill(Color.black.opacity(0.45)))
-                        .overlay(Capsule().stroke(lanternRed.opacity(0.35), lineWidth: 1))
+                        .glassCapsule(tintOpacity: 0.48, border: lanternRed.opacity(0.35), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
             }
         }
     }
@@ -368,9 +379,8 @@ struct StoryDetailView: View {
             if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
             Text(text).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.88)).lineLimit(1)
         }
-        .padding(.horizontal, 9).padding(.vertical, 5)
-        .background(Capsule().fill(Color.black.opacity(0.42)))
-        .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 1))
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .glassCapsule(tintOpacity: 0.38, border: Color.white.opacity(0.12), shadowOpacity: 0.0, shadowRadius: 0, shadowY: 0)
     }
 
     // MARK: Characters
@@ -504,9 +514,11 @@ struct StoryDetailView: View {
     }
 
     private var panelBg: some View {
-        RoundedRectangle(cornerRadius: 16)
-            .fill(LinearGradient(colors: [.white.opacity(0.06), .white.opacity(0.02)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.08), lineWidth: 1))
+        // PC `.sp-section` / `.sp-char`: subtle white inner card on the frosted page.
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(Color.white.opacity(0.045))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
     }
 
     // MARK: Features
@@ -594,25 +606,35 @@ struct StoryDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Button { dismiss() } label: {
-                    Text("Back").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.62))
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(Capsule().fill(.white.opacity(0.06)))
+                    Text("Back").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(Capsule().fill(Color.white.opacity(0.075)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 Spacer()
                 Button { begin() } label: {
                     Text(isPreset ? "Begin story \u{2192}" : "Continue story \u{2192}")
-                        .font(.footnote.weight(.bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 18).padding(.vertical, 9)
+                        .font(.footnote.weight(.bold)).foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                        .padding(.horizontal, 20).padding(.vertical, 10)
                         .background(Capsule().fill(accent))
-                        .overlay(Capsule().stroke(.white.opacity(0.2), lineWidth: 1))
+                        .shadow(color: accent.opacity(0.3), radius: 12, x: 0, y: 6)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 .disabled(!isPreset && story.isEmpty)
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 6).padding(.bottom, 8)
+        .padding(.top, 10).padding(.bottom, 12)
+        .background(
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Color(red: 22.0 / 255.0, green: 22.0 / 255.0, blue: 27.0 / 255.0).opacity(0.88)
+            }
+        )
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+        }
     }
 
     // MARK: Face loading / painting
@@ -688,35 +710,36 @@ struct StoryDetailView: View {
 
     private var editSheet: some View {
         ZStack {
-            lanternBg.ignoresSafeArea()
+            GlassSheetBackdrop()
             VStack(alignment: .leading, spacing: 12) {
                 Text("Edit details").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Text("Story title").font(.caption2).foregroundStyle(.white.opacity(0.6))
                 TextField("Title", text: $editTitle)
                     .textInputAutocapitalization(.sentences)
-                    .padding(.horizontal, 10).padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+                    .padding(.horizontal, 11).padding(.vertical, 10)
+                    .glassField(radius: 12)
                     .foregroundStyle(.white)
                 Text("Short description").font(.caption2).foregroundStyle(.white.opacity(0.6))
                 TextField("Short description", text: $editDesc, axis: .vertical)
                     .lineLimit(2...4)
-                    .padding(.horizontal, 10).padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+                    .padding(.horizontal, 11).padding(.vertical, 10)
+                    .glassField(radius: 12)
                     .foregroundStyle(.white)
                 HStack(spacing: 10) {
                     Spacer()
                     Button { showEdit = false } label: {
-                        Text("Cancel").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.65))
-                            .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(Capsule().fill(.white.opacity(0.07)))
+                        Text("Cancel").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .background(Capsule().fill(Color.white.opacity(0.075)))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     Button { saveEdits() } label: {
-                        Text("Save changes").font(.caption.weight(.bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 16).padding(.vertical, 8)
+                        Text("Save changes").font(.caption.weight(.bold)).foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                            .padding(.horizontal, 18).padding(.vertical, 9)
                             .background(Capsule().fill(accent))
+                            .shadow(color: accent.opacity(0.28), radius: 10, x: 0, y: 5)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .disabled(editTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 Spacer(minLength: 0)
@@ -725,7 +748,7 @@ struct StoryDetailView: View {
             .dismissKeyboardOnTap()
         }
         .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
+        .glassSheet()
         .preferredColorScheme(.dark)
         .noImplicitAnimations()
     }

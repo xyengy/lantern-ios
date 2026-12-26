@@ -113,16 +113,15 @@ struct LibraryView: View {
                     Button {
                         if let d = library.storyDict(id: latest.id) { onOpenStory(d) }
                     } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "play.fill").font(.system(size: 10, weight: .bold))
-                            Text("Continue: \(latest.title)").font(.caption.weight(.semibold)).lineLimit(1)
+                        HStack(spacing: 6) {
+                            Image(systemName: "play.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(accent)
+                            Text("Continue: \(latest.title)").font(.caption.weight(.semibold)).lineLimit(1).foregroundStyle(.white)
                         }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 11).padding(.vertical, 7)
-                        .background(Capsule().fill(accent.opacity(0.85)))
-                        .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 1))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .glassCapsule(tint: accent, tintOpacity: 0.16, border: accent.opacity(0.45),
+                                      shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                 }
                 statusPill(dot: .green, text: ollamaPillText)
                 statusPill(dot: comfyReady ? .green : .orange, text: comfyPillText)
@@ -130,12 +129,10 @@ struct LibraryView: View {
                     refreshStatus(forceProfile: true)
                 } label: {
                     Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(.white.opacity(0.06)))
-                        .overlay(Circle().stroke(.white.opacity(0.09), lineWidth: 1))
+                        .foregroundStyle(.white.opacity(0.78))
+                        .glassCircle(size: 32, tintOpacity: 0.36)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel("Refresh")
             }
         }
@@ -176,9 +173,9 @@ struct LibraryView: View {
             Circle().fill(dot).frame(width: 7, height: 7)
             Text(text).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
         }
-        .padding(.horizontal, 11).padding(.vertical, 7)
-        .background(Capsule().fill(.white.opacity(0.06)))
-        .overlay(Capsule().stroke(.white.opacity(0.09), lineWidth: 1))
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09),
+                      shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
         .fixedSize()
     }
 
@@ -202,8 +199,8 @@ struct LibraryView: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+        .glassSurface(radius: 16, tintOpacity: 0.3, border: Color.white.opacity(0.09),
+                      shadowOpacity: 0.16, shadowRadius: 12, shadowY: 5)
     }
 
     // MARK: Purple accordion panels (screenshot 2)
@@ -228,10 +225,9 @@ struct LibraryView: View {
     }
 
     private func panelBg() -> some View {
-        RoundedRectangle(cornerRadius: 18)
-            .fill(LinearGradient(colors: [accent.opacity(0.42), Color(red: 0.24, green: 0.18, blue: 0.46).opacity(0.78)],
-                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(accent.opacity(0.35), lineWidth: 1))
+        // PC `.start-acc` / `.panel`: neutral dark Liquid Glass, blur 24, hairline border, soft lift.
+        GlassSurface(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.085),
+                     shadowOpacity: 0.24, shadowRadius: 18, shadowY: 10, topHighlight: true)
     }
 
     private var choosePanel: some View {
@@ -327,7 +323,13 @@ struct LibraryView: View {
                     Image(systemName: "sparkles").font(.title2).foregroundStyle(tint.opacity(0.55))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.82)], startPoint: .center, endPoint: .bottom)
+                LinearGradient(stops: [
+                    .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.0), location: 0.0),
+                    .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.14), location: 0.30),
+                    .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.50), location: 0.52),
+                    .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.84), location: 0.76),
+                    .init(color: Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.95), location: 1.0)
+                ], startPoint: .top, endPoint: .bottom)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.footnote.weight(.bold)).foregroundStyle(.white).lineLimit(1)
                     if !tagline.isEmpty {
@@ -338,20 +340,21 @@ struct LibraryView: View {
                 .padding(10)
             }
             .frame(height: 118)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.1), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.09), lineWidth: 1))
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 4) {
                     Image(systemName: "bubble.left").font(.system(size: 8, weight: .semibold))
                     Text("\(library.stories.filter { $0.preset_id == pid }.count)").font(.caption2.weight(.semibold))
                 }
-                .foregroundStyle(.white.opacity(0.88))
-                .padding(.horizontal, 7).padding(.vertical, 4)
-                .background(Capsule().fill(.black.opacity(0.45)))
-                .padding(8)
+                .foregroundStyle(.white.opacity(0.9))
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .glassCapsule(tintOpacity: 0.34, border: Color.white.opacity(0.10), shadowOpacity: 0.0, shadowRadius: 0, shadowY: 0)
+                .padding(7)
             }
+            .shadow(color: .black.opacity(0.28), radius: 12, x: 0, y: 7)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle(scale: 0.985))
     }
 
     private func continueCard(_ s: StorySummary) -> some View {
@@ -371,10 +374,10 @@ struct LibraryView: View {
                 Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(tint)
             }
             .padding(11)
-            .background(RoundedRectangle(cornerRadius: 16).fill(tint.opacity(0.16)))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(tint.opacity(0.4), lineWidth: 1))
+            .glassSurface(radius: 18, tint: tint, tintOpacity: 0.14, border: tint.opacity(0.36),
+                          shadowOpacity: 0.22, shadowRadius: 14, shadowY: 7, topHighlight: true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle(scale: 0.985))
     }
 
     private func storyRow(_ s: StorySummary) -> some View {
@@ -397,24 +400,25 @@ struct LibraryView: View {
             }
             .buttonStyle(.plain)
             ShareLink(item: fileURL) {
-                Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.white.opacity(0.7))
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(.white.opacity(0.09)))
+                Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.white.opacity(0.72))
+                    .glassCircle(size: 32, tintOpacity: 0.3)
             }
             .accessibilityLabel("Export story JSON")
             Button {
                 pendingDelete = s
             } label: {
-                Image(systemName: "trash").font(.footnote).foregroundStyle(.white.opacity(0.6))
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(.white.opacity(0.06)))
+                Image(systemName: "trash").font(.footnote).foregroundStyle(.white.opacity(0.62))
+                    .glassCircle(size: 32, tintOpacity: 0.3)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete story")
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.black.opacity(0.22)))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.08), lineWidth: 1))
+        .innerCard(radius: 16)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2).fill(tint)
+                .frame(width: 3).padding(.vertical, 7)
+        }
     }
 
     /// Cover for a saved story: its own cover_image (custom upload / AI cover) first, then the starter cover.
@@ -451,12 +455,12 @@ struct LibraryView: View {
                     Image(systemName: "square.and.arrow.down").font(.footnote)
                     Text("Import story JSON").font(.footnote.weight(.medium))
                 }
-                .foregroundStyle(.white.opacity(0.78))
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(Capsule().fill(.white.opacity(0.06)))
-                .overlay(Capsule().stroke(.white.opacity(0.08), lineWidth: 1))
+                .foregroundStyle(.white.opacity(0.8))
+                .padding(.horizontal, 13).padding(.vertical, 8)
+                .glassCapsule(tintOpacity: 0.3, border: Color.white.opacity(0.09),
+                              shadowOpacity: 0.16, shadowRadius: 8, shadowY: 3)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             if !importMsg.isEmpty {
                 Text(importMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
             }
@@ -500,12 +504,11 @@ struct LibraryView: View {
                 Spacer()
                 Image(systemName: showSyncCard ? "chevron.up" : "chevron.down").font(.caption2)
             }
-            .foregroundStyle(.white.opacity(0.78))
+            .foregroundStyle(.white.opacity(0.8))
             .padding(.horizontal, 13).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.08), lineWidth: 1))
+            .innerCard(radius: 14)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
     }
 
     private var syncCard: some View {
@@ -541,17 +544,18 @@ struct LibraryView: View {
                 Text(err).font(.caption).foregroundStyle(lanternRed)
             }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.08), lineWidth: 1))
+        .padding(16)
+        .glassSurface(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.09),
+                      shadowOpacity: 0.22, shadowRadius: 16, shadowY: 8, topHighlight: true)
+        .appearRise()
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(label.uppercased()).font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
             content()
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
+                .padding(11)
+                .glassField(radius: 12)
                 .foregroundStyle(.white)
         }
     }

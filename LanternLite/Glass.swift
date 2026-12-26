@@ -1,0 +1,296 @@
+import SwiftUI
+import UIKit
+
+// MARK: - Liquid Glass kit
+// Translated from the Windows app's "Apple-style ergonomic refresh" + "Liquid-Glass-style"
+// override layer in static/style.css (backdrop-filter blur/saturate, dark neutral glass tint,
+// hairline borders, soft shadows and the pop / rise / drift keyframes).
+
+let glassTint = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 34.0 / 255.0)
+let glassDark = Color(red: 30.0 / 255.0, green: 30.0 / 255.0, blue: 36.0 / 255.0)
+
+/// Blurred material + dark tint + hairline border + soft drop shadow (PC `.panel`, `.modal-card`,
+/// `.dialogue-box`, `.choice-btn` …). Uses SwiftUI materials so it really blurs the scene behind.
+struct GlassSurface: View {
+    var radius: CGFloat = 20
+    var tint: Color = glassTint
+    var tintOpacity: Double = 0.44
+    var material: Material = .ultraThinMaterial
+    var border: Color = Color.white.opacity(0.10)
+    var shadowOpacity: Double = 0.24
+    var shadowRadius: CGFloat = 18
+    var shadowY: CGFloat = 8
+    var topHighlight: Bool = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            shape.fill(material)
+            shape.fill(tint.opacity(tintOpacity))
+            if topHighlight {
+                shape.fill(LinearGradient(colors: [Color.white.opacity(0.075), Color.clear],
+                                          startPoint: .top, endPoint: .center))
+            }
+        }
+        .overlay(shape.strokeBorder(border, lineWidth: 1))
+        .compositingGroup()
+        .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, x: 0, y: shadowY)
+    }
+}
+
+/// Capsule version for pills, chips and the composer.
+struct GlassCapsuleSurface: View {
+    var tint: Color = glassTint
+    var tintOpacity: Double = 0.42
+    var border: Color = Color.white.opacity(0.10)
+    var shadowOpacity: Double = 0.22
+    var shadowRadius: CGFloat = 12
+    var shadowY: CGFloat = 5
+
+    var body: some View {
+        ZStack {
+            Capsule().fill(.ultraThinMaterial)
+            Capsule().fill(tint.opacity(tintOpacity))
+        }
+        .overlay(Capsule().strokeBorder(border, lineWidth: 1))
+        .compositingGroup()
+        .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, x: 0, y: shadowY)
+    }
+}
+
+/// PC `.dialogue-box`: dark gradient at the profile's box opacity over a 30 px-style blur,
+/// 24 pt corners, deep shadow + 1 px inner top highlight.
+struct DialogueGlassBackground: View {
+    var boxOpacity: Double = 0.78
+    var body: some View {
+        let op = min(0.95, max(0.15, boxOpacity))
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        ZStack {
+            shape.fill(.ultraThinMaterial)
+            shape.fill(LinearGradient(
+                colors: [Color(red: 30.0 / 255.0, green: 30.0 / 255.0, blue: 38.0 / 255.0).opacity(op * 0.82),
+                         Color(red: 18.0 / 255.0, green: 18.0 / 255.0, blue: 24.0 / 255.0).opacity(op * 0.95)],
+                startPoint: .top, endPoint: .bottom))
+        }
+        .overlay(shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+        .overlay(shape.strokeBorder(
+            LinearGradient(colors: [Color.white.opacity(0.09), Color.clear], startPoint: .top, endPoint: .center),
+            lineWidth: 1))
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.45), radius: 26, x: 0, y: 14)
+    }
+}
+
+extension View {
+    func glassSurface(radius: CGFloat = 20, tint: Color = glassTint, tintOpacity: Double = 0.44,
+                      border: Color = Color.white.opacity(0.10), shadowOpacity: Double = 0.24,
+                      shadowRadius: CGFloat = 18, shadowY: CGFloat = 8, topHighlight: Bool = false) -> some View {
+        background(GlassSurface(radius: radius, tint: tint, tintOpacity: tintOpacity, border: border,
+                                shadowOpacity: shadowOpacity, shadowRadius: shadowRadius, shadowY: shadowY,
+                                topHighlight: topHighlight))
+    }
+
+    func glassCapsule(tint: Color = glassTint, tintOpacity: Double = 0.42,
+                      border: Color = Color.white.opacity(0.10), shadowOpacity: Double = 0.22,
+                      shadowRadius: CGFloat = 12, shadowY: CGFloat = 5) -> some View {
+        background(GlassCapsuleSurface(tint: tint, tintOpacity: tintOpacity, border: border,
+                                       shadowOpacity: shadowOpacity, shadowRadius: shadowRadius, shadowY: shadowY))
+    }
+
+    /// Circular glass icon button (PC `.icon-btn`, 38 pt, blur 18 saturate 160%).
+    func glassCircle(size: CGFloat = 38, tint: Color = glassTint, tintOpacity: Double = 0.44,
+                     border: Color = Color.white.opacity(0.10)) -> some View {
+        frame(width: size, height: size)
+            .background(
+                ZStack {
+                    Circle().fill(.ultraThinMaterial)
+                    Circle().fill(tint.opacity(tintOpacity))
+                }
+                .overlay(Circle().strokeBorder(border, lineWidth: 1))
+                .compositingGroup()
+                .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
+            )
+    }
+
+    /// PC `.quick-card` / `.char-card`: lighter white gradient card on the backdrop, no blur.
+    func glassCard(radius: CGFloat = 22, shadowOpacity: Double = 0.24) -> some View {
+        background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(LinearGradient(colors: [Color.white.opacity(0.075), Color.white.opacity(0.025)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.085), lineWidth: 1))
+                .compositingGroup()
+                .shadow(color: .black.opacity(shadowOpacity), radius: 14, x: 0, y: 8)
+        )
+    }
+
+    /// PC `.field input` / `.switch-row`: subtle white fill + hairline.
+    func glassField(radius: CGFloat = 12) -> some View {
+        background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Color.white.opacity(0.06))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 1))
+        )
+    }
+
+    /// PC `.p-acc` / `.sp-section` / `.switch-row`: inner card on the glass panel.
+    func innerCard(radius: CGFloat = 16, open: Bool = false) -> some View {
+        background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Color.white.opacity(open ? 0.06 : 0.045))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(open ? 0.12 : 0.07), lineWidth: 1))
+        )
+    }
+
+    /// PC `pop-in` / `check-in` / `sheet-up`: fade + rise + tiny scale with cubic-bezier(.2,.8,.2,1).
+    func appearRise(delay: Double = 0.0, distance: CGFloat = 10, scale: CGFloat = 0.985) -> some View {
+        modifier(AppearRiseModifier(delay: delay, distance: distance, scale: scale))
+    }
+}
+
+struct AppearRiseModifier: ViewModifier {
+    var delay: Double
+    var distance: CGFloat
+    var scale: CGFloat
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : distance)
+            .scaleEffect(shown ? 1 : scale)
+            .onAppear {
+                guard !shown else { return }
+                let fire = {
+                    withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.3)) { shown = true }
+                }
+                if delay > 0 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: fire)
+                } else {
+                    DispatchQueue.main.async(execute: fire)
+                }
+            }
+    }
+}
+
+/// Subtle press feedback for custom buttons (the touch stand-in for the PC's hover lift).
+struct PressableButtonStyle: ButtonStyle {
+    var scale: CGFloat = 0.97
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .opacity(configuration.isPressed ? 0.9 : 1)
+            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
+    }
+}
+
+/// PC phone modal sheet: blurred dark material behind the cards (`rgba(30,30,36,.80)` + blur 50).
+struct GlassSheetBackdrop: View {
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            glassDark.opacity(0.68)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+extension View {
+    /// Present a sheet as a PC-style frosted glass sheet (clear system backing + drag grip).
+    func glassSheet() -> some View {
+        self
+            .presentationBackground(.clear)
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(30)
+    }
+}
+
+// MARK: - Ambient motion (PC `.bg-img` drift + `.bg-blobs span` float)
+
+/// Slow 48 s alternate drift of the painted background (PC `@keyframes drift`).
+struct DriftingImage: View {
+    let image: UIImage
+    let width: CGFloat
+    let height: CGFloat
+    var enabled: Bool = true
+
+    /// 0…1…0 ease-in-out triangle over 48 s (`animation: drift 48s ease-in-out infinite alternate`).
+    private func phase(_ date: Date) -> Double {
+        let t = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 48.0) / 48.0
+        return 0.5 - 0.5 * cos(t * 2.0 * .pi)
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !enabled)) { ctx in
+            let p = enabled ? phase(ctx.date) : 0
+            let scale = 1.04 + 0.07 * p
+            let dx = (-0.006 + 0.012 * p) * width
+            let dy = (-0.004 + 0.009 * p) * height
+            ZStack {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: width, height: height)
+                    .scaleEffect(scale)
+                    .offset(x: dx, y: dy)
+            }
+            .frame(width: width, height: height)
+            .clipped()
+        }
+    }
+}
+
+/// Three slow blurred colour blobs floating behind the start screen (PC `.bg-blobs`).
+struct FloatingBlobs: View {
+    var enabled: Bool = true
+    var accent: Color = lanternAccent
+    var g2: Color = Color(red: 0.23, green: 0.12, blue: 0.31)
+
+    private func phase(_ date: Date, period: Double, shift: Double = 0) -> Double {
+        let t = (date.timeIntervalSinceReferenceDate + shift).truncatingRemainder(dividingBy: period) / period
+        return 0.5 - 0.5 * cos(t * 2.0 * .pi)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let big = max(w, h)
+            TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !enabled)) { ctx in
+                let p1 = enabled ? phase(ctx.date, period: 28) : 0
+                let p2 = enabled ? phase(ctx.date, period: 34, shift: 5) : 0.5
+                let p3 = enabled ? phase(ctx.date, period: 40, shift: 11) : 0.25
+                ZStack {
+                    blob(color: g2, size: big * 0.62)
+                        .position(x: w * 0.08, y: h * 0.10)
+                        .offset(x: big * 0.06 * p1, y: big * 0.05 * p1)
+                        .scaleEffect(1.0 + 0.12 * p1)
+                    blob(color: accent.opacity(0.7), size: big * 0.58)
+                        .position(x: w * 0.95, y: h * 0.92)
+                        .offset(x: -big * 0.07 * (1 - p2), y: -big * 0.05 * (1 - p2))
+                        .scaleEffect(1.12 - 0.12 * p2)
+                    blob(color: Color(red: 0.37, green: 0.44, blue: 1.0).opacity(0.5), size: big * 0.42)
+                        .position(x: w * 0.62, y: h * 0.42)
+                        .offset(x: big * 0.05 * p3, y: -big * 0.05 * p3)
+                        .scaleEffect(1.0 + 0.12 * p3)
+                }
+                .frame(width: w, height: h)
+                .blur(radius: 60)
+                .blendMode(.screen)
+                .opacity(0.55)
+            }
+        }
+        .allowsHitTesting(false)
+        .ignoresSafeArea()
+    }
+
+    private func blob(color: Color, size: CGFloat) -> some View {
+        Circle()
+            .fill(RadialGradient(colors: [color, color.opacity(0.5), .clear],
+                                 center: .center, startRadius: size * 0.05, endRadius: size * 0.5))
+            .frame(width: size, height: size)
+    }
+}

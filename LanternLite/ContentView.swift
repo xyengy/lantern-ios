@@ -61,6 +61,11 @@ struct LanternBackdrop: View {
     var mood: String = "dusk"
     /// Story palette ([base, glow] hex) — used when "Stories recolour the interface" is on.
     var palette: [String] = []
+    /// PC `.bg-blobs`: floating blurred glows on the start screen (hidden in-game).
+    var blobs: Bool = false
+    var blobAccent: Color? = nil
+    @AppStorage("lantern.bgMotion") private var bgMotion = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var colors: (base: Color, a: Color, b: Color, c: Color) {
         switch mood {
@@ -118,6 +123,10 @@ struct LanternBackdrop: View {
                 RadialGradient(colors: [p.b, .clear], center: .bottomLeading, startRadius: 20, endRadius: 520)
                 RadialGradient(colors: [p.c, .clear], center: .topTrailing, startRadius: 10, endRadius: 480)
             }
+            if blobs, mood != "gray", mood != "black" {
+                FloatingBlobs(enabled: bgMotion && !reduceMotion,
+                              accent: blobAccent ?? (storyPal?.0 ?? p.b))
+            }
         }
         .ignoresSafeArea()
     }
@@ -157,7 +166,7 @@ struct ContentView: View {
                 StoryScreenView(player: player, runner: runner, library: library, store: store, inStory: $inStory)
                     .transition(.opacity)
             } else {
-                LanternBackdrop(mood: backdropMood)
+                LanternBackdrop(mood: backdropMood, blobs: true, blobAccent: accent)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         topBar
@@ -257,15 +266,15 @@ struct ContentView: View {
                 HStack(spacing: 6) {
                     Text(avatarEmoji)
                         .font(.footnote)
-                        .frame(width: 24, height: 24)
-                        .background(Circle().fill(accent.opacity(0.55)))
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(LinearGradient(colors: [accent, accent.opacity(0.72)],
+                                                                 startPoint: .topLeading, endPoint: .bottomTrailing)))
                     Text("Profile").font(.footnote.weight(.semibold)).foregroundStyle(.white)
                 }
                 .padding(.leading, 5).padding(.trailing, 12).padding(.vertical, 5)
-                .background(Capsule().fill(.white.opacity(0.06)))
-                .overlay(Capsule().stroke(accent.opacity(0.55), lineWidth: 1))
+                .glassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 12, shadowY: 5)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
         }
         .padding(.top, 6)
     }
@@ -295,12 +304,12 @@ struct ContentView: View {
                 textEngine = "pc"
             } label: {
                 Text("Skip the download \u{2014} write on my PC over Wi-Fi instead")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.82))
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
                     .frame(maxWidth: .infinity).padding(.vertical, 11)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.07)))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.12), lineWidth: 1))
+                    .background(Capsule().fill(Color.white.opacity(0.075)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
         }
     }
 
@@ -337,8 +346,9 @@ struct ContentView: View {
             if let err = store.error { Text(err).font(.caption).foregroundStyle(lanternRed) }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 20).fill(.white.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.08), lineWidth: 1))
+        .glassSurface(radius: 22, tintOpacity: 0.44, border: Color.white.opacity(0.09),
+                      shadowOpacity: 0.24, shadowRadius: 18, shadowY: 8, topHighlight: true)
+        .appearRise()
     }
 
     // MARK: Step 2: model controls + library
@@ -357,7 +367,7 @@ struct ContentView: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Capsule().fill(.white.opacity(0.06)))
+                    .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09), shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
                 } else if !runner.loaded, let err = runner.error {
                     HStack(spacing: 8) {
                         Text(err).font(.caption2).foregroundStyle(lanternRed).lineLimit(2)
@@ -372,7 +382,7 @@ struct ContentView: View {
                         .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06)))
+                    .innerCard(radius: 14)
                 }
             }
             LibraryView(library: library, showProfile: $showProfile, showNewStory: $showNewStory) { story in
@@ -391,7 +401,7 @@ struct ContentView: View {
             Text(label.uppercased()).font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
             content()
                 .padding(11)
-                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.07)))
+                .glassField(radius: 14)
                 .foregroundStyle(.white)
         }
     }

@@ -422,6 +422,7 @@ struct StoryScreenView: View {
             .padding(.leading, 5).padding(.trailing, 9).padding(.vertical, 6)
             .glassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
             .onTapGesture { showProfile = true }
+            .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("story-profile")
             .fixedSize()
@@ -896,6 +897,7 @@ struct StoryScreenView: View {
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityIdentifier("choices-act-freely")
+                .frame(maxWidth: .infinity)
                 .padding(.bottom, 2)
             } else {
                 if showChoices, !hasPending, !busyNow, !choices.isEmpty, let beat = player.beat,

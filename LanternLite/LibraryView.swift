@@ -521,11 +521,15 @@ struct LibraryView: View {
         }
     }
 
-    private func savedDateText(_ s: StorySummary) -> String? {
-        guard let u = s.updated, u > 0 else { return nil }
+    private static let savedDateFormatter: DateFormatter = {
         let df = DateFormatter()
         df.dateFormat = "MMM d"
-        return df.string(from: Date(timeIntervalSince1970: TimeInterval(u)))
+        return df
+    }()
+
+    private func savedDateText(_ s: StorySummary) -> String? {
+        guard let u = s.updated, u > 0 else { return nil }
+        return Self.savedDateFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(u)))
     }
 
     /// Cover for a saved story: its own cover_image (custom upload / AI cover) first, then the starter cover.
@@ -589,7 +593,17 @@ struct LibraryView: View {
                 importMsg = "That file isn't a Lantern story JSON."
                 return
             }
-            let dest = LibraryStore.storiesDir.appendingPathComponent(id + ".json")
+            // Only a safe filename-like id, and never silently overwrite an existing saved story.
+            let safe = id.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+            guard safe == id, safe.count <= 64 else {
+                importMsg = "That story has an unusable id."
+                return
+            }
+            let dest = LibraryStore.storiesDir.appendingPathComponent(safe + ".json")
+            guard !FileManager.default.fileExists(atPath: dest.path) else {
+                importMsg = "A story with this id already exists on this phone \u{2014} delete it first to re-import."
+                return
+            }
             do {
                 try data.write(to: dest, options: .atomic)
                 library.reload()
@@ -653,7 +667,9 @@ struct LibraryView: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 11)
             }
             .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.white)
-            .disabled(library.busy || passcode.isEmpty)
+            // No passcode required up front: a PC without a passcode syncs with `open`, and a
+            // protected PC reports "enter its passcode" from sync().
+            .disabled(library.busy)
             if !library.status.isEmpty {
                 Text(library.status).font(.caption).foregroundStyle(.white.opacity(0.6))
             }

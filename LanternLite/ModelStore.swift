@@ -43,11 +43,25 @@ final class ModelStore: ObservableObject {
 
         func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                         didFinishDownloadingTo location: URL) {
+            // Never save an HTTP error page (401/404/500 JSON) as a .gguf: it would look
+            // "downloaded", then fail locate() and block every later re-download.
+            if let http = downloadTask.response as? HTTPURLResponse, http.statusCode != 200 {
+                let msg = "PC returned HTTP \(http.statusCode) for the model download."
+                takeContinuation()?.resume(throwing: NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg]))
+                return
+            }
             // The temp file is deleted as soon as this method returns, so stage it synchronously.
             let staged = FileManager.default.temporaryDirectory
                 .appendingPathComponent("lantern-dl-" + UUID().uuidString + ".part")
             do {
                 try FileManager.default.moveItem(at: location, to: staged)
+                let attrs = try? FileManager.default.attributesOfItem(atPath: staged.path)
+                let size: Int64 = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+                if size < 50_000_000 {
+                    try? FileManager.default.removeItem(at: staged)
+                    takeContinuation()?.resume(throwing: NSError(domain: "Lantern", code: 7, userInfo: [NSLocalizedDescriptionKey: "The PC's reply wasn't a model file (too small)."]))
+                    return
+                }
                 takeContinuation()?.resume(returning: staged)
             } catch {
                 takeContinuation()?.resume(throwing: error)
@@ -208,6 +222,10 @@ final class ModelStore: ObservableObject {
 
     /// Ask the PC's Ollama to pull a model, then wait for the PC pull job to finish.
     func pullModel(_ name: String) async -> String {
+        if busy { return "Another model task is running \u{2014} wait for it to finish." }
+        busy = true
+        error = nil
+        defer { busy = false; status = "" }
         let d = UserDefaults.standard
         let base = normalize(d.string(forKey: "lantern.base") ?? "")
         let token = d.string(forKey: "lantern.token") ?? ""
@@ -227,6 +245,7 @@ final class ModelStore: ObservableObject {
             return "Couldn't reach your PC: \(error.localizedDescription)"
         }
         for _ in 0..<600 {
+            if Task.isCancelled { return "Pull stopped." }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             var jr = URLRequest(url: baseURL.appendingPathComponent("api/ollama/job"))
             jr.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")

@@ -124,6 +124,12 @@ final class StoryPlayer: ObservableObject {
 
     func writeOpening(using runner: LlamaRunner, rewrite: Bool = false) {
         guard !busy, !runner.generating, !runner.loading else { return }
+        // Validate before the destructive rewrite: an early return after clearing turns/art would
+        // otherwise wipe the old opening without a backup restore.
+        guard (story["system_prompt"] as? String)?.isEmpty == false else {
+            error = "This story has no system prompt."
+            return
+        }
         let backupStory = story
         let backupBeat = beat
         if rewrite {
@@ -139,10 +145,6 @@ final class StoryPlayer: ObservableObject {
             story["calendar"] = StoryLogic.nowCalendar()
             beat = nil
             save()
-        }
-        guard (story["system_prompt"] as? String)?.isEmpty == false else {
-            error = "This story has no system prompt."
-            return
         }
         busy = true
         error = nil
@@ -562,20 +564,14 @@ final class StoryPlayer: ObservableObject {
         guard !url.isEmpty else { return }
         var updated = story
         var ts = (updated["turns"] as? [[String: Any]]) ?? []
-        if let i = ts.firstIndex(where: { StoryLogic.intVal($0["ts"]) == turnTS }) {
-            ts[i]["bg_image"] = url
-            if !renderTier.isEmpty { ts[i]["bg_render"] = renderTier }
-            updated["turns"] = ts
-            if i == ts.count - 1 { updated["background_image"] = url }
-        } else if !ts.isEmpty {
-            let i = ts.count - 1
-            ts[i]["bg_image"] = url
-            if !renderTier.isEmpty { ts[i]["bg_render"] = renderTier }
-            updated["turns"] = ts
-            updated["background_image"] = url
-        } else {
-            updated["background_image"] = url
-        }
+        // Strictly attach to the exact beat it was painted for: a late repaint that lands after
+        // Undo/Regenerate removed that beat (or from another story) must never overwrite whatever
+        // beat happens to be last now.
+        guard let i = ts.firstIndex(where: { StoryLogic.intVal($0["ts"]) == turnTS }) else { return }
+        ts[i]["bg_image"] = url
+        if !renderTier.isEmpty { ts[i]["bg_render"] = renderTier }
+        updated["turns"] = ts
+        if i == ts.count - 1 { updated["background_image"] = url }
         story = updated
         let newTurns = (updated["turns"] as? [[String: Any]]) ?? []
         if let b = beat, let bts = StoryLogic.intVal(b["ts"]), let nb = newTurns.first(where: { StoryLogic.intVal($0["ts"]) == bts }) {
@@ -647,8 +643,12 @@ final class StoryPlayer: ObservableObject {
         if let i = ts.firstIndex(where: { StoryLogic.intVal($0["ts"]) == turnTS }) {
             ts[i]["bg_prompt"] = prompt
             updated["turns"] = ts
+            story = updated
+            // Keep the live beat in step too, otherwise Scene settings reopens with the old prompt.
+            if let bts = StoryLogic.intVal(beat?["ts"]), bts == turnTS { beat = ts[i] }
+        } else {
+            story = updated
         }
-        story = updated
         save()
     }
 
@@ -704,11 +704,15 @@ final class StoryPlayer: ObservableObject {
         story = updated
         save()
         let snapshot = story
+        let sid = storyID
         let charName = StoryLogic.str(story["character_name"])
         let replyMsgs = StoryLogic.phoneReplyMessages(story: snapshot, incoming: text)
         let prompt = StoryLogic.renderChatML(messages: replyMsgs)
         runner.generate(prompt: prompt, maxTokens: 140) { [weak self] out, _, _ in
             guard let self else { return }
+            // The player may have gone Home and opened another story while the reply was writing:
+            // only append to the story that sent the text.
+            guard self.storyID == sid else { self.phoneBusy = false; return }
             let reply = StoryLogic.parsePhoneReply(out, charName: charName)
             if !reply.isEmpty {
                 var fresh = self.story

@@ -121,8 +121,11 @@ final class LibraryStore: ObservableObject {
                 // PC profile picture uploaded as a photo (data URL): store it as the phone's avatar.jpg.
                 let dir = Self.docs.appendingPathComponent("profile", isDirectory: true)
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                if (try? data.write(to: dir.appendingPathComponent("avatar.jpg"), options: .atomic)) != nil {
+                let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
+                let fname = "avatar-" + tag + ".jpg"
+                if (try? data.write(to: dir.appendingPathComponent(fname), options: .atomic)) != nil {
                     d.set("photo", forKey: "lantern.avatar")
+                    d.set(fname, forKey: "lantern.avatarFile")
                 }
             } else {
                 d.set(av, forKey: "lantern.avatar")
@@ -477,12 +480,11 @@ final class LibraryStore: ObservableObject {
             if let path = coverURLs[pid] {
                 // Mapped but the file is missing locally: just re-download it.
                 let rel = path.hasPrefix("/") ? String(path.dropFirst()) : path
-                if let data = try? await pcGet(base: base, path: rel, token: token, timeout: 120) {
-                    let dest = Self.coversDir.appendingPathComponent((path as NSString).lastPathComponent)
-                    if (try? data.write(to: dest, options: .atomic)) != nil {
-                        coverFileCache.removeAll(); coverFileMiss.removeAll()
-                        persistCoverMap()
-                    }
+                if let data = try? await pcGet(base: base, path: rel, token: token, timeout: 120), data.count > 1000,
+                   (try? data.write(to: Self.coversDir.appendingPathComponent((path as NSString).lastPathComponent), options: .atomic)) != nil {
+                    coverFileCache.removeAll(); coverFileMiss.removeAll()
+                    coverURLs[pid] = path // re-publish so the card re-renders with the new file
+                    persistCoverMap()
                 }
                 continue
             }
@@ -500,6 +502,7 @@ final class LibraryStore: ObservableObject {
             if !FileManager.default.fileExists(atPath: dest.path) {
                 let rel = url.hasPrefix("/") ? String(url.dropFirst()) : url
                 guard let data = try? await pcGet(base: base, path: rel, token: token, timeout: 180),
+                      data.count > 1000,
                       (try? data.write(to: dest, options: .atomic)) != nil else { return }
             }
             coverURLs[pid] = url
@@ -701,6 +704,7 @@ final class LibraryStore: ObservableObject {
                         // Never clobber a local copy that has newer plays than the PC copy
                         // (phone-only progress would otherwise be lost on Sync).
                         var keepLocal = false
+                        var localMeta: [String: Any]?
                         if let ld = try? Data(contentsOf: dest),
                            let lo = try? JSONSerialization.jsonObject(with: ld) as? [String: Any] {
                             mediaRefs.formUnion(Self.allMediaRefs(in: lo))
@@ -709,9 +713,18 @@ final class LibraryStore: ObservableObject {
                             let lt = (lo["turns"] as? [[String: Any]])?.count ?? 0
                             let rt = (story["turns"] as? [[String: Any]])?.count ?? 0
                             if lu > ru || (lu == ru && lt > rt) { keepLocal = true }
+                            // Local newer only because of a metadata edit (same/fewer beats than
+                            // the PC): take the PC's newer progress but keep the phone's title/desc.
+                            if !keepLocal, lu > ru { localMeta = lo }
                         }
                         if !keepLocal {
-                            let storyData = try JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted])
+                            var mergedStory = story
+                            if let lm = localMeta {
+                                if let t = lm["title"] as? String, !t.isEmpty { mergedStory["title"] = t }
+                                if let d2 = lm["description"] as? String { mergedStory["description"] = d2 }
+                                if let f = lm["features"] { mergedStory["features"] = f }
+                            }
+                            let storyData = try JSONSerialization.data(withJSONObject: mergedStory, options: [.prettyPrinted])
                             try? storyData.write(to: dest, options: .atomic)
                             imported += 1
                         }
@@ -745,7 +758,7 @@ final class LibraryStore: ObservableObject {
                 let dest = Self.coversDir.appendingPathComponent(name)
                 if FileManager.default.fileExists(atPath: dest.path) { gotCovers += 1; continue }
                 if let data = try? await pcGet(base: baseURL, path: path.hasPrefix("/") ? String(path.dropFirst()) : path, token: token, timeout: 240),
-                   (try? data.write(to: dest, options: .atomic)) != nil {
+                   data.count > 1000, (try? data.write(to: dest, options: .atomic)) != nil {
                     gotCovers += 1
                 }
                 _ = pid

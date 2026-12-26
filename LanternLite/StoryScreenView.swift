@@ -1700,8 +1700,8 @@ struct PhoneView: View {
                                 .background(Capsule().fill(lanternAccent))
                         }
                         .buttonStyle(PressableButtonStyle())
-                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || player.phoneBusy || runner.generating)
-                        .opacity((draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || player.phoneBusy || runner.generating) ? 0.45 : 1)
+                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || player.phoneBusy || runner.generating || runner.loading)
+                        .opacity((draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || player.phoneBusy || runner.generating || runner.loading) ? 0.45 : 1)
                     }
                     .padding(12)
                 }
@@ -1718,7 +1718,7 @@ struct PhoneView: View {
 
     private func sendText() {
         let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !player.phoneBusy, !runner.generating else { return }
+        guard !t.isEmpty, !player.phoneBusy, !runner.generating, !runner.loading else { return }
         draft = ""
         player.sendPhone(t, using: runner)
     }
@@ -1927,7 +1927,7 @@ struct StorySettingsView: View {
                                     .frame(maxWidth: .infinity).padding(.vertical, 9)
                             }
                             .buttonStyle(.bordered).tint(lanternRed)
-                            .disabled(player.busy || runner.generating)
+                            .disabled(player.busy || runner.generating || runner.loading)
                         }
                         if let err = player.error {
                             Text(err).font(.caption).foregroundStyle(lanternRed)
@@ -2146,8 +2146,11 @@ struct SceneSettingsView: View {
         }
         busy = tier == "advanced" ? "Rendering high-detail background\u{2026} (~60\u{2013}100 s)" : "Redrawing the background\u{2026}"
         note = ""
+        // Style changes drop the old-style sprites; keep the pre-change story so a failed repaint
+        // (or ComfyUI offline) restores them instead of leaving the character artless.
+        let beforeStyle = (applyStyle && !styleID.isEmpty) ? player.story : nil
         Task {
-            if applyStyle {
+            if applyStyle, !styleID.isEmpty {
                 var updated = player.story
                 if let st = styles.first(where: { storyString($0["id"]) == styleID }) {
                     updated["art_style"] = storyString(st["prompt"])
@@ -2162,11 +2165,9 @@ struct SceneSettingsView: View {
                 updated["character_mood"] = ""
                 StoryLogic.rebuildStoryPrompt(&updated)
                 player.applyStoryEdit(updated)
-                if !styleID.isEmpty {
-                    // Keep the PC copy in step when it has this story (phone-only stories just 404).
-                    _ = try? await ImageStore.shared.pcPost("api/game/style",
-                                                            ["story_id": player.storyID, "art_style": styleID], timeout: 20)
-                }
+                // Keep the PC copy in step when it has this story (phone-only stories just 404).
+                _ = try? await ImageStore.shared.pcPost("api/game/style",
+                                                        ["story_id": player.storyID, "art_style": styleID], timeout: 20)
             }
             let override = applyStyle ? styleID : storyString(player.story["art_style_id"])
             if let res = await ImageStore.shared.repaintBackground(storyID: player.storyID, turnTS: ts, bgPrompt: prompt,
@@ -2182,6 +2183,14 @@ struct SceneSettingsView: View {
                 }
             } else {
                 note = "The PC couldn't paint that \u{2014} check that ComfyUI is running."
+                if let beforeStyle {
+                    var restored = player.story
+                    for k in ["art_style", "art_style_id", "accent", "palette", "character_images",
+                              "character_image", "character_mood", "system_prompt"] {
+                        if let v = beforeStyle[k] { restored[k] = v } else { restored.removeValue(forKey: k) }
+                    }
+                    player.applyStoryEdit(restored)
+                }
             }
             if thenChar {
                 await paintCharacterNow()

@@ -499,6 +499,8 @@ final class ImageDirector: ObservableObject {
     private func run(player: StoryPlayer, story: [String: Any], beat: [String: Any], force: Bool,
                      allowBackground: Bool, allowCharacter: Bool) async {
         let ts = StoryLogic.intVal(beat["ts"]) ?? 0
+        // Painting outlives the story screen: results may only land if the same story is still open.
+        let sid = StoryLogic.str(story["id"])
         // ---- Background ----
         let sceneBg = StoryLogic.str(beat["bg_image"])
         let storyBg = StoryLogic.str(story["background_image"])
@@ -573,7 +575,9 @@ final class ImageDirector: ObservableObject {
                                                   draftStyleID: styleID, allowDraft: imagesMap.isEmpty && isCustomStory)
             charBusy = false
             if let res {
-                player.applyCharacterImage(res.url, mood: mood, guestID: guestID, serverStory: res.story)
+                if player.storyID == sid {
+                    player.applyCharacterImage(res.url, mood: mood, guestID: guestID, serverStory: res.story)
+                }
                 status = ""
                 return
             }
@@ -586,7 +590,7 @@ final class ImageDirector: ObservableObject {
             let negative = "multiple people, scenery, background, text, watermark, blurry"
             if let img = await onDevice.generate(prompt: prompt, negative: negative, seed: UInt32.random(in: 1...999999), steps: 10) {
                 let cut = ImageStore.matteWhiteBackground(img) ?? img
-                if let ref = images.savePNG(cut, subdir: "characters") {
+                if let ref = images.savePNG(cut, subdir: "characters"), player.storyID == sid {
                     player.applyCharacterImage(ref, mood: mood, guestID: guestID, serverStory: nil)
                 }
             }
@@ -603,7 +607,9 @@ final class ImageDirector: ObservableObject {
         if images.canPaint {
             status = "Painting background on your PC\u{2026} (~30\u{2013}100 s)"
             if let res = await images.paintBackground(storyID: sid, turnTS: ts, bgPrompt: prompt, sceneTag: tag, force: false, styleID: styleID) {
-                player.setBackgroundImage(res.url, turnTS: ts, fromDirector: true, renderTier: res.tier)
+                if player.storyID == sid {
+                    player.setBackgroundImage(res.url, turnTS: ts, fromDirector: true, renderTier: res.tier)
+                }
                 status = ""
                 return
             }
@@ -614,7 +620,7 @@ final class ImageDirector: ObservableObject {
             let full = [prompt, style, "anime visual novel background, no people, empty scene, detailed"].filter { !$0.isEmpty }.joined(separator: ", ")
             let negative = "people, characters, figures, text, letters, signs, watermark, blurry"
             if let img = await onDevice.generate(prompt: full, negative: negative, seed: UInt32.random(in: 1...999999), steps: 12),
-               let ref = images.saveImage(img, subdir: "ondevice") {
+               let ref = images.saveImage(img, subdir: "ondevice"), player.storyID == sid {
                 player.setBackgroundImage(ref, turnTS: ts, fromDirector: true)
             }
         }

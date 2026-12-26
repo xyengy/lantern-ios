@@ -329,8 +329,16 @@ struct ProfileView: View {
         return a.isEmpty || a == "photo" ? "D" : a
     }
 
+    /// Unique stored filename per upload so ImageStore's path-keyed decode cache never serves the
+    /// previous photo after a replacement (avatar and persona portraits).
+    private static func uniquePhotoName(_ prefix: String) -> String {
+        let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
+        return prefix + "-" + tag + ".jpg"
+    }
+
     private func profilePhoto() -> UIImage? {
-        ImageStore.decodedImage(path: Self.profileDir.appendingPathComponent("avatar.jpg").path, maxPixel: 72)
+        let f = UserDefaults.standard.string(forKey: "lantern.avatarFile") ?? "avatar.jpg"
+        return ImageStore.decodedImage(path: Self.profileDir.appendingPathComponent(f).path, maxPixel: 72)
     }
 
     private func loadProfilePhoto(_ item: PhotosPickerItem?) {
@@ -339,8 +347,10 @@ struct ProfileView: View {
             defer { profilePhotoItem = nil }
             if let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) {
                 let small = ImageStore.downsample(img, maxW: 320, maxH: 320)
+                let fname = Self.uniquePhotoName("avatar")
                 if let d = small.jpegData(compressionQuality: 0.85) {
-                    try? d.write(to: Self.profileDir.appendingPathComponent("avatar.jpg"), options: .atomic)
+                    try? d.write(to: Self.profileDir.appendingPathComponent(fname), options: .atomic)
+                    UserDefaults.standard.set(fname, forKey: "lantern.avatarFile")
                     avatar = "photo"
                 }
             }
@@ -532,7 +542,7 @@ struct ProfileView: View {
             defer { portraitItem = nil }
             if let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) {
                 let small = ImageStore.downsample(img, maxW: 320, maxH: 320)
-                let fname = activeID + ".jpg"
+                let fname = Self.uniquePhotoName(activeID)
                 if let d = small.jpegData(compressionQuality: 0.85) {
                     try? d.write(to: Self.profileDir.appendingPathComponent(fname), options: .atomic)
                     if let i = personas.firstIndex(where: { $0["id"] == activeID }) {
@@ -552,30 +562,38 @@ struct ProfileView: View {
                         ForEach(personas, id: \.self) { p in
                             let pid = p["id"] ?? ""
                             let active = pid == activeID
-                            Button {
-                                selectPersona(pid)
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Text(String((p["name"] ?? "?").prefix(1)).uppercased())
-                                        .font(.caption2.weight(.bold)).foregroundStyle(.white)
-                                        .frame(width: 20, height: 20)
-                                        .background(Circle().fill(active ? accent : .white.opacity(0.25)))
-                                    Text(p["name"] ?? "").font(.caption.weight(.semibold))
-                                        .foregroundStyle(active ? accent : .white.opacity(0.85)).lineLimit(1)
-                                    if active && personas.count > 1 {
-                                        Button {
-                                            deletePersona(pid)
-                                        } label: {
-                                            Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(accent)
-                                        }
-                                        .buttonStyle(.plain)
+                            // Two sibling buttons (select + delete) — never nest a Button inside
+                            // another Button's label or SwiftUI swallows/misroutes the delete tap.
+                            HStack(spacing: 5) {
+                                Button {
+                                    selectPersona(pid)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(String((p["name"] ?? "?").prefix(1)).uppercased())
+                                            .font(.caption2.weight(.bold)).foregroundStyle(.white)
+                                            .frame(width: 20, height: 20)
+                                            .background(Circle().fill(active ? accent : .white.opacity(0.25)))
+                                        Text(p["name"] ?? "").font(.caption.weight(.semibold))
+                                            .foregroundStyle(active ? accent : .white.opacity(0.85)).lineLimit(1)
                                     }
+                                    .padding(.leading, 9).padding(.vertical, 5)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.horizontal, 9).padding(.vertical, 5)
-                                .background(Capsule().fill(active ? accent.opacity(0.18) : .white.opacity(0.06)))
-                                .overlay(Capsule().stroke(active ? accent : .white.opacity(0.12), lineWidth: active ? 1.5 : 1))
+                                .buttonStyle(.plain)
+                                if active && personas.count > 1 {
+                                    Button {
+                                        deletePersona(pid)
+                                    } label: {
+                                        Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(accent)
+                                            .padding(.horizontal, 6).padding(.vertical, 6)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
-                            .buttonStyle(.plain)
+                            .padding(.trailing, active && personas.count > 1 ? 4 : 9)
+                            .background(Capsule().fill(active ? accent.opacity(0.18) : .white.opacity(0.06)))
+                            .overlay(Capsule().stroke(active ? accent : .white.opacity(0.12), lineWidth: active ? 1.5 : 1))
                         }
                     }
                 }
@@ -865,7 +883,7 @@ struct ProfileView: View {
             Text(prettyModelName(name)).font(.caption.weight(isDefault ? .bold : .semibold)).foregroundStyle(.white.opacity(0.92)).lineLimit(1)
             Spacer(minLength: 4)
             Text(String(format: "%.1f GB", Double(size) / 1_000_000_000.0)).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
-            if isDefault {
+            if isDefault && active {
                 Text("Default").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.5))
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.07)))
@@ -1337,16 +1355,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 4.12" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 4.13" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.12 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.13 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.12")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.13")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1503,7 +1521,12 @@ struct ProfileView: View {
         bgMotion = true
         liquidGlass = true
         textEngine = "phone"
-        playerName = ""
+        playerName = "Traveler"
+        pronouns = ""
+        avatar = "\u{1F98A}"
+        syncActivePersona()
+        charName = playerName
+        charPronouns = pronouns
     }
 }
 

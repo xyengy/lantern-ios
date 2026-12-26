@@ -34,7 +34,8 @@ struct StoryScreenView: View {
     @State private var showSettings = false
     @State private var showScene = false
     @State private var showMenu = false
-    @FocusState private var inputFocused: Bool
+    @StateObject private var inputHandle = ComposerFieldHandle()
+    @State private var inputFocused = false
 
     @AppStorage("lantern.theme") private var theme = "glass"
     @AppStorage("lantern.mood") private var backdropMood = "dusk"
@@ -1060,31 +1061,26 @@ struct StoryScreenView: View {
 
     private var composerRow: some View {
         HStack(spacing: 8) {
-            TextField("Say a dialog or action\u{2026}", text: $actionText)
-                .accessibilityIdentifier("story-input")
-                .focused($inputFocused)
-                .lineLimit(1)
-                .submitLabel(.send)
-                .onSubmit { sendTyped() }
-                .onChange(of: actionText) { _, v in
-                    if v.count > 300 { actionText = String(v.prefix(300)) }
-                    if v.contains("\n") { actionText = v.replacingOccurrences(of: "\n", with: " ") }
-                }
-                .font(.subheadline)
-                .foregroundStyle(.white)
-                .textInputAutocapitalization(.sentences)
-            // PC "*" button: wraps the typed line in *asterisks* (italic action in the bubble).
+            // UIKit-backed field so the "*" button can place the caret / wrap a selection exactly
+            // like the exe's `toggleFreeItalic`.
+            ComposerTextField(text: $actionText, focused: $inputFocused, handle: inputHandle) {
+                sendTyped()
+            }
+            // PC "*" button (`#free-italic`): exact 6-spoke asterisk glyph, centred in a 36 pt
+            // circle; wraps the typed line / selection in *asterisks*.
             Button {
                 toggleItalic()
             } label: {
-                Text("*").font(.system(size: 19, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.88))
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(Color.white.opacity(0.10)))
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+                AsteriskGlyph()
+                    .stroke(Color.white.opacity(0.72), style: StrokeStyle(lineWidth: 16.0 * 2.3 / 24.0, lineCap: .round, lineJoin: .round))
+                    .frame(width: 16, height: 16)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(Color.white.opacity(0.06)))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                    .contentShape(Circle())
             }
-            .buttonStyle(PressableButtonStyle())
-            .accessibilityLabel("Italic action")
+            .buttonStyle(PressableButtonStyle(scale: 0.94))
+            .accessibilityLabel("Wrap in asterisks")
             .accessibilityIdentifier("story-italic")
             if trimmedInput.isEmpty {
                 Button {
@@ -1119,24 +1115,78 @@ struct StoryScreenView: View {
         .padding(.horizontal, 10)
     }
 
-    /// PC `toggleFreeItalic`: wraps the typed text in `*asterisks*` so it shows as italic in the
-    /// story bubble, and toggles the outer layer back off when tapped again.
+    /// Exact port of the exe's `toggleFreeItalic` (static/app.js):
+    /// - empty field (or "*") -> drops in `**` with the caret between them so you can type the
+    ///   italic phrase straight away; "**" -> clears it.
+    /// - no selection: wraps the whole line in `*asterisks*` (caret stays on the same word inside
+    ///   the stars), or unwraps one outer layer when the line is already `*wrapped*`.
+    /// - with a selection: wraps just the selected phrase, unwraps `*selected*`, or removes the
+    ///   stars hugging the selection.
+    /// The field keeps focus and its selection after every tap.
     private func toggleItalic() {
-        let v = actionText
-        if v.isEmpty {
-            // No caret control in SwiftUI's TextField, so don't drop in an unmatched "**"
-            // (typing after it would never italicise); just focus the field.
-            inputFocused = true
-            return
-        } else if v == "*" || v == "**" {
-            actionText = ""
-        } else if v.count >= 2, v.hasPrefix("*"), v.hasSuffix("*") {
-            actionText = String(v.dropFirst().dropLast())
-        } else {
-            actionText = "*" + v + "*"
+        let tf = inputHandle.field
+        let v = tf?.text ?? actionText
+        let nsv = v as NSString
+        var s = nsv.length
+        var e = nsv.length
+        if let tf, let r = tf.selectedTextRange {
+            s = tf.offset(from: tf.beginningOfDocument, to: r.start)
+            e = tf.offset(from: tf.beginningOfDocument, to: r.end)
+            if s > e { swap(&s, &e) }
+            s = max(0, min(nsv.length, s))
+            e = max(s, min(nsv.length, e))
         }
-        if actionText.count > 300 { actionText = String(actionText.prefix(300)) }
-        inputFocused = true
+        var next = v
+        var ns = s
+        var ne = e
+        if nsv.length == 0 || v == "*" {
+            next = "**"; ns = 1; ne = 1
+        } else if v == "**" {
+            next = ""; ns = 0; ne = 0
+        } else if s == e {
+            if nsv.length >= 2, nsv.substring(with: NSRange(location: 0, length: 1)) == "*",
+               nsv.substring(with: NSRange(location: nsv.length - 1, length: 1)) == "*" {
+                let inner = nsv.substring(with: NSRange(location: 1, length: nsv.length - 2))
+                next = inner
+                let innerLen = (inner as NSString).length
+                ns = max(0, min(innerLen, s - 1)); ne = ns
+            } else {
+                next = "*" + v + "*"
+                ns = s + 1; ne = s + 1
+            }
+        } else {
+            let sel = nsv.substring(with: NSRange(location: s, length: e - s))
+            let selNS = sel as NSString
+            if selNS.length >= 2, selNS.substring(with: NSRange(location: 0, length: 1)) == "*",
+               selNS.substring(with: NSRange(location: selNS.length - 1, length: 1)) == "*" {
+                next = nsv.substring(to: s) + selNS.substring(with: NSRange(location: 1, length: selNS.length - 2)) + nsv.substring(from: e)
+                ns = s; ne = e - 2
+            } else if s > 0, e < nsv.length,
+                      nsv.substring(with: NSRange(location: s - 1, length: 1)) == "*",
+                      nsv.substring(with: NSRange(location: e, length: 1)) == "*" {
+                next = nsv.substring(to: s - 1) + sel + nsv.substring(from: e + 1)
+                ns = s - 1; ne = e - 1
+            } else {
+                next = nsv.substring(to: s) + "*" + sel + "*" + nsv.substring(from: e)
+                ns = s + 1; ne = e + 1
+            }
+        }
+        if next.count > 300 {
+            next = String(next.prefix(300))
+        }
+        let len = (next as NSString).length
+        ns = max(0, min(len, ns))
+        ne = max(ns, min(len, ne))
+        actionText = next
+        if let tf {
+            if tf.text != next { tf.text = next }
+            if let p1 = tf.position(from: tf.beginningOfDocument, offset: ns),
+               let p2 = tf.position(from: tf.beginningOfDocument, offset: ne) {
+                tf.selectedTextRange = tf.textRange(from: p1, to: p2)
+            }
+        }
+        if !inputFocused { inputFocused = true }
+        if let tf, !tf.isFirstResponder { tf.becomeFirstResponder() }
     }
 
     private func sendTyped() {
@@ -2171,6 +2221,118 @@ struct SceneSettingsView: View {
             note = "Character updated."
         } else {
             note = "The PC couldn't paint the character \u{2014} check that ComfyUI is running."
+        }
+    }
+}
+
+// MARK: - Composer text field (UIKit for caret / selection parity with the exe "*" button)
+
+/// Holds the live UITextField so `toggleItalic()` can read and set the caret / selection offsets.
+final class ComposerFieldHandle: ObservableObject {
+    weak var field: UITextField?
+}
+
+/// The exe's `#free-italic` SVG icon: a 6-spoke asterisk (viewBox 24: vertical line 12,4-12,20 and
+/// the two diagonals 5.07,8-18.93,16 / 18.93,8-5.07,16), stroked with round caps, centred.
+struct AsteriskGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let side = min(rect.width, rect.height)
+        let ox = rect.midX - side / 2
+        let oy = rect.midY - side / 2
+        let k = side / 24.0
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * k, y: oy + y * k) }
+        var p = Path()
+        p.move(to: pt(12, 4)); p.addLine(to: pt(12, 20))
+        p.move(to: pt(5.07, 8)); p.addLine(to: pt(18.93, 16))
+        p.move(to: pt(18.93, 8)); p.addLine(to: pt(5.07, 16))
+        return p
+    }
+}
+
+/// Single-line composer field backed by UITextField, replacing SwiftUI's TextField so the "*"
+/// button can drop the caret between `**`, keep it on the same word after wrapping, and wrap /
+/// unwrap a selected phrase — the same behaviour as `toggleFreeItalic` in the exe.
+struct ComposerTextField: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var focused: Bool
+    let handle: ComposerFieldHandle
+    let onSubmit: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let tf = UITextField()
+        tf.delegate = context.coordinator
+        tf.accessibilityIdentifier = "story-input"
+        tf.attributedPlaceholder = NSAttributedString(
+            string: "Say a dialog or action\u{2026}",
+            attributes: [.foregroundColor: UIColor(white: 1.0, alpha: 0.42)])
+        tf.textColor = .white
+        tf.tintColor = .white
+        tf.font = UIFont.preferredFont(forTextStyle: .subheadline)
+        tf.returnKeyType = .send
+        tf.autocapitalizationType = .sentences
+        tf.autocorrectionType = .default
+        tf.borderStyle = .none
+        tf.backgroundColor = .clear
+        tf.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        tf.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        tf.addTarget(context.coordinator, action: #selector(Coordinator.editingChanged(_:)), for: .editingChanged)
+        handle.field = tf
+        return tf
+    }
+
+    func updateUIView(_ tf: UITextField, context: Context) {
+        context.coordinator.parent = self
+        handle.field = tf
+        if tf.text != text { tf.text = text }
+        if focused {
+            if !tf.isFirstResponder, tf.window != nil {
+                DispatchQueue.main.async { [weak tf] in
+                    guard let tf, tf.window != nil, !tf.isFirstResponder else { return }
+                    tf.becomeFirstResponder()
+                }
+            }
+        } else if tf.isFirstResponder {
+            tf.resignFirstResponder()
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextField, context: Context) -> CGSize? {
+        let intrinsic = uiView.intrinsicContentSize
+        let h = max(22, intrinsic.height)
+        if let w = proposal.width, w.isFinite, w > 0 { return CGSize(width: w, height: h) }
+        return CGSize(width: max(44, intrinsic.width), height: h)
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: ComposerTextField
+        init(_ parent: ComposerTextField) { self.parent = parent }
+
+        @objc func editingChanged(_ tf: UITextField) {
+            var v = tf.text ?? ""
+            if v.contains("\n") {
+                v = v.replacingOccurrences(of: "\n", with: " ")
+                tf.text = v
+            }
+            if v.count > 300 {
+                v = String(v.prefix(300))
+                tf.text = v
+            }
+            if parent.text != v { parent.text = v }
+        }
+
+        func textFieldDidBeginEditing(_ textField: UITextField) {
+            if !parent.focused { parent.focused = true }
+        }
+
+        func textFieldDidEndEditing(_ textField: UITextField) {
+            if parent.focused { parent.focused = false }
+        }
+
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            parent.onSubmit()
+            return false
         }
     }
 }

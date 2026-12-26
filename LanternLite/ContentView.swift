@@ -188,15 +188,23 @@ struct ContentView: View {
                     .transition(.opacity)
                     .zIndex(0)
             }
-            // Story details page: zoom + fade over the start screen (was a plain fullScreenCover).
+            // Story details page: zoom over the start screen (was a plain fullScreenCover).
+            // Zoom only, NO opacity on the page: a cross-fade let the purple start page show
+            // through the detail backdrop/card mid-animation, so the background color visibly
+            // shifted when the fade finished and the card's hairline read as a bright rim. The
+            // scrim behind is a plain black fill (no material), safe to fade.
             if let target = detailTarget {
+                Color.black.opacity(0.34)
+                    .ignoresSafeArea()
+                    .zIndex(9)
+                    .transition(.opacity)
                 StoryDetailView(library: library, target: target, onStart: { story in
                     detailTarget = nil
                     openStory(story)
                 }, onClose: { closeDetail() })
                 .zIndex(10)
-                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.95)),
-                                        removal: .opacity.combined(with: .scale(scale: 0.97))))
+                .transition(.asymmetric(insertion: .scale(scale: 0.94),
+                                        removal: .scale(scale: 1.03)))
             }
             if showNewStory {
                 NewStoryView(library: library, onClose: { closeNewStory() }) { story in

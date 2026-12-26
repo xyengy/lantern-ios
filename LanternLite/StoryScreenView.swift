@@ -232,8 +232,8 @@ struct StoryScreenView: View {
         return ""
     }
     private var sceneName: String {
-        let s = storyString(player.beat?["scene_name"])
-        return s.isEmpty ? storyString(player.story["title"]) : s
+        // Never fall back to the story title: the title stays hidden while inside a story.
+        storyString(player.beat?["scene_name"])
     }
     private var avatarText: String {
         let a = UserDefaults.standard.string(forKey: "lantern.avatar") ?? ""
@@ -412,15 +412,19 @@ struct StoryScreenView: View {
             circleButton("line.3.horizontal", id: "story-menu", action: { showMenu = true })
             // Leaving is allowed even while the next beat is still being written.
             circleButton("house", id: "story-home", action: { closeStory() })
-            HStack(spacing: 5) {
-                Circle().fill(accent).frame(width: 6, height: 6)
-                Text(sceneName).font(.caption2.weight(.semibold)).foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.82))
-                    .lineLimit(1).truncationMode(.tail)
+            if sceneName.isEmpty {
+                Spacer(minLength: 0)
+            } else {
+                HStack(spacing: 5) {
+                    Circle().fill(accent).frame(width: 6, height: 6)
+                    Text(sceneName).font(.caption2.weight(.semibold)).foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.82))
+                        .lineLimit(1).truncationMode(.tail)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09), shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(-1)
             }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09), shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .layoutPriority(-1)
             HStack(spacing: 4) {
                 Text(avatarText).font(.caption2)
                 Text("Profile").font(.caption2.weight(.semibold)).foregroundStyle(.white)
@@ -1050,6 +1054,19 @@ struct StoryScreenView: View {
                 .font(.subheadline)
                 .foregroundStyle(.white)
                 .textInputAutocapitalization(.sentences)
+            // PC "*" button: wraps the typed line in *asterisks* (italic action in the bubble).
+            Button {
+                toggleItalic()
+            } label: {
+                Text("*").font(.system(size: 19, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.white.opacity(0.10)))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+            }
+            .buttonStyle(PressableButtonStyle())
+            .accessibilityLabel("Italic action")
+            .accessibilityIdentifier("story-italic")
             if trimmedInput.isEmpty {
                 Button {
                     inputFocused = false
@@ -1081,6 +1098,26 @@ struct StoryScreenView: View {
         .glassCapsule(tintOpacity: 0.55, border: Color.white.opacity(0.11),
                       shadowOpacity: 0.3, shadowRadius: 18, shadowY: 8)
         .padding(.horizontal, 10)
+    }
+
+    /// PC `toggleFreeItalic`: wraps the typed text in `*asterisks*` so it shows as italic in the
+    /// story bubble, and toggles the outer layer back off when tapped again.
+    private func toggleItalic() {
+        let v = actionText
+        if v.isEmpty {
+            // No caret control in SwiftUI's TextField, so don't drop in an unmatched "**"
+            // (typing after it would never italicise); just focus the field.
+            inputFocused = true
+            return
+        } else if v == "*" || v == "**" {
+            actionText = ""
+        } else if v.count >= 2, v.hasPrefix("*"), v.hasSuffix("*") {
+            actionText = String(v.dropFirst().dropLast())
+        } else {
+            actionText = "*" + v + "*"
+        }
+        if actionText.count > 300 { actionText = String(actionText.prefix(300)) }
+        inputFocused = true
     }
 
     private func sendTyped() {
@@ -1122,7 +1159,7 @@ struct StoryScreenView: View {
                 // Keep the player's submitted line on screen while the beat is being written.
                 HStack {
                     Spacer(minLength: 36)
-                    Text(player.pendingActionText)
+                    Text(richInline(player.pendingActionText))
                         .font(readerFont)
                         .foregroundStyle(.white.opacity(0.95))
                         .lineSpacing(4)
@@ -1191,15 +1228,15 @@ struct StoryScreenView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text((player.story["title"] as? String) ?? "Story").font(.headline.weight(.bold)).foregroundStyle(.white)
-                    Spacer()
-                    Button { showMenu = false } label: {
-                        Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.9))
-                            .glassCircle(size: 32, tintOpacity: 0.36)
+                        // Story title stays out of the in-story menu too.
+                        Spacer()
+                        Button { showMenu = false } label: {
+                            Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                                .glassCircle(size: 32, tintOpacity: 0.36)
+                        }
+                        .buttonStyle(PressableButtonStyle())
                     }
-                    .buttonStyle(PressableButtonStyle())
-                }
-                .padding(.bottom, 2)
+                    .padding(.bottom, 2)
                 menuRow("play.fill", "Resume", "Back to the story", id: "menu-resume") { showMenu = false }
                 menuRow("chevron.left", "Library", "Back to your stories", id: "menu-library") {
                     showMenu = false; closeStory()
@@ -1251,6 +1288,36 @@ struct StoryScreenView: View {
 
 }
 
+/// PC `richNodes` parity: single-line inline markup where `**bold**` becomes bold and `*italic*`
+/// becomes italic; an unmatched `*` (or one spanning a newline) stays literal, and angle brackets
+/// stay plain text. Mirrors the exe regex `/\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g`.
+func richInline(_ raw: String) -> AttributedString {
+    let ns = raw as NSString
+    let pattern = "\\*\\*([^*\\n]+)\\*\\*|\\*([^*\\n]+)\\*"
+    guard let re = try? NSRegularExpression(pattern: pattern) else { return AttributedString(raw) }
+    var out = AttributedString()
+    var last = 0
+    for m in re.matches(in: raw, range: NSRange(location: 0, length: ns.length)) {
+        if m.range.location > last {
+            out += AttributedString(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
+        }
+        if m.range(at: 1).location != NSNotFound {
+            var piece = AttributedString(ns.substring(with: m.range(at: 1)))
+            piece.inlinePresentationIntent = .stronglyEmphasized
+            out += piece
+        } else {
+            var piece = AttributedString(ns.substring(with: m.range(at: 2)))
+            piece.inlinePresentationIntent = .emphasized
+            out += piece
+        }
+        last = m.range.location + m.range.length
+    }
+    if last < ns.length {
+        out += AttributedString(ns.substring(with: NSRange(location: last, length: ns.length - last)))
+    }
+    return out
+}
+
 /// Typewriter text that honours the "Text speed" setting (slow / normal / fast / instant).
 /// `instant` renders the full text right away; the others reveal characters over time.
 struct RevealText: View {
@@ -1260,11 +1327,7 @@ struct RevealText: View {
     @State private var shown = 0
 
     private var full: AttributedString {
-        if markdown,
-           let a = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
-            return a
-        }
-        return AttributedString(text)
+        markdown ? richInline(text) : AttributedString(text)
     }
     private var charsPerSecond: Double {
         switch speed {
@@ -1346,7 +1409,7 @@ func speechAttributed(_ raw: String) -> AttributedString {
     let segs = speechSegments(raw)
     // No quotes at all: treat the whole line as spoken (white bold), like the default dialogue look.
     if segs.isEmpty || !segs.contains(where: { $0.spoken }) {
-        var piece = (try? AttributedString(markdown: raw, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(raw)
+        var piece = richInline(raw)
         for run in Array(piece.runs) {
             piece[run.range].foregroundColor = sayColor
             var intent = run.inlinePresentationIntent ?? []
@@ -1357,7 +1420,7 @@ func speechAttributed(_ raw: String) -> AttributedString {
     }
     for (i, seg) in segs.enumerated() {
         if i > 0 { out += AttributedString(" ") }
-        var piece = (try? AttributedString(markdown: seg.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(seg.text)
+        var piece = richInline(seg.text)
         for run in Array(piece.runs) {
             piece[run.range].foregroundColor = seg.spoken ? sayColor : actColor
             var intent = run.inlinePresentationIntent ?? []
@@ -1473,13 +1536,13 @@ struct BacklogView: View {
                     .font(.caption).foregroundStyle(lanternAccent.opacity(0.9))
             }
             if !say.isEmpty {
-                Text(say).font(.subheadline).foregroundStyle(.white.opacity(0.9))
+                Text(richInline(say)).font(.subheadline).foregroundStyle(.white.opacity(0.9))
             }
             if !narr.isEmpty {
-                Text(narr).font(.subheadline).foregroundStyle(.white.opacity(0.7)).lineSpacing(3)
+                Text(richInline(narr)).font(.subheadline).foregroundStyle(.white.opacity(0.7)).lineSpacing(3)
             }
             if !dlg.isEmpty {
-                Text("\(speaker.isEmpty ? "" : speaker + ": ")\(dlg)")
+                Text(richInline("\(speaker.isEmpty ? "" : speaker + ": ")\(dlg)"))
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
             }
             if let res {

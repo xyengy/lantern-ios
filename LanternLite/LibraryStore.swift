@@ -278,11 +278,19 @@ final class LibraryStore: ObservableObject {
                 presets = (obj["presets"] as? [[String: Any]]) ?? []
                 artStyles = (obj["art_styles"] as? [[String: Any]]) ?? []
             }
-            if let c = obj["covers"] as? [String: String] {
-                coverURLs = c
-                coverFileCache.removeAll(); coverFileMiss.removeAll()
-            } else if let c = (obj["covers"] as? [String: Any])?["covers"] as? [String: String] {
-                coverURLs = c
+            if let c = obj["covers"] as? [String: String] ?? (obj["covers"] as? [String: Any])?["covers"] as? [String: String] {
+                // Keep phone-cached thumbnails whose files are still on disk even when the PC's
+                // cover map is missing entries (e.g. its cover cache was cleared): syncing must
+                // never wipe thumbnails that already exist on the phone.
+                var merged: [String: String] = [:]
+                for (pid, path) in coverURLs {
+                    let name = (path as NSString).lastPathComponent
+                    if FileManager.default.fileExists(atPath: Self.coversDir.appendingPathComponent(name).path) {
+                        merged[pid] = path
+                    }
+                }
+                for (pid, path) in c { merged[pid] = path }
+                coverURLs = merged
                 coverFileCache.removeAll(); coverFileMiss.removeAll()
             }
             introsRaw = (obj["intros"] as? [String: Any]) ?? [:]
@@ -581,13 +589,32 @@ final class LibraryStore: ObservableObject {
         do {
             status = "Loading your library…"
             let libData = try await pcGet(base: baseURL, path: "api/ios/library", token: token)
-            guard let j = try? JSONSerialization.jsonObject(with: libData) as? [String: Any],
+            guard var j = try? JSONSerialization.jsonObject(with: libData) as? [String: Any],
                   let list = j["stories"] as? [[String: Any]] else {
                 throw NSError(domain: "Lantern", code: 3, userInfo: [NSLocalizedDescriptionKey: "Unexpected library response from the PC."])
             }
-            try? libData.write(to: Self.libraryURL, options: .atomic)
+            // Starter cover map: PC entries win, but never drop a phone-cached thumbnail whose
+            // file is still on disk (the PC's cover index can be empty after a cache clear).
+            let pcCovers = ((j["covers"] as? [String: Any])?["covers"] as? [String: String]) ?? [:]
+            var mergedCovers: [String: String] = [:]
+            for (pid, path) in coverURLs {
+                let name = (path as NSString).lastPathComponent
+                if FileManager.default.fileExists(atPath: Self.coversDir.appendingPathComponent(name).path) {
+                    mergedCovers[pid] = path
+                }
+            }
+            for (pid, path) in pcCovers { mergedCovers[pid] = path }
+            j["covers"] = ["covers": mergedCovers]
+            if let mergedData = try? JSONSerialization.data(withJSONObject: j, options: [.prettyPrinted]) {
+                try? mergedData.write(to: Self.libraryURL, options: .atomic)
+            } else {
+                try? libData.write(to: Self.libraryURL, options: .atomic)
+            }
             loadLibraryMeta()
             var imported = 0
+            var mediaRefs = Set<String>()
+            for s in list { mediaRefs.formUnion(Self.allMediaRefs(in: s)) }
+            mediaRefs.formUnion(Self.allMediaRefs(in: introsRaw))
             for (i, s) in list.enumerated() {
                 guard let sid = s["id"] as? String, !sid.isEmpty else { continue }
                 status = "Importing stories \(i + 1)/\(list.count)…"
@@ -595,12 +622,14 @@ final class LibraryStore: ObservableObject {
                     let sd = try await pcGet(base: baseURL, path: "api/game?id=\(sid.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? sid)", token: token)
                     if let obj = try? JSONSerialization.jsonObject(with: sd) as? [String: Any],
                        let story = obj["story"] as? [String: Any] {
+                        mediaRefs.formUnion(Self.allMediaRefs(in: story))
                         let dest = Self.storiesDir.appendingPathComponent(sid + ".json")
                         // Never clobber a local copy that has newer plays than the PC copy
                         // (phone-only progress would otherwise be lost on Sync).
                         var keepLocal = false
                         if let ld = try? Data(contentsOf: dest),
                            let lo = try? JSONSerialization.jsonObject(with: ld) as? [String: Any] {
+                            mediaRefs.formUnion(Self.allMediaRefs(in: lo))
                             let lu = StoryLogic.intVal(lo["updated"]) ?? 0
                             let ru = StoryLogic.intVal(story["updated"]) ?? 0
                             let lt = (lo["turns"] as? [[String: Any]])?.count ?? 0
@@ -615,28 +644,69 @@ final class LibraryStore: ObservableObject {
                     }
                 } catch { /* skip a story that fails */ }
             }
-            // Cover thumbnails for the starter cards (cached in Documents/media/covers).
-            let covers = coverURLs
-            var gotCovers = 0
-            for (pid, path) in covers {
-                let name = (path as NSString).lastPathComponent
-                let dest = Self.coversDir.appendingPathComponent(name)
-                if FileManager.default.fileExists(atPath: dest.path) { gotCovers += 1; continue }
-                if let data = try? await pcGet(base: baseURL, path: path.hasPrefix("/") ? String(path.dropFirst()) : path, token: token) {
-                    try? data.write(to: dest, options: .atomic)
-                    gotCovers += 1
+            // Pictures every synced story needs: backgrounds (`/media/<id>.png`), character and
+            // guest sprites (`/media/characters/<id>.png`), custom covers, cached starter art.
+            // Download them all now (not only when a story is opened) so stories open complete.
+            let refs = mediaRefs.filter { ref in
+                guard let dest = Self.localMediaURL(ref) else { return false }
+                return !FileManager.default.fileExists(atPath: dest.path)
+            }.sorted()
+            var gotMedia = 0
+            for (i, ref) in refs.enumerated() {
+                guard let dest = Self.localMediaURL(ref) else { continue }
+                status = "Downloading pictures \(i + 1)/\(refs.count)…"
+                if let data = try? await pcGet(base: baseURL, path: String(ref.dropFirst()), token: token, timeout: 240),
+                   data.count > 500 {
+                    try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    if (try? data.write(to: dest, options: .atomic)) != nil { gotMedia += 1 }
                 }
-                _ = pid
+            }
+            if gotMedia > 0 { ImageStore.shared.version += 1 }
+            // Cover thumbnails for the starter cards (cached in Documents/media/covers). Download
+            // what is mapped; for starters with no thumbnail yet ask the PC to paint/cache one
+            // (`/api/cover`, same as the PC start screen) and pull it down — stops at the first
+            // failure so an offline ComfyUI never stalls the sync.
+            var gotCovers = 0
+            let pids = presets.compactMap { $0["id"] as? String }.filter { !$0.isEmpty && $0 != "custom" }
+            for (i, pid) in pids.enumerated() {
+                if let path = coverURLs[pid] {
+                    let name = (path as NSString).lastPathComponent
+                    let dest = Self.coversDir.appendingPathComponent(name)
+                    if FileManager.default.fileExists(atPath: dest.path) { gotCovers += 1; continue }
+                    if let data = try? await pcGet(base: baseURL, path: path.hasPrefix("/") ? String(path.dropFirst()) : path, token: token, timeout: 240),
+                       (try? data.write(to: dest, options: .atomic)) != nil {
+                        gotCovers += 1
+                    }
+                    continue
+                }
+                status = "Painting starter thumbnails on your PC \(i + 1)/\(pids.count)…"
+                guard let res = try? await pcPost(base: baseURL, path: "api/cover", token: token,
+                                                  body: ["preset_id": pid], timeout: 620) else { break }
+                guard StoryLogic.boolVal(res["ok"]), let url = res["url"] as? String, !url.isEmpty else { break }
+                let name = (url as NSString).lastPathComponent
+                let dest = Self.coversDir.appendingPathComponent(name)
+                if let data = try? await pcGet(base: baseURL, path: url.hasPrefix("/") ? String(url.dropFirst()) : url, token: token, timeout: 240),
+                   (try? data.write(to: dest, options: .atomic)) != nil {
+                    coverURLs[pid] = url
+                    coverFileCache.removeAll(); coverFileMiss.removeAll()
+                    gotCovers += 1
+                } else { break }
+            }
+            // Persist the merged cover map (painted covers included) into library.json so the
+            // thumbnails survive the next app launch.
+            j["covers"] = ["covers": coverURLs]
+            if let saved = try? JSONSerialization.data(withJSONObject: j, options: [.prettyPrinted]) {
+                try? saved.write(to: Self.libraryURL, options: .atomic)
             }
             reload()
-            status = "Synced \(imported) stor\(imported == 1 ? "y" : "ies") + \(gotCovers) cover\(gotCovers == 1 ? "" : "s") from your PC."
+            status = "Synced \(imported) stor\(imported == 1 ? "y" : "ies"), \(gotMedia) picture\(gotMedia == 1 ? "" : "s") + \(gotCovers) cover\(gotCovers == 1 ? "" : "s") from your PC."
         } catch {
             self.error = error.localizedDescription
             status = ""
         }
     }
 
-    private func pcGet(base: URL, path: String, token: String) async throws -> Data {
+    private func pcGet(base: URL, path: String, token: String, timeout: TimeInterval = 30) async throws -> Data {
         var baseStr = base.absoluteString
         while baseStr.hasSuffix("/") { baseStr.removeLast() }
         guard let url = URL(string: baseStr + "/" + path) else {
@@ -644,11 +714,52 @@ final class LibraryStore: ObservableObject {
         }
         var req = URLRequest(url: url)
         req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
-        req.timeoutInterval = 30
+        req.timeoutInterval = timeout
         let (data, resp) = try await URLSession.shared.data(for: req)
         if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
             throw NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "PC returned HTTP \(http.statusCode) for \(path)."])
         }
         return data
+    }
+
+    private func pcPost(base: URL, path: String, token: String, body: [String: Any],
+                        timeout: TimeInterval) async throws -> [String: Any] {
+        var baseStr = base.absoluteString
+        while baseStr.hasSuffix("/") { baseStr.removeLast() }
+        guard let url = URL(string: baseStr + "/" + path) else {
+            throw NSError(domain: "Lantern", code: 6, userInfo: [NSLocalizedDescriptionKey: "Bad PC address."])
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        req.timeoutInterval = timeout
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
+            throw NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "PC returned HTTP \(http.statusCode) for \(path)."])
+        }
+        return ((try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:])
+    }
+
+    /// Every `/media/...` ref inside an arbitrary JSON value (story dicts, preset intros cache…).
+    static func allMediaRefs(in value: Any) -> [String] {
+        var out: [String] = []
+        if let s = value as? String {
+            if s.hasPrefix("/media/") { out.append(s) }
+        } else if let d = value as? [String: Any] {
+            for (_, v) in d { out.append(contentsOf: allMediaRefs(in: v)) }
+        } else if let a = value as? [Any] {
+            for v in a { out.append(contentsOf: allMediaRefs(in: v)) }
+        }
+        return out
+    }
+
+    /// `/media/characters/x.png` -> Documents/media/characters/x.png ; `/media/x.png` -> Documents/media/x.png
+    static func localMediaURL(_ ref: String) -> URL? {
+        guard ref.hasPrefix("/media/") else { return nil }
+        let rel = String(ref.dropFirst("/media/".count))
+        guard !rel.isEmpty, !rel.contains("..") else { return nil }
+        return mediaDir.appendingPathComponent(rel)
     }
 }

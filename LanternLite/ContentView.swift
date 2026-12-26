@@ -154,7 +154,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             if storyActive {
-                StoryScreenView(player: player, runner: runner, library: library, inStory: $inStory)
+                StoryScreenView(player: player, runner: runner, library: library, store: store, inStory: $inStory)
                     .transition(.opacity)
             } else {
                 LanternBackdrop(mood: backdropMood)
@@ -178,6 +178,7 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .noImplicitAnimations()
         .task {
+            player.library = library
             if !library.savedToken.isEmpty { await library.fetchProfile() }
         }
         .onChange(of: inStory) { _, active in

@@ -8,6 +8,7 @@ struct StoryScreenView: View {
     @ObservedObject var player: StoryPlayer
     @ObservedObject var runner: LlamaRunner
     @ObservedObject var library: LibraryStore
+    @ObservedObject var store: ModelStore
     @Binding var inStory: Bool
 
     @StateObject private var director = ImageDirector()
@@ -20,6 +21,7 @@ struct StoryScreenView: View {
     @State private var showSaves = false
     @State private var showSettings = false
     @State private var showScene = false
+    @State private var showProfile = false
     @State private var showMenu = false
     @State private var photoItem: PhotosPickerItem?
     @FocusState private var inputFocused: Bool
@@ -80,25 +82,50 @@ struct StoryScreenView: View {
         _ = images.version
         return ImageStore.uiImage(ref: bgRef, maxPixel: 860)
     }
-    private var spriteImage: UIImage? {
-        guard autoCharacters, let beat = player.beat else { return nil }
+    private struct StageArt {
+        var lead: UIImage?
+        var guest: UIImage?
+    }
+    /// Same pick as the PC's storyMoodUrls/guestMoodUrls: the beat's mood if painted, else calm,
+    /// else any painted mood, else the base image.
+    private func stageRef(_ imgs: [String: Any], base: String, mood: String) -> String {
+        let m = storyString(imgs[mood])
+        if !m.isEmpty { return m }
+        let c = storyString(imgs["calm"])
+        if !c.isEmpty { return c }
+        for k in imgs.keys.sorted() {
+            let s = storyString(imgs[k])
+            if !s.isEmpty { return s }
+        }
+        return base
+    }
+    private var stageArt: StageArt {
+        guard autoCharacters, let beat = player.beat else { return StageArt() }
         _ = images.version
-        let dialogue = storyString(beat["dialogue"])
-        guard !dialogue.isEmpty else { return nil }
-        let speaker = storyString(beat["speaker"])
-        let lead = storyString(player.story["character_name"])
         let mood = storyString(beat["mood"]).isEmpty ? "calm" : storyString(beat["mood"])
-        if !speaker.isEmpty && speaker.lowercased() != lead.lowercased() {
-            if let g = player.guests.first(where: { storyString($0["name"]).lowercased() == speaker.lowercased() }) {
-                let imgs = g["images"] as? [String: Any] ?? [:]
-                let ref = storyString(imgs[mood]).isEmpty ? storyString(g["image"]) : storyString(imgs[mood])
-                return ImageStore.uiImage(ref: ref, maxPixel: 620)
+        let leadImgs = (player.story["character_images"] as? [String: Any]) ?? [:]
+        let leadRef = stageRef(leadImgs, base: storyString(player.story["character_image"]), mood: mood)
+        let lead = ImageStore.uiImage(ref: leadRef, maxPixel: 900)
+        // PC `syncGuestStage`: the guest speaking, or whoever just walked in on this beat.
+        let speaker = storyString(beat["speaker"]).lowercased()
+        let leadName = storyString(player.story["character_name"]).lowercased()
+        var guest: [String: Any]?
+        if !speaker.isEmpty && speaker != leadName {
+            guest = player.guests.first(where: { storyString($0["name"]).lowercased() == speaker })
+        }
+        if guest == nil, let arr = beat["arrive"] as? [String: Any] {
+            let gid = storyString(arr["id"])
+            if !gid.isEmpty {
+                guest = player.guests.first(where: { storyString($0["id"]) == gid })
             }
         }
-        let imgs = player.story["character_images"] as? [String: Any] ?? [:]
-        var ref = storyString(imgs[mood])
-        if ref.isEmpty { ref = storyString(player.story["character_image"]) }
-        return ImageStore.uiImage(ref: ref, maxPixel: 620)
+        var guestImg: UIImage?
+        if let g = guest {
+            let gImgs = (g["images"] as? [String: Any]) ?? [:]
+            let gref = stageRef(gImgs, base: storyString(g["image"]), mood: mood)
+            guestImg = ImageStore.uiImage(ref: gref, maxPixel: 620)
+        }
+        return StageArt(lead: lead, guest: guestImg)
     }
 
     private var refreshKey: String {
@@ -137,6 +164,7 @@ struct StoryScreenView: View {
         GeometryReader { geo in
             ZStack {
                 backdrop(geo)
+                characterStage
                 VStack(alignment: .leading, spacing: 0) {
                     topBar
                     calendarAndStatus
@@ -146,7 +174,6 @@ struct StoryScreenView: View {
                             Spacer(minLength: geo.size.height * 0.26)
                             content
                             errorArea
-                            statsArea
                         }
                         .padding(.horizontal, 14)
                         .padding(.bottom, 16)
@@ -170,6 +197,9 @@ struct StoryScreenView: View {
         .sheet(isPresented: $showSettings) { StorySettingsView(player: player, runner: runner, inStory: $inStory).noImplicitAnimations() }
         .sheet(isPresented: $showScene) { SceneSettingsView(player: player, library: library).noImplicitAnimations() }
         .sheet(isPresented: $showMenu) { gameMenu.noImplicitAnimations() }
+        .fullScreenCover(isPresented: $showProfile) {
+            ProfileView(library: library, store: store, runner: runner)
+        }
     }
 
     // MARK: Backdrop
@@ -187,20 +217,47 @@ struct StoryScreenView: View {
                 LinearGradient(colors: [Color.black.opacity(0.42), Color.black.opacity(0.05), Color.black.opacity(0.12), Color.black.opacity(0.62)],
                                startPoint: .top, endPoint: .bottom)
             }
-            if let sprite = spriteImage {
-                VStack(spacing: 0) {
-                    Spacer(minLength: geo.size.height * 0.06)
-                    Image(uiImage: sprite)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: geo.size.width * 0.94, maxHeight: geo.size.height * 0.56)
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity)
-            }
         }
         .frame(width: geo.size.width, height: geo.size.height)
         .ignoresSafeArea()
+    }
+
+    /// PC `.char-stage`: full-screen layer, sprites bottom-aligned with their feet at the bottom
+    /// edge (6 px gap), lead centred and nearly screen height; when a guest shares the stage the
+    /// lead shifts left and shrinks a little and the guest stands bottom-right.
+    private var characterStage: some View {
+        let art = stageArt
+        return GeometryReader { g in
+            let bottomGap: CGFloat = 6
+            let h = max(1, g.size.height - bottomGap)
+            let hasGuest = art.guest != nil
+            ZStack(alignment: .bottom) {
+                if let lead = art.lead {
+                    Image(uiImage: lead)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: g.size.width * (hasGuest ? 0.80 : 0.96),
+                               maxHeight: h * (hasGuest ? 0.90 : 0.88))
+                        .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 10)
+                        .offset(x: hasGuest ? -g.size.width * 0.19 : 0)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
+                if let guest = art.guest {
+                    Image(uiImage: guest)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: g.size.width * 0.56, maxHeight: h * 0.93)
+                        .shadow(color: .black.opacity(0.5), radius: 14, x: 0, y: 8)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .offset(x: g.size.width * 0.01)
+                }
+            }
+            .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
+            .padding(.bottom, bottomGap)
+            .clipped()
+        }
+        .ignoresSafeArea(edges: .bottom)
+        .allowsHitTesting(false)
     }
 
     // MARK: Top bar
@@ -226,7 +283,7 @@ struct StoryScreenView: View {
             .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 5)
             .background(Capsule().fill(.white.opacity(0.08)))
             .overlay(Capsule().stroke(accent.opacity(0.6), lineWidth: 1))
-            .onTapGesture { showSettings = true }
+            .onTapGesture { showProfile = true }
             .fixedSize()
             circleButton("arrow.uturn.backward", action: { player.undo() }, disabled: busyNow || player.turns.count <= 1)
             PhotosPicker(selection: $photoItem, matching: .images) {
@@ -651,23 +708,6 @@ struct StoryScreenView: View {
         Group {
             if let err = player.error {
                 Text(err).font(.caption).foregroundStyle(lanternRed)
-                    .padding(.horizontal, 4)
-            }
-        }
-    }
-
-    private var statsArea: some View {
-        Group {
-            if let raw = player.rawOutput, player.beat == nil || player.error != nil {
-                DisclosureGroup("Raw model output") {
-                    Text(raw).font(.caption.monospaced()).foregroundStyle(.white.opacity(0.75))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .font(.caption).tint(.white.opacity(0.6))
-            }
-            if !player.lastStats.isEmpty {
-                Text(player.lastStats).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
                     .padding(.horizontal, 4)
             }
         }

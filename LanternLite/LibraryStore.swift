@@ -52,6 +52,9 @@ final class LibraryStore: ObservableObject {
         return d
     }
     static var libraryURL: URL { docs.appendingPathComponent("library.json") }
+    /// Starter-story opening beats + backgrounds generated on this phone (merged under the PC's
+    /// synced preset_intros.json so replays reuse them instead of rewriting/repainting).
+    static var localIntrosURL: URL { docs.appendingPathComponent("intros_local.json") }
 
     var savedBase: String { defaults.string(forKey: "lantern.base") ?? "" }
     var savedToken: String { defaults.string(forKey: "lantern.token") ?? "" }
@@ -252,6 +255,123 @@ final class LibraryStore: ObservableObject {
             }
             introsRaw = (obj["intros"] as? [String: Any]) ?? [:]
         }
+        introsRaw = mergeLocalIntros(into: introsRaw)
+    }
+
+    // MARK: Local starter-intro cache (server.py preset_cache_store_intro / _store_bg equivalent)
+
+    private static func introPlayerKey(_ name: String, _ pronouns: String) -> String {
+        name.trimmingCharacters(in: .whitespaces).lowercased() + "|" + pronouns.trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
+    private func readLocalIntros() -> [String: Any] {
+        if let data = try? Data(contentsOf: Self.localIntrosURL),
+           let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let presets = d["presets"] as? [String: Any] {
+            return presets
+        }
+        return [:]
+    }
+
+    private func writeLocalIntros(_ presets: [String: Any]) {
+        let doc: [String: Any] = ["presets": presets]
+        if let data = try? JSONSerialization.data(withJSONObject: doc, options: [.prettyPrinted]) {
+            try? data.write(to: Self.localIntrosURL, options: .atomic)
+        }
+    }
+
+    /// Fill gaps in the synced intros with phone-generated openings/backgrounds (PC values win
+    /// where they exist, except a missing background is filled from the local cache).
+    private func mergeLocalIntros(into base: [String: Any]) -> [String: Any] {
+        let lpres = readLocalIntros()
+        guard !lpres.isEmpty else { return base }
+        var out = base
+        var pres = (out["presets"] as? [String: Any]) ?? [:]
+        for (pid, lv) in lpres {
+            guard let lslot = lv as? [String: Any],
+                  let lintros = lslot["intros"] as? [String: Any], !lintros.isEmpty else { continue }
+            var slot = (pres[pid] as? [String: Any]) ?? [:]
+            var intros = (slot["intros"] as? [String: Any]) ?? [:]
+            for (key, lev) in lintros {
+                guard let le = lev as? [String: Any] else { continue }
+                var entry = (intros[key] as? [String: Any]) ?? [:]
+                if ((entry["turn"] as? [String: Any])?.isEmpty ?? true),
+                   let t = le["turn"] as? [String: Any], !t.isEmpty {
+                    entry["turn"] = t
+                }
+                let ebg = entry["bg_image"] as? String ?? ""
+                if ebg.isEmpty, let lbg = le["bg_image"] as? String, !lbg.isEmpty {
+                    entry["bg_image"] = lbg
+                }
+                if entry["updated"] == nil, let u = le["updated"] { entry["updated"] = u }
+                if !entry.isEmpty { intros[key] = entry }
+            }
+            slot["intros"] = intros
+            pres[pid] = slot
+        }
+        out["presets"] = pres
+        return out
+    }
+
+    /// Remember a starter opening written on the phone (same rules as server.py's cache:
+    /// strip ts/next_action/bg_image from the turn; only keep beats that have text).
+    func storePresetIntro(presetID: String, playerName: String, pronouns: String, turn: [String: Any]) {
+        let pid = presetID.trimmingCharacters(in: .whitespaces)
+        guard !pid.isEmpty, pid != "custom", !turn.isEmpty else { return }
+        var clean = turn
+        let bg = clean["bg_image"] as? String ?? ""
+        for k in ["ts", "next_action", "bg_image"] { clean.removeValue(forKey: k) }
+        let text = (clean["narration"] as? String ?? "") + (clean["dialogue"] as? String ?? "")
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        var pres = readLocalIntros()
+        var slot = (pres[pid] as? [String: Any]) ?? [:]
+        var intros = (slot["intros"] as? [String: Any]) ?? [:]
+        let key = Self.introPlayerKey(playerName, pronouns)
+        var entry = (intros[key] as? [String: Any]) ?? [:]
+        entry["turn"] = clean
+        if !bg.isEmpty { entry["bg_image"] = bg } else { entry.removeValue(forKey: "bg_image") }
+        let now = Int(Date().timeIntervalSince1970)
+        if entry["created"] == nil { entry["created"] = now }
+        entry["updated"] = now
+        intros[key] = entry
+        slot["intros"] = intros
+        slot["updated"] = now
+        pres[pid] = slot
+        writeLocalIntros(pres)
+        introsRaw = mergeLocalIntros(into: introsRaw)
+    }
+
+    /// Remember the background painted for the reused opening of a starter story.
+    func storePresetIntroBg(presetID: String, playerName: String, pronouns: String, bgImage: String, prompt: String) {
+        let pid = presetID.trimmingCharacters(in: .whitespaces)
+        guard !pid.isEmpty, pid != "custom", !bgImage.isEmpty else { return }
+        var pres = readLocalIntros()
+        guard var slot = pres[pid] as? [String: Any],
+              var intros = slot["intros"] as? [String: Any] else { return }
+        let key = Self.introPlayerKey(playerName, pronouns)
+        var entry = (intros[key] as? [String: Any]) ?? [:]
+        if ((entry["turn"] as? [String: Any])?.isEmpty ?? true),
+           let rp = introsRaw["presets"] as? [String: Any],
+           let rslot = rp[pid] as? [String: Any],
+           let rintros = rslot["intros"] as? [String: Any],
+           let re = rintros[key] as? [String: Any],
+           let rt = re["turn"] as? [String: Any], !rt.isEmpty {
+            // Opening came from the PC's synced cache: start a local entry so its background sticks.
+            entry["turn"] = rt
+            if let rb = re["bg_image"] { entry["bg_image"] = rb }
+        }
+        guard let t = entry["turn"] as? [String: Any], !t.isEmpty else { return }
+        let cachedPrompt = t["bg_prompt"] as? String ?? ""
+        if !cachedPrompt.isEmpty && !prompt.isEmpty && cachedPrompt != prompt { return }
+        entry["bg_image"] = bgImage
+        let now = Int(Date().timeIntervalSince1970)
+        entry["updated"] = now
+        intros[key] = entry
+        slot["intros"] = intros
+        slot["updated"] = now
+        pres[pid] = slot
+        writeLocalIntros(pres)
+        introsRaw = mergeLocalIntros(into: introsRaw)
     }
 
     private func presetSlot(_ presetID: String) -> [String: Any] {

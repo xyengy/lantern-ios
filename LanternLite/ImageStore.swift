@@ -599,7 +599,7 @@ final class ImageDirector: ObservableObject {
         if images.canPaint {
             status = "Painting background on your PC\u{2026} (~30\u{2013}100 s)"
             if let url = await images.paintBackground(storyID: sid, turnTS: ts, bgPrompt: prompt, sceneTag: tag, force: false) {
-                player.setBackgroundImage(url, turnTS: ts)
+                player.setBackgroundImage(url, turnTS: ts, fromDirector: true)
                 status = ""
                 return
             }
@@ -611,7 +611,7 @@ final class ImageDirector: ObservableObject {
             let negative = "people, characters, figures, text, letters, signs, watermark, blurry"
             if let img = await onDevice.generate(prompt: full, negative: negative, seed: UInt32.random(in: 1...999999), steps: 12),
                let ref = images.saveImage(img, subdir: "ondevice") {
-                player.setBackgroundImage(ref, turnTS: ts)
+                player.setBackgroundImage(ref, turnTS: ts, fromDirector: true)
             }
         }
         status = ""

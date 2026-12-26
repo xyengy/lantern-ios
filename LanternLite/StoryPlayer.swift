@@ -5,6 +5,8 @@ import SwiftUI
 /// opening, actions, Continue, dice checks (locked roll), undo, regenerate, saves, phone, guests, status, meta.
 @MainActor
 final class StoryPlayer: ObservableObject {
+    /// Poked by ContentView so a starter opening written on the phone is cached like the PC's preset cache.
+    weak var library: LibraryStore?
     @Published var story: [String: Any] = [:]
     @Published var beat: [String: Any]?
     @Published var busy = false
@@ -144,6 +146,7 @@ final class StoryPlayer: ObservableObject {
                 self.story = updated
                 self.beat = turn
                 self.save()
+                self.rememberPresetIntro(updated, turn)
                 self.lastStats = runner.stats
                 self.error = nil
                 self.busy = false
@@ -169,6 +172,7 @@ final class StoryPlayer: ObservableObject {
                             self.story = updated
                             self.beat = turn
                             self.save()
+                            self.rememberPresetIntro(updated, turn)
                             self.lastStats = runner.stats
                             self.error = nil
                         } catch {
@@ -182,6 +186,17 @@ final class StoryPlayer: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Cache a freshly written starter opening on the phone so playing that starter again reuses
+    /// the beat (and its painted background) instead of rewriting from scratch — same as the PC.
+    private func rememberPresetIntro(_ updated: [String: Any], _ turn: [String: Any]) {
+        let pid = StoryLogic.str(updated["preset_id"])
+        guard !pid.isEmpty, pid != "custom" else { return }
+        library?.storePresetIntro(presetID: pid,
+                                  playerName: StoryLogic.str(updated["player_name"]),
+                                  pronouns: StoryLogic.str(updated["player_pronouns"]),
+                                  turn: turn)
     }
 
     // MARK: - Player action / Continue / dice outcome
@@ -496,7 +511,9 @@ final class StoryPlayer: ObservableObject {
     // MARK: - Image results (P7/P8)
 
     /// Attach a painted/uploaded background to the beat it was made for (never to a newer beat).
-    func setBackgroundImage(_ url: String, turnTS: Int) {
+    /// `fromDirector` is true for automatic paints of the live beat, so a starter story's opening
+    /// background is remembered in the local intro cache (PC preset_cache_store_bg equivalent).
+    func setBackgroundImage(_ url: String, turnTS: Int, fromDirector: Bool = false) {
         guard !url.isEmpty else { return }
         var updated = story
         var ts = (updated["turns"] as? [[String: Any]]) ?? []
@@ -520,6 +537,16 @@ final class StoryPlayer: ObservableObject {
             beat = newTurns.last
         }
         save()
+        if fromDirector {
+            let pid = StoryLogic.str(updated["preset_id"])
+            if !pid.isEmpty, pid != "custom", newTurns.count == 1 {
+                library?.storePresetIntroBg(presetID: pid,
+                                            playerName: StoryLogic.str(updated["player_name"]),
+                                            pronouns: StoryLogic.str(updated["player_pronouns"]),
+                                            bgImage: url,
+                                            prompt: StoryLogic.str(newTurns[0]["bg_prompt"]))
+            }
+        }
     }
 
     /// Merge a painted character/guest sprite result (server "story" fields, or manual update).

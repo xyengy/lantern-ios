@@ -776,10 +776,9 @@ struct StoryScreenView: View {
 
     /// Narration paragraph (5-line clamp; overflow pages through the bubble arrows).
     private func narrationText(_ text: String, speed: String) -> some View {
-        RevealText(text: text, speed: speed, markdown: true)
+        RevealText(text: text, speed: speed, markdown: true, italic: true)
             .font(readerFont)
             .foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62))
-            .italic()
             .lineSpacing(5)
             .lineLimit(5)
             .truncationMode(.tail)
@@ -1366,10 +1365,19 @@ struct RevealText: View {
     let text: String
     let speed: String
     var markdown: Bool = false
+    var italic: Bool = false
     @State private var shown = 0
 
     private var full: AttributedString {
-        markdown ? richInline(text) : AttributedString(text)
+        var a = markdown ? richInline(text) : AttributedString(text)
+        if italic {
+            for run in a.runs {
+                var intent = run.inlinePresentationIntent ?? []
+                intent.insert(.emphasized)
+                a[run.range].inlinePresentationIntent = intent
+            }
+        }
+        return a
     }
     private var charsPerSecond: Double {
         switch speed {

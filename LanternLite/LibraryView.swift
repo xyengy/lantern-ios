@@ -91,6 +91,7 @@ struct LibraryView: View {
         }
         .onAppear {
             if library.savedToken.isEmpty { showSyncCard = true }
+            if passcode.isEmpty, let stored = SyncKeychain.read(), !stored.isEmpty { passcode = stored }
             // Screenshot loop: jump straight to a section (collapsed panels above it).
             let anchor = uitestArg("lantern.uitest.anchor")
             if !anchor.isEmpty && anchor != "starters" {

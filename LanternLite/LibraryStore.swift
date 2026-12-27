@@ -1,4 +1,38 @@
 import Foundation
+import Security
+
+/// Keychain storage for the PC passcode so the app can auto-sync on launch without asking again.
+enum SyncKeychain {
+    private static let service = "local.lantern.lite.sync"
+    private static let account = "pcPasscode"
+
+    static func save(_ value: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+        var add = query
+        add[kSecValueData as String] = Data(value.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
+    static func read() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
 
 struct StorySummary: Identifiable, Codable, Hashable {
     var id: String
@@ -34,6 +68,7 @@ final class LibraryStore: ObservableObject {
     @Published var error: String?
 
     private let defaults = UserDefaults.standard
+    private var lastAutoSync = Date.distantPast
 
     static var docs: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
     static var storiesDir: URL {
@@ -667,6 +702,7 @@ final class LibraryStore: ObservableObject {
         }
         defaults.set(base, forKey: "lantern.base")
         defaults.set(token, forKey: "lantern.token")
+        SyncKeychain.save(passcode)
         await fetchProfile(force: true)
 
         do {
@@ -782,6 +818,22 @@ final class LibraryStore: ObservableObject {
             self.error = error.localizedDescription
             status = ""
         }
+    }
+
+    /// Auto-sync when the app opens (and when it comes back to the foreground): uses the last
+    /// successful PC address and the passcode remembered in Keychain after a manual Sync.
+    /// Skipped until the user has done one manual sync that stored the passcode, and throttled
+    /// so launch + foreground events don't fire two syncs back to back.
+    func autoSyncOnLaunch(serverURL: String = "") async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-lantern.uitest") { return }
+        #endif
+        guard !busy, !savedBase.isEmpty else { return }
+        guard let stored = SyncKeychain.read() else { return }
+        guard Date().timeIntervalSince(lastAutoSync) > 60 else { return }
+        lastAutoSync = Date()
+        let base = savedBase.isEmpty ? serverURL : savedBase
+        await sync(baseURL: base, passcode: stored)
     }
 
     private func pcGet(base: URL, path: String, token: String, timeout: TimeInterval = 30) async throws -> Data {

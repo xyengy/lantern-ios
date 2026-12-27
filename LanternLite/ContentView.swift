@@ -233,10 +233,18 @@ struct ContentView: View {
             player.library = library
             library.ensureCovers()
             if !library.savedToken.isEmpty { await library.fetchProfile() }
+            // Opening the app: sync automatically from the last PC using the remembered passcode.
+            await library.autoSyncOnLaunch(serverURL: serverURL)
         }
         .onChange(of: scenePhase) { _, phase in
-            // Back on screen (or back from the background): resume any unfinished thumbnail backfill.
-            if phase == .active { library.ensureCovers() }
+            // Back on screen (or back from the background): resume any unfinished thumbnail backfill
+            // and quietly refresh from the PC if we already have a remembered passcode.
+            if phase == .active {
+                library.ensureCovers()
+                if !inStory, !player.busy {
+                    Task { await library.autoSyncOnLaunch(serverURL: serverURL) }
+                }
+            }
         }
         .onChange(of: inStory) { _, active in
             // Refresh the start screen's saved list / turn counts after a story session.

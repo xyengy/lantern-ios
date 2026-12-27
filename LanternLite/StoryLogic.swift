@@ -833,6 +833,57 @@ enum StoryLogic {
         return false
     }
 
+/// Split a `dialogue` string into spoken (inside quotes) and action/narration (outside) pieces,
+/// mirroring the PC `speechSegments`: straight `"..."` and curly quotes are recognised; the quote
+/// marks themselves are dropped. Whitespace-only pieces are skipped.
+func speechSegments(_ raw: String) -> [(spoken: Bool, text: String)] {
+    var out: [(spoken: Bool, text: String)] = []
+    var buf = ""
+    var state: Character? = nil
+    let chars = Array(raw)
+    func push(_ spoken: Bool, _ s: String) {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { out.append((spoken, t)) }
+    }
+    // Single quotes count as dialogue only when used as real quotation marks (opening after a
+    // boundary, closing before a boundary) - apostrophes in don't / I'm stay inside the word.
+    func opensSingle(_ i: Int) -> Bool {
+        let prev: Character? = i > 0 ? chars[i - 1] : nil
+        let next: Character? = i + 1 < chars.count ? chars[i + 1] : nil
+        let preOk = prev == nil || prev!.isWhitespace || "([\u{2014}\u{2013}-".contains(prev!)
+        let nextOk = next != nil && !next!.isWhitespace
+        return preOk && nextOk
+    }
+    func closesSingle(_ i: Int) -> Bool {
+        let next: Character? = i + 1 < chars.count ? chars[i + 1] : nil
+        guard let n = next else { return true }
+        return n.isWhitespace || ".,;:!?)]\u{2014}\u{2013}-".contains(n)
+    }
+    for (i, ch) in chars.enumerated() {
+        if let st = state {
+            if st == "\"" || st == "\u{201c}" || st == "\u{00ab}" {
+                let closes = (st == "\"" && (ch == "\"" || ch == "\u{201d}"))
+                    || (st == "\u{201c}" && (ch == "\u{201d}" || ch == "\""))
+                    || (st == "\u{00ab}" && ch == "\u{00bb}")
+                if closes { push(true, buf); buf = ""; state = nil } else { buf.append(ch) }
+            } else {
+                let closes = (ch == "'" || ch == "\u{2019}" || ch == "\u{2018}") && closesSingle(i)
+                if closes { push(true, buf); buf = ""; state = nil } else { buf.append(ch) }
+            }
+        } else if ch == "\"" || ch == "\u{201c}" || ch == "\u{00ab}" {
+            push(false, buf); buf = ""; state = ch == "\u{00ab}" ? ch : (ch == "\"" ? "\"" : "\u{201c}")
+        } else if (ch == "'" || ch == "\u{2018}") && opensSingle(i) {
+            push(false, buf); buf = ""; state = ch
+        } else if ch == "\u{201d}" || ch == "\u{00bb}" {
+            continue
+        } else {
+            buf.append(ch)
+        }
+    }
+    if !buf.isEmpty { push(state != nil, buf) }
+    return out
+}
+
     /// Quoted speech inside narration belongs to dialogue: move it out (quotes dropped), keep only
     /// action/description as narration, and skip quotes the dialogue field already repeats.
     static func pullNarrationQuotes(_ narration: String, _ dialogue: String) -> (String, String) {

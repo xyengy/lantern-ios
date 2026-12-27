@@ -648,13 +648,8 @@ struct StoryScreenView: View {
 
     private func boxView(_ beat: [String: Any], instant: Bool = false) -> some View {
         let speed = instant ? "instant" : textSpeed
-        let sayChunks = chunkText(beat["player_say"] as? String, lines: 2, charsPerLine: 32)
-        let narrChunks = chunkText(beat["narration"] as? String, lines: 3, charsPerLine: 42)
-        let dialogChunks = chunkText(beat["dialogue"] as? String, lines: 3, charsPerLine: 36)
-        let narrExtra = max(0, narrChunks.count - 1)
-        let dialogExtra = max(0, dialogChunks.count - 1)
-        let sayExtra = max(0, sayChunks.count - 1)
-        let pageCount = 1 + narrExtra + dialogExtra + sayExtra
+        let pages = bubblePages(for: beat)
+        let pageCount = pages.count
         let page = min(max(0, bubblePage), pageCount - 1)
         let liveIdx = max(0, player.turns.count - 1)
         let curBeat = min(liveIdx, max(0, histIndex ?? liveIdx))
@@ -663,8 +658,7 @@ struct StoryScreenView: View {
         return VStack(alignment: .leading, spacing: 0) {
             // One clamped bubble at a time. Tapping the bubble moves forward only; the small
             // arrows in its bottom-right corner go back / forward through the rest of the text.
-            bubblePageView(page, beat: beat, speed: speed, sayChunks: sayChunks,
-                           narrChunks: narrChunks, dialogChunks: dialogChunks)
+            bubblePageView(page, pages: pages, beat: beat, speed: speed)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .highPriorityGesture(TapGesture().onEnded {
@@ -721,35 +715,40 @@ struct StoryScreenView: View {
         .background(DialogueGlassBackground(boxOpacity: boxOpacity))
     }
 
-    @ViewBuilder
-    private func bubblePageView(_ page: Int, beat: [String: Any], speed: String,
-                                sayChunks: [String], narrChunks: [String], dialogChunks: [String]) -> some View {
-        if page <= 0 {
-            mainBoxContent(beat: beat, speed: speed, say: Array(sayChunks.prefix(1)),
-                           narration: narrChunks.first, dialogue: dialogChunks.first)
+    /// Page order matches the PC buildBeatPages flow: player spoken line first, then all narration
+    /// chunks in reading order, then the character's spoken dialogue (the last narration chunk shares
+    /// a page with the first dialogue chunk when both exist). Never dialogue before narration.
+    private func bubblePages(for beat: [String: Any]) -> [(say: String?, narration: String?, dialogue: String?)] {
+        let say = chunkText(beat["player_say"] as? String, lines: 2, charsPerLine: 32)
+        let narr = chunkText(beat["narration"] as? String, lines: 3, charsPerLine: 42)
+        let dialog = chunkText(beat["dialogue"] as? String, lines: 3, charsPerLine: 36)
+        var pages: [(say: String?, narration: String?, dialogue: String?)] = []
+        for s in say { pages.append((say: s, narration: nil, dialogue: nil)) }
+        if !narr.isEmpty {
+            for n in narr.dropLast() { pages.append((say: nil, narration: n, dialogue: nil)) }
+            pages.append((say: nil, narration: narr.last, dialogue: dialog.first))
+            for d in dialog.dropFirst() { pages.append((say: nil, narration: nil, dialogue: d)) }
         } else {
-            let narrExtra = max(0, narrChunks.count - 1)
-            let dialogExtra = max(0, dialogChunks.count - 1)
-            let i = page - 1
-            if i < narrExtra {
-                let sp = beat["speaker"] as? String ?? ""
-                narrationPage(narrChunks[i + 1], speaker: sp, beat: beat, speed: speed)
-            } else if i < narrExtra + dialogExtra {
-                let sp = beat["speaker"] as? String ?? ""
-                dialogueContent(dialogChunks[i - narrExtra + 1], speaker: sp, beat: beat, speed: speed)
-            } else {
-                let si = i - narrExtra - dialogExtra + 1
-                if si < sayChunks.count {
-                    playerSayBubble(sayChunks[si], speed: speed)
-                }
-            }
+            for d in dialog { pages.append((say: nil, narration: nil, dialogue: d)) }
+        }
+        if pages.isEmpty { pages.append((say: nil, narration: nil, dialogue: nil)) }
+        return pages
+    }
+
+    @ViewBuilder
+    private func bubblePageView(_ page: Int, pages: [(say: String?, narration: String?, dialogue: String?)],
+                                beat: [String: Any], speed: String) -> some View {
+        if page >= 0, page < pages.count {
+            let p = pages[page]
+            mainBoxContent(beat: beat, speed: speed, say: p.say.map { [$0] } ?? [],
+                           narration: p.narration, dialogue: p.dialogue, first: page == 0)
         }
     }
 
     private func mainBoxContent(beat: [String: Any], speed: String, say: [String],
-                                narration: String?, dialogue: String?) -> some View {
+                                narration: String?, dialogue: String?, first: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let arr = beat["arrive"] as? [String: Any], !storyString(arr["name"]).isEmpty {
+            if first, let arr = beat["arrive"] as? [String: Any], !storyString(arr["name"]).isEmpty {
                 let extra = storyString(arr["role"]).isEmpty ? "" : " \u{2014} \(storyString(arr["role"]))"
                 Text("\(storyString(arr["name"])) enters the scene\(extra)")
                     .font(.caption).foregroundStyle(accent.opacity(0.95))
@@ -774,7 +773,7 @@ struct StoryScreenView: View {
                     .textSelection(.enabled)
                     .accessibilityIdentifier("story-dialogue")
             }
-            if let res = StoryLogic.resolvedCheck(beat) {
+            if first, let res = StoryLogic.resolvedCheck(beat) {
                 HStack(spacing: 6) {
                     Text("DICE \(res["roll"] ?? 0)").font(.caption2.weight(.bold)).monospacedDigit()
                     Text("\u{00B7} \(storyString(res["trait"])) \(res["target"] ?? 0)+ \u{00B7} \(storyString(res["verdict"]))").font(.caption)
@@ -784,7 +783,7 @@ struct StoryScreenView: View {
                 .glassCapsule(tint: accent, tintOpacity: 0.12, border: accent.opacity(0.35),
                               shadowOpacity: 0.0, shadowRadius: 0, shadowY: 0)
             }
-            if let texts = beat["texts"] as? [String], !texts.isEmpty {
+            if first, let texts = beat["texts"] as? [String], !texts.isEmpty {
                 HStack(spacing: 5) {
                     Image(systemName: "message.fill").font(.caption2)
                     Text(texts.count == 1 ? "New text message" : "\(texts.count) new text messages").font(.caption)
@@ -1040,10 +1039,7 @@ struct StoryScreenView: View {
 
     /// Number of bubble pages in a beat (same chunking rules as `boxView`).
     private func bubblePageCount(for beat: [String: Any]) -> Int {
-        let say = chunkText(beat["player_say"] as? String, lines: 2, charsPerLine: 32).count
-        let narr = chunkText(beat["narration"] as? String, lines: 3, charsPerLine: 42).count
-        let dlg = chunkText(beat["dialogue"] as? String, lines: 3, charsPerLine: 36).count
-        return max(1, 1 + max(0, say - 1) + max(0, narr - 1) + max(0, dlg - 1))
+        return max(1, bubblePages(for: beat).count)
     }
 
     private var bottomBar: some View {

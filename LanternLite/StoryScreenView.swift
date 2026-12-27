@@ -63,8 +63,23 @@ struct StoryScreenView: View {
     private var hasPending: Bool { player.pendingCheck != nil }
     /// Beat on screen: the live beat, or the earlier turn picked with the ‹ › history arrows.
     private var viewedBeat: [String: Any]? {
-        if let i = histIndex, i >= 0, i < player.turns.count { return player.turns[i] }
-        return player.beat
+        var b: [String: Any]?
+        if let i = histIndex, i >= 0, i < player.turns.count { b = player.turns[i] }
+        else { b = player.beat }
+        guard var beat = b else { return nil }
+        // Quoted speech inside narration is moved to dialogue (duplicates of dialogue dropped), so
+        // even older saved turns show one seamless Zeta-style paragraph without narrator quotes.
+        let rawNarr = storyString(beat["narration"])
+        let rawDlg = storyString(beat["dialogue"])
+        let pulled = StoryLogic.pullNarrationQuotes(rawNarr, rawDlg)
+        if pulled.0 != rawNarr || pulled.1 != rawDlg {
+            beat["narration"] = pulled.0
+            beat["dialogue"] = pulled.1
+            if storyString(beat["speaker"]).isEmpty && !pulled.1.isEmpty {
+                beat["speaker"] = storyString(player.story["character_name"])
+            }
+        }
+        return beat
     }
     private var viewingHistory: Bool {
         guard let i = histIndex else { return false }
@@ -1460,32 +1475,45 @@ func speechSegments(_ raw: String) -> [(spoken: Bool, text: String)] {
     return out
 }
 
-/// Zeta-style single text block: the beat's dim italic narration/action, then the spoken dialogue
-/// (white bold) on the next line -- one attributed string so they flow together like PC's `.dlg-narr`.
+/// Zeta-style single paragraph: dim italic narration/action flows straight into the white bold
+/// spoken dialogue with only a space between them -- one attributed string, no line break, no quotes.
 func beatSpeechAttributed(narration: String?, dialogue: String?) -> AttributedString {
     var out = AttributedString()
     if let n = narration, !n.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         out += narrationAttributed(n)
     }
     if let d = dialogue, !d.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        if !out.characters.isEmpty { out += AttributedString("\n") }
+        if !out.characters.isEmpty { out += AttributedString(" ") }
         out += speechAttributed(d)
     }
     return out
 }
 
-/// Dim italic action/narration text (same colour as unquoted action inside dialogue).
+/// Narration/action text: unquoted prose is dim italic; any quoted speech inside it is shown as
+/// spoken white text (quote marks hidden) so the narrator never appears to talk in quotes.
 func narrationAttributed(_ raw: String) -> AttributedString {
+    let sayColor = Color.white
     let actColor = Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62)
-    var piece = richInline(raw)
-    for run in Array(piece.runs) {
-        piece[run.range].foregroundColor = actColor
-        var intent = run.inlinePresentationIntent ?? []
-        intent.insert(.emphasized)
-        intent.remove(.stronglyEmphasized)
-        piece[run.range].inlinePresentationIntent = intent
+    let segs = speechSegments(raw)
+    var out = AttributedString()
+    for (i, seg) in segs.enumerated() {
+        if i > 0 { out += AttributedString(" ") }
+        var piece = richInline(seg.text)
+        for run in Array(piece.runs) {
+            piece[run.range].foregroundColor = seg.spoken ? sayColor : actColor
+            var intent = run.inlinePresentationIntent ?? []
+            if seg.spoken {
+                intent.insert(.stronglyEmphasized)
+                intent.remove(.emphasized)
+            } else {
+                intent.remove(.stronglyEmphasized)
+                intent.insert(.emphasized)
+            }
+            piece[run.range].inlinePresentationIntent = intent
+        }
+        out += piece
     }
-    return piece
+    return out
 }
 
 /// PC `.dlg-say` / `.dlg-narr` in one bubble: quoted speech is white + bold, surrounding action is

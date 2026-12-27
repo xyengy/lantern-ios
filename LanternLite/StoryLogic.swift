@@ -538,11 +538,11 @@ enum StoryLogic {
 
     WRITING STYLE
     - Second person, present tense, vivid, sensory, concise. One beat per reply.
-    - "narration": 1-3 short sentences from the narrator: the scene, what happens, and how the player's action plays out (describe the player as "you"). No spoken words in narration.
+    - "narration": 1-3 short sentences from the narrator: the scene, what happens, and how the player's action plays out (describe the player as "you"). NO spoken words, NO quotation marks and NO character dialogue in narration - ever. If a character (including the lead) speaks, their words go ONLY in "dialogue"; never quote them in narration and never repeat the same words in both narration and dialogue.
     - "player_say": the exact words the PLAYER speaks aloud in this beat, written in first person for the player. When the player's action or chosen choice is something that can be said (asking, telling, answering, demanding, joking), generate a natural 1-2 sentence line the player says. Write the actual spoken words - never start it with Tell / Ask / Say / Demand, and never restate the action (for "Tell Kestrel you can fix her visor" write something like "I can fix that visor - hold still."; for a silent action use ""). On the opening beat player_say is always "". Never put the player's words in "dialogue".
     - "dialogue": ONLY the words {char_name} (or the named "speaker" - the lead or a guest) actually says aloud back in this beat, 1-2 short sentences. Never put actions, gestures, descriptions or the player's own words here. Whenever the player asks a question, speaks to {char_name} or says something that invites a response, {char_name} MUST answer in "dialogue" with "speaker" set - never leave "dialogue" empty and never put their answer only in narration. Use "" only for a silent solo action where nobody is addressed.
     - "speaker": the name of whoever says "dialogue" - normally {char_name}, or a guest's exact name; "" when "dialogue" is "".
-    - The app shows "narration" dim and spoken words (player_say, dialogue) white bold in the same chat bubble, with quote marks hidden; any unquoted action sentence inside "dialogue" is shown dim like narration. So white bold text must always be words actually said aloud, by the right person.
+    - The app shows "narration" dim italic and spoken words (player_say, dialogue) white bold flowing together as ONE continuous paragraph in the same chat bubble, with quote marks hidden; any unquoted action sentence inside "dialogue" is shown dim italic like narration. So white text must always be words actually said aloud, by the right person, and narration must contain no quotes.
     - [Continue] as the player's message means the player stays silent and does nothing new: move the story forward a little - let a moment pass, have {char_name} react, speak or act, or let something happen around the player. Leave player_say "" and do not invent new player actions.
     - Never ask the player a direct question outside the story; end the beat with "choices" instead.
     - "choices": 2-4 distinct things the player could plausibly do or say next, 12 words or fewer each, mixing spoken lines ("Tell her you don't know", "Ask why the coat matters") and actions ("Check your sword for cracks", "Slip out the back door").
@@ -833,11 +833,65 @@ enum StoryLogic {
         return false
     }
 
+    /// Quoted speech inside narration belongs to dialogue: move it out (quotes dropped), keep only
+    /// action/description as narration, and skip quotes the dialogue field already repeats.
+    static func pullNarrationQuotes(_ narration: String, _ dialogue: String) -> (String, String) {
+        let src = narration
+        let pattern = "[\"\u{201C}\u{00AB}]([^\"\u{201D}\u{00BB}]+)[\"\u{201D}\u{00BB}]"
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return (src, dialogue) }
+        let ns = src as NSString
+        let ms = re.matches(in: src, range: NSRange(location: 0, length: ns.length))
+        var quoted: [String] = []
+        for m in ms where m.numberOfRanges > 1 {
+            let q = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !q.isEmpty { quoted.append(q) }
+        }
+        if quoted.isEmpty { return (src, dialogue) }
+        var rest = re.stringByReplacingMatches(in: src, range: NSRange(location: 0, length: ns.length), withTemplate: " ")
+        rest = rest.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        rest = rest.replacingOccurrences(of: "\\s+([,.;:!?])", with: "$1", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let f = rest.first { rest = String(f).uppercased() + rest.dropFirst() }
+        if let capRe = try? NSRegularExpression(pattern: "([.!?]\\s+)([a-z])") {
+            let rns = rest as NSString
+            var out = ""; var last = 0
+            for m in capRe.matches(in: rest, range: NSRange(location: 0, length: rns.length)) {
+                out += rns.substring(with: NSRange(location: last, length: m.range.location - last))
+                out += rns.substring(with: m.range(at: 1)) + rns.substring(with: m.range(at: 2)).uppercased()
+                last = m.range.location + m.range.length
+            }
+            out += rns.substring(from: last)
+            rest = out
+        }
+        func norm(_ x: String) -> String {
+            x.lowercased().replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+        }
+        let dlgNorm = norm(dialogue)
+        var extra: [String] = []
+        for q in quoted {
+            let qn = norm(q)
+            if qn.isEmpty { continue }
+            if !dlgNorm.isEmpty && dlgNorm.contains(qn) { continue }
+            extra.append(q.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        var dlg = dialogue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !extra.isEmpty {
+            let add = extra.joined(separator: " ")
+            dlg = dlg.isEmpty ? add : add + " " + dlg
+        }
+        return (rest, dlg)
+    }
+
     static func normalizeTurnSpeech(_ turn: inout [String: Any], playerName: String, characterName: String) {
         var narration = str(turn["narration"]).trimmingCharacters(in: .whitespacesAndNewlines)
         var dialogue = str(turn["dialogue"]).trimmingCharacters(in: .whitespacesAndNewlines)
         var speaker = str(turn["speaker"]).trimmingCharacters(in: .whitespacesAndNewlines)
         var playerSay = str(turn["player_say"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let pulled = pullNarrationQuotes(narration, dialogue)
+        narration = pulled.0
+        dialogue = pulled.1
         if !speaker.isEmpty && !playerName.isEmpty && speaker.lowercased() == playerName.trimmingCharacters(in: .whitespaces).lowercased() {
             if !dialogue.isEmpty {
                 playerSay = playerSay.isEmpty ? dialogue : (playerSay + " " + dialogue)

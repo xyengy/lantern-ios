@@ -249,7 +249,7 @@ final class ScreenshotTests: XCTestCase {
         }
 
         // History paging from the live beat: ‹ › Latest
-        let prev = app.buttons["history-prev"]
+        let prev = app.buttons["bubble-prev"]
         if prev.exists {
             prev.tap(); pause(0.9)
             snap("49-history-earlier-beat", tree: true)
@@ -257,7 +257,7 @@ final class ScreenshotTests: XCTestCase {
             if back.exists { back.tap(); pause(0.9) }
             snap("49b-live-again")
         } else {
-            snap("MISSING-history-prev")
+            snap("MISSING-bubble-prev")
         }
 
         // Menu + every sub-sheet it opens
@@ -312,7 +312,7 @@ final class ScreenshotTests: XCTestCase {
         snap("60-turn4-dice-pending", tree: true) // pending check blocks choices; composer visible
 
         // ‹ › history paging: live (4/4) → 3/4 → 2/4 → Latest
-        let prev = app.buttons["history-prev"]
+        let prev = app.buttons["bubble-prev"]
         if prev.exists {
             prev.tap(); pause(0.9)
             snap("61-history-turn3-resolved-dice", tree: true)
@@ -322,7 +322,7 @@ final class ScreenshotTests: XCTestCase {
             if back.exists { back.tap(); pause(0.9) }
             snap("63-live-again")
         } else {
-            snap("MISSING-history-prev")
+            snap("MISSING-bubble-prev")
         }
 
         // Undo back through earlier live beats (Undo now lives in the game menu only)

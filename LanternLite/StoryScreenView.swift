@@ -330,7 +330,6 @@ struct StoryScreenView: View {
             if histIndex != nil { histIndex = nil }
             bubblePage = 0
         }
-        .onChange(of: histIndex) { _, _ in bubblePage = 0 }
         .onChange(of: showPhone) { _, open in
             if open { markPhoneSeen() }
         }
@@ -583,57 +582,14 @@ struct StoryScreenView: View {
             if live && player.busy {
                 writingPill
             }
-            if player.turns.count > 1 { historyNav }
         } else {
             openingButton
         }
     }
 
-    // MARK: History paging (‹ › Latest)
+    // MARK: History paging (the bubble arrows handle both bubble pages and earlier beats)
 
-    private var historyNav: some View {
-        let n = player.turns.count
-        let liveIdx = n - 1
-        let cur = histIndex ?? liveIdx
-        return HStack(spacing: 6) {
-            Button { stepHistory(-1) } label: {
-                Image(systemName: "chevron.left").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(cur > 0 ? 0.9 : 0.3))
-                    .frame(width: 30, height: 28)
-            }
-            .buttonStyle(PressableButtonStyle())
-            .disabled(cur <= 0)
-            .accessibilityLabel("Previous beat")
-            .accessibilityIdentifier("history-prev")
-            Text("\(cur + 1) / \(n)")
-                .font(.caption2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.white.opacity(histIndex == nil ? 0.6 : 0.95))
-                .accessibilityIdentifier("history-counter")
-            Button { stepHistory(1) } label: {
-                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(cur < liveIdx ? 0.9 : 0.3))
-                    .frame(width: 30, height: 28)
-            }
-            .buttonStyle(PressableButtonStyle())
-            .disabled(cur >= liveIdx)
-            .accessibilityLabel("Next beat")
-            .accessibilityIdentifier("history-next")
-            if histIndex != nil {
-                Button { histIndex = nil } label: {
-                    Text("Latest").font(.caption2.weight(.bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .glassCapsule(tint: accent, tintOpacity: 0.24, border: accent.opacity(0.5),
-                                      shadowOpacity: 0.16, shadowRadius: 8, shadowY: 3)
-                }
-                .buttonStyle(PressableButtonStyle())
-                .accessibilityIdentifier("history-live")
-            }
-        }
-        .padding(.horizontal, 6).padding(.vertical, 3)
-        .glassCapsule(tintOpacity: 0.42, border: Color.white.opacity(0.10),
-                      shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
-        .frame(maxWidth: .infinity, alignment: .center)
-    }
-
-    private func stepHistory(_ delta: Int) {
+    private func stepHistory(_ delta: Int, landingLastPage: Bool = false) {
         let n = player.turns.count
         guard n > 1 else { return }
         let liveIdx = n - 1
@@ -642,7 +598,10 @@ struct StoryScreenView: View {
         if target == cur { return }
         actionText = ""
         inputFocused = false
-        withoutAnimation { histIndex = target >= liveIdx ? nil : target }
+        withoutAnimation {
+            bubblePage = landingLastPage ? 999 : 0
+            histIndex = target >= liveIdx ? nil : target
+        }
     }
 
     private func choicesView(_ choices: [String]) -> some View {
@@ -685,6 +644,10 @@ struct StoryScreenView: View {
         let sayExtra = max(0, sayChunks.count - 1)
         let pageCount = 1 + narrExtra + dialogExtra + sayExtra
         let page = min(max(0, bubblePage), pageCount - 1)
+        let liveIdx = max(0, player.turns.count - 1)
+        let curBeat = min(liveIdx, max(0, histIndex ?? liveIdx))
+        let canPrev = page > 0 || curBeat > 0
+        let canNext = page < pageCount - 1 || curBeat < liveIdx
         return VStack(alignment: .leading, spacing: 0) {
             // One clamped bubble at a time. Tapping the bubble moves forward only; the small
             // arrows in its bottom-right corner go back / forward through the rest of the text.
@@ -693,28 +656,30 @@ struct StoryScreenView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .highPriorityGesture(TapGesture().onEnded {
-                    // Tap = forward only (never backwards); the arrows handle both ways.
+                    // Tap = forward only (never backwards); the bubble arrows handle both ways.
                     if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
+                    else if viewingHistory { stepHistory(1) }
                 })
-            if pageCount > 1 {
+            if pageCount > 1 || player.turns.count > 1 {
                 // Compact 38x32 capsule arrows with a visible pill fill: bigger/easier to hit than
                 // the old bare 28x26 caption2 chevrons, but not the oversized 48x42 pills. Pressing
                 // only brightens the button instantly (no scale/fade animation) and the page swap
                 // itself runs withoutAnimation so nothing glides between positions.
                 HStack(spacing: 4) {
                     Button {
-                        withoutAnimation { bubblePage = max(0, page - 1) }
+                        if page > 0 { withoutAnimation { bubblePage = page - 1 } }
+                        else { stepHistory(-1, landingLastPage: true) }
                     } label: {
                         Image(systemName: "chevron.left").font(.footnote.weight(.bold))
-                            .foregroundStyle(.white.opacity(page > 0 ? 0.95 : 0.28))
+                            .foregroundStyle(.white.opacity(canPrev ? 0.95 : 0.28))
                             .frame(width: 38, height: 32)
-                            .background(Capsule().fill(Color.white.opacity(page > 0 ? 0.11 : 0.035)))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(page > 0 ? 0.14 : 0.05), lineWidth: 1))
+                            .background(Capsule().fill(Color.white.opacity(canPrev ? 0.11 : 0.035)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(canPrev ? 0.14 : 0.05), lineWidth: 1))
                             .contentShape(Capsule())
                     }
                     .buttonStyle(BrightPressButtonStyle())
-                    .disabled(page <= 0)
-                    .accessibilityLabel("Previous bubble")
+                    .disabled(!canPrev)
+                    .accessibilityLabel(page > 0 ? "Previous bubble" : "Previous beat")
                     .accessibilityIdentifier("bubble-prev")
                     Text("\(page + 1) / \(pageCount)")
                         .font(.caption.weight(.semibold).monospacedDigit())
@@ -722,17 +687,18 @@ struct StoryScreenView: View {
                         .padding(.horizontal, 6)
                         .accessibilityIdentifier("bubble-counter")
                     Button {
-                        withoutAnimation { bubblePage = min(pageCount - 1, page + 1) }
+                        if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
+                        else { stepHistory(1) }
                     } label: {
                         Image(systemName: "chevron.right").font(.footnote.weight(.bold))
-                            .foregroundStyle(.white.opacity(page < pageCount - 1 ? 0.95 : 0.28))
+                            .foregroundStyle(.white.opacity(canNext ? 0.95 : 0.28))
                             .frame(width: 38, height: 32)
-                            .background(Capsule().fill(Color.white.opacity(page < pageCount - 1 ? 0.11 : 0.035)))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(page < pageCount - 1 ? 0.14 : 0.05), lineWidth: 1))
+                            .background(Capsule().fill(Color.white.opacity(canNext ? 0.11 : 0.035)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(canNext ? 0.14 : 0.05), lineWidth: 1))
                             .contentShape(Capsule())
                     }
                     .buttonStyle(BrightPressButtonStyle())
-                    .disabled(page >= pageCount - 1)
+                    .disabled(!canNext)
                     .accessibilityLabel("Next bubble")
                     .accessibilityIdentifier("bubble-next")
                 }
@@ -1035,7 +1001,7 @@ struct StoryScreenView: View {
                     Text("Reading beat \((histIndex ?? 0) + 1) of \(player.turns.count)")
                         .font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.82))
                     Spacer(minLength: 0)
-                    Button { withoutAnimation { histIndex = nil } } label: {
+                    Button { withoutAnimation { bubblePage = 0; histIndex = nil } } label: {
                         Text("Back to latest").font(.caption.weight(.bold))
                             .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
                             .padding(.horizontal, 14).padding(.vertical, 8)

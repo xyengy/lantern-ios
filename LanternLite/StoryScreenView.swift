@@ -648,9 +648,9 @@ struct StoryScreenView: View {
 
     private func boxView(_ beat: [String: Any], instant: Bool = false) -> some View {
         let speed = instant ? "instant" : textSpeed
-        let sayChunks = chunkText(beat["player_say"] as? String, lines: 4, charsPerLine: 32)
-        let narrChunks = chunkText(beat["narration"] as? String, lines: 5, charsPerLine: 40)
-        let dialogChunks = chunkText(beat["dialogue"] as? String, lines: 6, charsPerLine: 38)
+        let sayChunks = chunkText(beat["player_say"] as? String, lines: 2, charsPerLine: 32)
+        let narrChunks = chunkText(beat["narration"] as? String, lines: 3, charsPerLine: 42)
+        let dialogChunks = chunkText(beat["dialogue"] as? String, lines: 3, charsPerLine: 36)
         let narrExtra = max(0, narrChunks.count - 1)
         let dialogExtra = max(0, dialogChunks.count - 1)
         let sayExtra = max(0, sayChunks.count - 1)
@@ -716,6 +716,8 @@ struct StoryScreenView: View {
         }
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxHeight: bubbleMaxHeight, alignment: .bottom)
+        .clipped()
         .background(DialogueGlassBackground(boxOpacity: boxOpacity))
     }
 
@@ -767,7 +769,7 @@ struct StoryScreenView: View {
                 RevealAttributedText(text: beatSpeechAttributed(narration: narration, dialogue: dialogue), speed: speed)
                     .font(dialogueFont)
                     .lineSpacing(4)
-                    .lineLimit(11)
+                    .lineLimit(6)
                     .truncationMode(.tail)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("story-dialogue")
@@ -812,7 +814,7 @@ struct StoryScreenView: View {
             RevealAttributedText(text: narrationAttributed(text), speed: speed)
                 .font(dialogueFont)
                 .lineSpacing(4)
-                .lineLimit(5)
+                .lineLimit(3)
                 .truncationMode(.tail)
                 .textSelection(.enabled)
                 .accessibilityIdentifier("story-dialogue")
@@ -832,11 +834,15 @@ struct StoryScreenView: View {
         RevealAttributedText(text: speechAttributed(text), speed: speed)
             .font(dialogueFont)
             .lineSpacing(4)
-            .lineLimit(6)
+            .lineLimit(3)
             .truncationMode(.tail)
             .textSelection(.enabled)
             .accessibilityIdentifier("story-dialogue")
     }
+
+    /// Hard ceiling for the whole text bubble (including its arrows): scales with the reader font
+    /// so the bubble can never climb higher than about this many points on screen.
+    private var bubbleMaxHeight: CGFloat { 150 + bodyPoint * 6.5 }
 
     /// Split a long text into bubble-sized pages (conservative width estimate for the current
     /// text size). Breaks prefer a sentence end in the second half, then a clause end later on,
@@ -1034,9 +1040,9 @@ struct StoryScreenView: View {
 
     /// Number of bubble pages in a beat (same chunking rules as `boxView`).
     private func bubblePageCount(for beat: [String: Any]) -> Int {
-        let say = chunkText(beat["player_say"] as? String, lines: 4, charsPerLine: 32).count
-        let narr = chunkText(beat["narration"] as? String, lines: 5, charsPerLine: 40).count
-        let dlg = chunkText(beat["dialogue"] as? String, lines: 6, charsPerLine: 38).count
+        let say = chunkText(beat["player_say"] as? String, lines: 2, charsPerLine: 32).count
+        let narr = chunkText(beat["narration"] as? String, lines: 3, charsPerLine: 42).count
+        let dlg = chunkText(beat["dialogue"] as? String, lines: 3, charsPerLine: 36).count
         return max(1, 1 + max(0, say - 1) + max(0, narr - 1) + max(0, dlg - 1))
     }
 
@@ -1447,25 +1453,44 @@ struct RevealText: View {
 /// mirroring the PC `speechSegments`: straight `"..."` and curly quotes are recognised; the quote
 /// marks themselves are dropped. Whitespace-only pieces are skipped.
 func speechSegments(_ raw: String) -> [(spoken: Bool, text: String)] {
-    var out: [(Bool, String)] = []
+    var out: [(spoken: Bool, text: String)] = []
     var buf = ""
     var state: Character? = nil
+    let chars = Array(raw)
     func push(_ spoken: Bool, _ s: String) {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         if !t.isEmpty { out.append((spoken, t)) }
     }
-    for ch in raw {
+    // Single quotes count as dialogue only when used as real quotation marks (opening after a
+    // boundary, closing before a boundary) - apostrophes in don't / I'm stay inside the word.
+    func opensSingle(_ i: Int) -> Bool {
+        let prev: Character? = i > 0 ? chars[i - 1] : nil
+        let next: Character? = i + 1 < chars.count ? chars[i + 1] : nil
+        let preOk = prev == nil || prev!.isWhitespace || "([\u{2014}\u{2013}-".contains(prev!)
+        let nextOk = next != nil && !next!.isWhitespace
+        return preOk && nextOk
+    }
+    func closesSingle(_ i: Int) -> Bool {
+        let next: Character? = i + 1 < chars.count ? chars[i + 1] : nil
+        guard let n = next else { return true }
+        return n.isWhitespace || ".,;:!?)]\u{2014}\u{2013}-".contains(n)
+    }
+    for (i, ch) in chars.enumerated() {
         if let st = state {
-            let closes = (st == "\"" && (ch == "\"" || ch == "\u{201d}")) || (st == "\u{201c}" && (ch == "\u{201d}" || ch == "\""))
-            if closes {
-                push(true, buf); buf = ""; state = nil
+            if st == "\"" || st == "\u{201c}" || st == "\u{00ab}" {
+                let closes = (st == "\"" && (ch == "\"" || ch == "\u{201d}"))
+                    || (st == "\u{201c}" && (ch == "\u{201d}" || ch == "\""))
+                    || (st == "\u{00ab}" && ch == "\u{00bb}")
+                if closes { push(true, buf); buf = ""; state = nil } else { buf.append(ch) }
             } else {
-                buf.append(ch)
+                let closes = (ch == "'" || ch == "\u{2019}" || ch == "\u{2018}") && closesSingle(i)
+                if closes { push(true, buf); buf = ""; state = nil } else { buf.append(ch) }
             }
-        } else if ch == "\"" || ch == "\u{201c}" {
-            push(false, buf); buf = ""
-            state = ch == "\"" ? "\"" : "\u{201c}"
-        } else if ch == "\u{201d}" {
+        } else if ch == "\"" || ch == "\u{201c}" || ch == "\u{00ab}" {
+            push(false, buf); buf = ""; state = ch == "\u{00ab}" ? ch : (ch == "\"" ? "\"" : "\u{201c}")
+        } else if (ch == "'" || ch == "\u{2018}") && opensSingle(i) {
+            push(false, buf); buf = ""; state = ch
+        } else if ch == "\u{201d}" || ch == "\u{00bb}" {
             continue
         } else {
             buf.append(ch)

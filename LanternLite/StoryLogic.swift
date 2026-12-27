@@ -836,18 +836,10 @@ enum StoryLogic {
     /// Quoted speech inside narration belongs to dialogue: move it out (quotes dropped), keep only
     /// action/description as narration, and skip quotes the dialogue field already repeats.
     static func pullNarrationQuotes(_ narration: String, _ dialogue: String) -> (String, String) {
-        let src = narration
-        let pattern = "[\"\u{201C}\u{00AB}]([^\"\u{201D}\u{00BB}]+)[\"\u{201D}\u{00BB}]"
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return (src, dialogue) }
-        let ns = src as NSString
-        let ms = re.matches(in: src, range: NSRange(location: 0, length: ns.length))
-        var quoted: [String] = []
-        for m in ms where m.numberOfRanges > 1 {
-            let q = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !q.isEmpty { quoted.append(q) }
-        }
-        if quoted.isEmpty { return (src, dialogue) }
-        var rest = re.stringByReplacingMatches(in: src, range: NSRange(location: 0, length: ns.length), withTemplate: " ")
+        let segs = speechSegments(narration)
+        let quoted = segs.filter { $0.spoken }.map { $0.text }
+        if quoted.isEmpty { return (narration, dialogue) }
+        var rest = segs.filter { !$0.spoken }.map { $0.text }.joined(separator: " ")
         rest = rest.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
         rest = rest.replacingOccurrences(of: "\\s+([,.;:!?])", with: "$1", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)

@@ -741,18 +741,21 @@ struct StoryScreenView: View {
                 playerSayBubble(say[i], speed: speed)
             }
             let sp = beat["speaker"] as? String ?? ""
-            let hasNarration = !(narration ?? "").isEmpty
-            let hasDialogue = !(dialogue ?? "").isEmpty
-            // Zeta-style bubble: speaker tag on top, then the italic action/narration, then the
-            // spoken dialogue -- all inside the same chat bubble.
+            let hasNarration = !(narration ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let hasDialogue = !(dialogue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            // Zeta-style bubble: speaker tag on top, then ONE flowing text block where the dim italic
+            // action/narration and the bold white spoken dialogue live together.
             if !sp.isEmpty, hasNarration || hasDialogue {
                 speakerHeader(sp, beat: beat)
             }
-            if hasNarration, let narration {
-                narrationText(narration, speed: speed)
-            }
-            if hasDialogue, let dialogue {
-                dialogueSpeech(dialogue, speed: speed)
+            if hasNarration || hasDialogue {
+                RevealAttributedText(text: beatSpeechAttributed(narration: narration, dialogue: dialogue), speed: speed)
+                    .font(dialogueFont)
+                    .lineSpacing(4)
+                    .lineLimit(11)
+                    .truncationMode(.tail)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("story-dialogue")
             }
             if let res = StoryLogic.resolvedCheck(beat) {
                 HStack(spacing: 6) {
@@ -786,11 +789,18 @@ struct StoryScreenView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A narration-only continuation page keeps the speaker tag at the top of the bubble.
+    /// A narration-only continuation page keeps the speaker tag at the top of the bubble and uses
+    /// the same dim italic text style as the narration that shares a bubble with dialogue.
     private func narrationPage(_ text: String, speaker sp: String, beat: [String: Any], speed: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if !sp.isEmpty { speakerHeader(sp, beat: beat) }
-            narrationText(text, speed: speed)
+            RevealAttributedText(text: narrationAttributed(text), speed: speed)
+                .font(dialogueFont)
+                .lineSpacing(4)
+                .lineLimit(5)
+                .truncationMode(.tail)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("story-dialogue")
         }
     }
 
@@ -1450,8 +1460,36 @@ func speechSegments(_ raw: String) -> [(spoken: Bool, text: String)] {
     return out
 }
 
+/// Zeta-style single text block: the beat's dim italic narration/action, then the spoken dialogue
+/// (white bold) on the next line -- one attributed string so they flow together like PC's `.dlg-narr`.
+func beatSpeechAttributed(narration: String?, dialogue: String?) -> AttributedString {
+    var out = AttributedString()
+    if let n = narration, !n.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        out += narrationAttributed(n)
+    }
+    if let d = dialogue, !d.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if !out.characters.isEmpty { out += AttributedString("\n") }
+        out += speechAttributed(d)
+    }
+    return out
+}
+
+/// Dim italic action/narration text (same colour as unquoted action inside dialogue).
+func narrationAttributed(_ raw: String) -> AttributedString {
+    let actColor = Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62)
+    var piece = richInline(raw)
+    for run in Array(piece.runs) {
+        piece[run.range].foregroundColor = actColor
+        var intent = run.inlinePresentationIntent ?? []
+        intent.insert(.emphasized)
+        intent.remove(.stronglyEmphasized)
+        piece[run.range].inlinePresentationIntent = intent
+    }
+    return piece
+}
+
 /// PC `.dlg-say` / `.dlg-narr` in one bubble: quoted speech is white + bold, surrounding action is
-/// dimmed regular text, and inline `*italic*` / `**bold**` markup works in both.
+/// dimmed italic text, and inline `*italic*` / `**bold**` markup works in both.
 func speechAttributed(_ raw: String) -> AttributedString {
     let sayColor = Color.white
     let actColor = Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62)

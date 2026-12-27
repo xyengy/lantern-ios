@@ -993,6 +993,11 @@ struct StoryScreenView: View {
         let choices = (player.beat?["choices"] as? [String]) ?? []
         return VStack(spacing: 8) {
             if viewingHistory {
+                // Keep the bar exactly as tall as the live composer (+ ideas row when shown),
+                // so swapping in the history bar never shifts the chat bubble or text area.
+                if showChoices, !hasPending, !busyNow, !choices.isEmpty, player.beat?["choices"] is [String] {
+                    ideasRow(choices).hidden().accessibilityHidden(true)
+                }
                 HStack(spacing: 8) {
                     Image(systemName: "book.fill").font(.caption2).foregroundStyle(accent)
                     Text("Reading beat \((histIndex ?? 0) + 1) of \(player.turns.count)")
@@ -1007,7 +1012,8 @@ struct StoryScreenView: View {
                     .buttonStyle(PressableButtonStyle())
                     .accessibilityIdentifier("history-back-latest")
                 }
-                .padding(.horizontal, 12).padding(.vertical, 7)
+                .frame(height: 36)
+                .padding(.horizontal, 12).padding(.vertical, 8)
                 .glassCapsule(tintOpacity: 0.55, border: Color.white.opacity(0.11),
                               shadowOpacity: 0.28, shadowRadius: 16, shadowY: 7)
                 .padding(.horizontal, 10)

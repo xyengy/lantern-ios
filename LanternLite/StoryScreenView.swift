@@ -715,7 +715,8 @@ struct StoryScreenView: View {
             let dialogExtra = max(0, dialogChunks.count - 1)
             let i = page - 1
             if i < narrExtra {
-                narrationText(narrChunks[i + 1], speed: speed)
+                let sp = beat["speaker"] as? String ?? ""
+                narrationPage(narrChunks[i + 1], speaker: sp, beat: beat, speed: speed)
             } else if i < narrExtra + dialogExtra {
                 let sp = beat["speaker"] as? String ?? ""
                 dialogueContent(dialogChunks[i - narrExtra + 1], speaker: sp, beat: beat, speed: speed)
@@ -739,11 +740,19 @@ struct StoryScreenView: View {
             ForEach(say.indices, id: \.self) { i in
                 playerSayBubble(say[i], speed: speed)
             }
-            if let narration, !narration.isEmpty {
+            let sp = beat["speaker"] as? String ?? ""
+            let hasNarration = !(narration ?? "").isEmpty
+            let hasDialogue = !(dialogue ?? "").isEmpty
+            // Zeta-style bubble: speaker tag on top, then the italic action/narration, then the
+            // spoken dialogue -- all inside the same chat bubble.
+            if !sp.isEmpty, hasNarration || hasDialogue {
+                speakerHeader(sp, beat: beat)
+            }
+            if hasNarration, let narration {
                 narrationText(narration, speed: speed)
             }
-            if let dialogue, !dialogue.isEmpty {
-                dialogueContent(dialogue, speaker: beat["speaker"] as? String ?? "", beat: beat, speed: speed)
+            if hasDialogue, let dialogue {
+                dialogueSpeech(dialogue, speed: speed)
             }
             if let res = StoryLogic.resolvedCheck(beat) {
                 HStack(spacing: 6) {
@@ -770,6 +779,7 @@ struct StoryScreenView: View {
         RevealText(text: text, speed: speed, markdown: true)
             .font(readerFont)
             .foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62))
+            .italic()
             .lineSpacing(5)
             .lineLimit(5)
             .truncationMode(.tail)
@@ -777,18 +787,31 @@ struct StoryScreenView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// A narration-only continuation page keeps the speaker tag at the top of the bubble.
+    private func narrationPage(_ text: String, speaker sp: String, beat: [String: Any], speed: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !sp.isEmpty { speakerHeader(sp, beat: beat) }
+            narrationText(text, speed: speed)
+        }
+    }
+
     /// Spoken/action dialogue with speaker chip (6-line clamp).
     private func dialogueContent(_ text: String, speaker sp: String, beat: [String: Any], speed: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if !sp.isEmpty { speakerHeader(sp, beat: beat) }
-            RevealAttributedText(text: speechAttributed(text), speed: speed)
-                .font(dialogueFont)
-                .lineSpacing(4)
-                .lineLimit(6)
-                .truncationMode(.tail)
-                .textSelection(.enabled)
-                .accessibilityIdentifier("story-dialogue")
+            dialogueSpeech(text, speed: speed)
         }
+    }
+
+    /// The spoken/action text alone (Zeta-style: no inner chip; the bubble's top tag is the speaker).
+    private func dialogueSpeech(_ text: String, speed: String) -> some View {
+        RevealAttributedText(text: speechAttributed(text), speed: speed)
+            .font(dialogueFont)
+            .lineSpacing(4)
+            .lineLimit(6)
+            .truncationMode(.tail)
+            .textSelection(.enabled)
+            .accessibilityIdentifier("story-dialogue")
     }
 
     /// Split a long text into bubble-sized pages (conservative width estimate for the current
@@ -1443,7 +1466,13 @@ func speechAttributed(_ raw: String) -> AttributedString {
         for run in Array(piece.runs) {
             piece[run.range].foregroundColor = seg.spoken ? sayColor : actColor
             var intent = run.inlinePresentationIntent ?? []
-            if seg.spoken { intent.insert(.stronglyEmphasized) } else { intent.remove(.stronglyEmphasized) }
+            if seg.spoken {
+                intent.insert(.stronglyEmphasized)
+                intent.remove(.emphasized)
+            } else {
+                intent.remove(.stronglyEmphasized)
+                intent.insert(.emphasized)
+            }
             piece[run.range].inlinePresentationIntent = intent
         }
         out += piece

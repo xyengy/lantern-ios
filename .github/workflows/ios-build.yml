@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -89,7 +89,7 @@ jobs:
     # animation/behaviour-only rounds finish with the ~2 min build instead of waiting ~20 min
     # for the simulator test job on the shared public runners.
     if: contains(github.event.head_commit.message, '[run-ui]') || github.event_name == 'workflow_dispatch'
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

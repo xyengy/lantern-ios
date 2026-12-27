@@ -1483,7 +1483,7 @@ func beatSpeechAttributed(narration: String?, dialogue: String?) -> AttributedSt
         out += narrationAttributed(n)
     }
     if let d = dialogue, !d.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        if !out.characters.isEmpty { out += AttributedString("\n") }
+        if !out.characters.isEmpty { out += AttributedString(" ") }
         out += speechAttributed(d)
     }
     return out

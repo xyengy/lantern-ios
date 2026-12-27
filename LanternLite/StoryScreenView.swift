@@ -662,7 +662,7 @@ struct StoryScreenView: View {
                 // the old bare 28x26 caption2 chevrons, but not the oversized 48x42 pills. Pressing
                 // only brightens the button instantly (no scale/fade animation) and the page swap
                 // itself runs withoutAnimation so nothing glides between positions.
-                HStack(spacing: 4) {
+                HStack(spacing: 0) {
                     Button {
                         if page > 0 { withoutAnimation { bubblePage = page - 1 } }
                         else { stepHistory(-1, landingLastPage: true) }
@@ -678,11 +678,7 @@ struct StoryScreenView: View {
                     .disabled(!canPrev)
                     .accessibilityLabel(page > 0 ? "Previous bubble" : "Previous beat")
                     .accessibilityIdentifier("bubble-prev")
-                    Text("\(page + 1) / \(pageCount)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.65))
-                        .padding(.horizontal, 6)
-                        .accessibilityIdentifier("bubble-counter")
+                    Spacer(minLength: 0)
                     Button {
                         if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
                         else { stepHistory(1) }
@@ -700,7 +696,7 @@ struct StoryScreenView: View {
                     .accessibilityIdentifier("bubble-next")
                 }
                 .padding(.top, 6)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                .frame(maxWidth: .infinity)
             }
         }
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 12)

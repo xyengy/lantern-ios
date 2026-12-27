@@ -836,7 +836,7 @@ enum StoryLogic {
 /// Split a `dialogue` string into spoken (inside quotes) and action/narration (outside) pieces,
 /// mirroring the PC `speechSegments`: straight `"..."` and curly quotes are recognised; the quote
 /// marks themselves are dropped. Whitespace-only pieces are skipped.
-func speechSegments(_ raw: String) -> [(spoken: Bool, text: String)] {
+    static func speechSegments(_ raw: String) -> [(spoken: Bool, text: String)] {
     var out: [(spoken: Bool, text: String)] = []
     var buf = ""
     var state: Character? = nil
@@ -887,7 +887,7 @@ func speechSegments(_ raw: String) -> [(spoken: Bool, text: String)] {
     /// Quoted speech inside narration belongs to dialogue: move it out (quotes dropped), keep only
     /// action/description as narration, and skip quotes the dialogue field already repeats.
     static func pullNarrationQuotes(_ narration: String, _ dialogue: String) -> (String, String) {
-        let segs = speechSegments(narration)
+        let segs = StoryLogic.speechSegments(narration)
         let quoted = segs.filter { $0.spoken }.map { $0.text }
         if quoted.isEmpty { return (narration, dialogue) }
         var rest = segs.filter { !$0.spoken }.map { $0.text }.joined(separator: " ")

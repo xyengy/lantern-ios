@@ -1468,7 +1468,7 @@ func beatSpeechAttributed(narration: String?, dialogue: String?) -> AttributedSt
 func narrationAttributed(_ raw: String) -> AttributedString {
     let sayColor = Color.white
     let actColor = Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62)
-    let segs = speechSegments(raw)
+    let segs = StoryLogic.speechSegments(raw)
     var out = AttributedString()
     for (i, seg) in segs.enumerated() {
         if i > 0 { out += AttributedString(" ") }
@@ -1496,7 +1496,7 @@ func speechAttributed(_ raw: String) -> AttributedString {
     let sayColor = Color.white
     let actColor = Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62)
     var out = AttributedString()
-    let segs = speechSegments(raw)
+    let segs = StoryLogic.speechSegments(raw)
     // No quotes at all: treat the whole line as spoken (white bold), like the default dialogue look.
     if segs.isEmpty || !segs.contains(where: { $0.spoken }) {
         var piece = richInline(raw)

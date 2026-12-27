@@ -96,6 +96,8 @@ final class StoryPlayer: ObservableObject {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try? data.write(to: dir.appendingPathComponent(storyID + ".json"), options: .atomic)
         }
+        // Phone -> PC story sync: push the newest saved copy in the background so the PC has it too.
+        if touch { library?.queueStoryPush(story) }
     }
 
     // MARK: - Generation with server.py-style retries

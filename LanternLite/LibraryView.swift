@@ -112,8 +112,11 @@ struct LibraryView: View {
             choosePanel.id("sec-starters")
             createPanel
             savedPanel.id("sec-saved")
-            syncToggle.id("sec-sync")
-            if showSyncCard { syncCard }
+            // Once paired, syncing is fully automatic in the background - no manual Sync card.
+            if !library.hasSyncCredentials {
+                syncToggle.id("sec-sync")
+                if showSyncCard { syncCard }
+            }
             importRow.id("sec-import")
             Text("Private by design \u{00B7} 100% local")
                 .font(.caption).foregroundStyle(.white.opacity(0.4))

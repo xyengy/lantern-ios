@@ -236,6 +236,17 @@ struct ContentView: View {
             // Opening the app: sync automatically from the last PC using the remembered passcode.
             await library.autoSyncOnLaunch(serverURL: serverURL)
         }
+        .task {
+            // Background sync every 20 s while the app is open on the start screen: picks up stories
+            // and settings saved on the PC without any manual Sync button.
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                if Task.isCancelled { break }
+                if scenePhase == .active, !inStory, !player.busy {
+                    await library.autoSyncOnLaunch(serverURL: serverURL)
+                }
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             // Back on screen (or back from the background): resume any unfinished thumbnail backfill
             // and quietly refresh from the PC if we already have a remembered passcode.

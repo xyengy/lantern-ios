@@ -69,6 +69,13 @@ final class LibraryStore: ObservableObject {
 
     private let defaults = UserDefaults.standard
     private var lastAutoSync = Date.distantPast
+    private var pushTasks: [String: Task<Void, Never>] = [:]
+
+    /// True once the phone has connected to the PC at least once (address + token + remembered passcode):
+    /// the UI can then hide the manual pairing card and stay fully automatic.
+    var hasSyncCredentials: Bool {
+        !savedBase.isEmpty && !savedToken.isEmpty && SyncKeychain.read() != nil
+    }
 
     static var docs: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
     static var storiesDir: URL {
@@ -247,6 +254,12 @@ final class LibraryStore: ObservableObject {
     /// `updated` stamp as last time is ignored so settings changed on the phone are not reverted
     /// on every launch (Sync / Done pushes keep both sides in step).
     func fetchProfile(force: Bool = false) async {
+        // If settings were changed on the phone while the PC was unreachable, push those first;
+        // never overwrite a local change that hasn't made it to the PC yet.
+        if defaults.bool(forKey: "lantern.profileDirty"), !profile.isEmpty {
+            await pushProfile(profile)
+            if defaults.bool(forKey: "lantern.profileDirty") { return }
+        }
         let base = normalize(savedBase.isEmpty ? "http://192.168.1.186:7777" : savedBase)
         guard !savedToken.isEmpty, let baseURL = URL(string: base) else { return }
         guard let data = try? await pcGet(base: baseURL, path: "api/profile", token: savedToken),
@@ -262,23 +275,103 @@ final class LibraryStore: ObservableObject {
         }
         applyProfileDefaults(p)
         if updated > 0 { defaults.set(updated, forKey: "lantern.profileUpdated") }
+        defaults.set(false, forKey: "lantern.profileDirty")
     }
 
     /// Save the shared profile to the PC (server replaces the whole profile dict, so callers
-    /// merge their changed fields into the last synced profile first).
+    /// merge their changed fields into the last synced profile first). The phone copy is always
+    /// updated locally; if the PC is offline a dirty flag makes auto-sync push it later.
     func pushProfile(_ p: [String: Any]) async {
-        guard !p.isEmpty, !savedToken.isEmpty else { return }
+        guard !p.isEmpty else { return }
+        profile = p
+        if let raw = try? JSONSerialization.data(withJSONObject: ["profile": p], options: [.prettyPrinted]) {
+            try? raw.write(to: Self.profileURL, options: .atomic)
+        }
+        defaults.set(true, forKey: "lantern.profileDirty")
+        guard !savedToken.isEmpty else { return }
         do {
             let r = try await ImageStore.shared.pcPost("api/profile", ["profile": p], timeout: 20)
             guard StoryLogic.boolVal(r["ok"]) else { return }
-            profile = p
             if let updated = StoryLogic.intVal(r["updated"]), updated > 0 {
                 defaults.set(updated, forKey: "lantern.profileUpdated")
             }
-            if let raw = try? JSONSerialization.data(withJSONObject: ["profile": p], options: [.prettyPrinted]) {
-                try? raw.write(to: Self.profileURL, options: .atomic)
+            defaults.set(false, forKey: "lantern.profileDirty")
+        } catch { /* PC offline: keep the settings on the phone; auto-sync retries */ }
+    }
+
+    // MARK: - Background story push + delete tombstones (phone -> PC)
+
+    /// Called from StoryPlayer.save(touch: true): upload the story JSON to the PC shortly after
+    /// it changes, debounced per story so rapid autosaves send only the latest copy.
+    func queueStoryPush(_ story: [String: Any]) {
+        guard let id = story["id"] as? String, !id.isEmpty, hasSyncCredentials else { return }
+        pushTasks[id]?.cancel()
+        let copy = story
+        pushTasks[id] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            if Task.isCancelled { return }
+            guard let self else { return }
+            _ = await self.pushStoryNow(copy)
+            self.pushTasks[id] = nil
+        }
+    }
+
+    @discardableResult
+    func pushStoryNow(_ story: [String: Any]) async -> Bool {
+        guard !savedBase.isEmpty, !savedToken.isEmpty else { return false }
+        let base = normalize(savedBase)
+        guard let baseURL = URL(string: base) else { return false }
+        do {
+            let r = try await pcPost(base: baseURL, path: "api/ios/story", token: savedToken,
+                                     body: ["story": story], timeout: 25)
+            return StoryLogic.boolVal(r["ok"])
+        } catch { return false }
+    }
+
+    private var pendingDeletes: Set<String> {
+        get { Set(defaults.stringArray(forKey: "lantern.pendingDeletes") ?? []) }
+        set { defaults.set(Array(newValue), forKey: "lantern.pendingDeletes") }
+    }
+
+    private func addPendingDelete(_ id: String) {
+        var set = pendingDeletes
+        set.insert(id)
+        pendingDeletes = set
+    }
+
+    /// Push queued phone deletions to the PC; safe to call repeatedly.
+    func flushPendingDeletes() async {
+        var set = pendingDeletes
+        guard !set.isEmpty, !savedBase.isEmpty, !savedToken.isEmpty else { return }
+        let base = normalize(savedBase)
+        guard let baseURL = URL(string: base) else { return }
+        if set.contains("__ALL__") {
+            if (try? await pcDelete(base: baseURL, path: "api/games", token: savedToken)) == true {
+                set.removeAll()
+                pendingDeletes = set
+                return
             }
-        } catch { /* PC offline: keep the settings on the phone only */ }
+        }
+        for id in Array(set) where id != "__ALL__" {
+            let enc = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
+            if (try? await pcDelete(base: baseURL, path: "api/game?id=\(enc)", token: savedToken)) == true {
+                set.remove(id)
+            }
+        }
+        pendingDeletes = set
+    }
+
+    private func pcDelete(base: URL, path: String, token: String) async throws -> Bool {
+        var baseStr = base.absoluteString
+        while baseStr.hasSuffix("/") { baseStr.removeLast() }
+        guard let url = URL(string: baseStr + "/" + path) else { return false }
+        var req = URLRequest(url: url)
+        req.httpMethod = "DELETE"
+        req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
+        req.timeoutInterval = 20
+        let (_, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse else { return false }
+        return http.statusCode == 200
     }
 
     private func seedIfNeeded() {
@@ -619,14 +712,18 @@ final class LibraryStore: ObservableObject {
         reload()
     }
 
-    /// Delete one saved story from the phone (server.py DELETE /api/game equivalent).
+    /// Delete one saved story from the phone and push the same deletion to the PC in the background.
     func deleteStory(id: String) {
         guard !id.isEmpty else { return }
         try? FileManager.default.removeItem(at: Self.storiesDir.appendingPathComponent(id + ".json"))
+        if hasSyncCredentials {
+            addPendingDelete(id)
+            Task { await flushPendingDeletes() }
+        }
         reload()
     }
 
-    /// Windows Saved stories toolbar "Delete all".
+    /// Windows Saved stories toolbar "Delete all" (also clears every story on the PC when synced).
     func deleteAllStories() {
         let fm = FileManager.default
         if let files = try? fm.contentsOfDirectory(at: Self.storiesDir, includingPropertiesForKeys: nil) {
@@ -635,6 +732,12 @@ final class LibraryStore: ObservableObject {
             }
         }
         defaults.removeObject(forKey: "lantern.lastStoryID")
+        if hasSyncCredentials {
+            var set = pendingDeletes
+            set.insert("__ALL__")
+            pendingDeletes = set
+            Task { await flushPendingDeletes() }
+        }
         reload()
     }
 
@@ -703,7 +806,8 @@ final class LibraryStore: ObservableObject {
         defaults.set(base, forKey: "lantern.base")
         defaults.set(token, forKey: "lantern.token")
         SyncKeychain.save(passcode)
-        await fetchProfile(force: true)
+        await flushPendingDeletes()
+        await fetchProfile(force: false)
 
         do {
             status = "Loading your library…"
@@ -731,48 +835,78 @@ final class LibraryStore: ObservableObject {
             }
             loadLibraryMeta()
             var imported = 0
+            var pushed = 0
+            var removedLocal = 0
             var mediaRefs = Set<String>()
             for s in list { mediaRefs.formUnion(Self.allMediaRefs(in: s)) }
             mediaRefs.formUnion(Self.allMediaRefs(in: introsRaw))
+            let pcIDs = Set(list.compactMap { $0["id"] as? String })
+            var pushedLocal = Set<String>()
             for (i, s) in list.enumerated() {
                 guard let sid = s["id"] as? String, !sid.isEmpty else { continue }
-                status = "Importing stories \(i + 1)/\(list.count)…"
+                let dest = Self.storiesDir.appendingPathComponent(sid + ".json")
+                let pcUpdated = StoryLogic.intVal(s["updated"]) ?? 0
+                let pcTurns = StoryLogic.intVal(s["turns"]) ?? 0
+                var localStory: [String: Any]?
+                if let ld = try? Data(contentsOf: dest),
+                   let lo = try? JSONSerialization.jsonObject(with: ld) as? [String: Any] {
+                    localStory = lo
+                    mediaRefs.formUnion(Self.allMediaRefs(in: lo))
+                    let lu = StoryLogic.intVal(lo["updated"]) ?? 0
+                    let lt = (lo["turns"] as? [[String: Any]])?.count ?? 0
+                    // Phone has newer plays than the PC: push them up instead of pulling older data.
+                    if lu > pcUpdated || (lu == pcUpdated && lt > pcTurns) {
+                        if await pushStoryNow(lo) { pushedLocal.insert(sid); pushed += 1 }
+                        continue
+                    }
+                    // Already in step: no need to download the same story JSON again.
+                    if lu == pcUpdated && lt == pcTurns && lu != 0 { continue }
+                }
+                status = "Importing stories \(i + 1)/\(list.count)\u{2026}"
                 do {
                     let sd = try await pcGet(base: baseURL, path: "api/game?id=\(sid.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? sid)", token: token)
                     if let obj = try? JSONSerialization.jsonObject(with: sd) as? [String: Any],
                        let story = obj["story"] as? [String: Any] {
                         mediaRefs.formUnion(Self.allMediaRefs(in: story))
-                        let dest = Self.storiesDir.appendingPathComponent(sid + ".json")
-                        // Never clobber a local copy that has newer plays than the PC copy
-                        // (phone-only progress would otherwise be lost on Sync).
                         var keepLocal = false
-                        var localMeta: [String: Any]?
-                        if let ld = try? Data(contentsOf: dest),
-                           let lo = try? JSONSerialization.jsonObject(with: ld) as? [String: Any] {
-                            mediaRefs.formUnion(Self.allMediaRefs(in: lo))
+                        if let lo = localStory {
                             let lu = StoryLogic.intVal(lo["updated"]) ?? 0
                             let ru = StoryLogic.intVal(story["updated"]) ?? 0
                             let lt = (lo["turns"] as? [[String: Any]])?.count ?? 0
                             let rt = (story["turns"] as? [[String: Any]])?.count ?? 0
                             if lu > ru || (lu == ru && lt > rt) { keepLocal = true }
-                            // Local newer only because of a metadata edit (same/fewer beats than
-                            // the PC): take the PC's newer progress but keep the phone's title/desc.
-                            if !keepLocal, lu > ru { localMeta = lo }
                         }
                         if !keepLocal {
-                            var mergedStory = story
-                            if let lm = localMeta {
-                                if let t = lm["title"] as? String, !t.isEmpty { mergedStory["title"] = t }
-                                if let d2 = lm["description"] as? String { mergedStory["description"] = d2 }
-                                if let f = lm["features"] { mergedStory["features"] = f }
-                            }
-                            let storyData = try JSONSerialization.data(withJSONObject: mergedStory, options: [.prettyPrinted])
+                            let storyData = try JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted])
                             try? storyData.write(to: dest, options: .atomic)
                             imported += 1
                         }
                     }
                 } catch { /* skip a story that fails */ }
             }
+            // Stories on the phone that the PC list does not contain:
+            //  - new phone-created stories (never synced) -> upload them to the PC;
+            //  - stories that were previously synced and are now gone on the PC -> mirror the delete.
+            let previouslySynced = Set(defaults.stringArray(forKey: "lantern.syncedStoryIDs") ?? [])
+            let pending = pendingDeletes
+            let localFiles = (try? FileManager.default.contentsOfDirectory(at: Self.storiesDir, includingPropertiesForKeys: nil)) ?? []
+            for file in localFiles where file.pathExtension.lowercased() == "json" {
+                let lid = file.deletingPathExtension().lastPathComponent
+                if pcIDs.contains(lid) || pending.contains(lid) || pending.contains("__ALL__") { continue }
+                guard let ld = try? Data(contentsOf: file),
+                      let lo = try? JSONSerialization.jsonObject(with: ld) as? [String: Any] else { continue }
+                if previouslySynced.contains(lid) {
+                    try? FileManager.default.removeItem(at: file)
+                    removedLocal += 1
+                } else if await pushStoryNow(lo) {
+                    pushedLocal.insert(lid)
+                    pushed += 1
+                }
+            }
+            var nowSynced = pcIDs
+            nowSynced.formUnion(pushedLocal)
+            nowSynced.subtract(pending)
+            defaults.set(Array(nowSynced), forKey: "lantern.syncedStoryIDs")
             // Pictures every synced story needs: backgrounds (`/media/<id>.png`), character and
             // guest sprites (`/media/characters/<id>.png`), custom covers, cached starter art.
             // Download them all now (not only when a story is opened) so stories open complete.
@@ -812,7 +946,9 @@ final class LibraryStore: ObservableObject {
                 try? saved.write(to: Self.libraryURL, options: .atomic)
             }
             reload()
-            status = "Synced \(imported) stor\(imported == 1 ? "y" : "ies"), \(gotMedia) picture\(gotMedia == 1 ? "" : "s") + \(gotCovers) cover\(gotCovers == 1 ? "" : "s") from your PC."
+            let up = pushed > 0 ? ", sent \(pushed) to your PC" : ""
+            let downDeleted = removedLocal > 0 ? ", removed \(removedLocal) deleted on PC" : ""
+            status = "Synced \(imported) stor\(imported == 1 ? "y" : "ies")\(up)\(downDeleted), \(gotMedia) picture\(gotMedia == 1 ? "" : "s") + \(gotCovers) cover\(gotCovers == 1 ? "" : "s")."
             ensureCovers()
         } catch {
             self.error = error.localizedDescription
@@ -830,8 +966,9 @@ final class LibraryStore: ObservableObject {
         #endif
         guard !busy, !savedBase.isEmpty else { return }
         guard let stored = SyncKeychain.read() else { return }
-        guard Date().timeIntervalSince(lastAutoSync) > 60 else { return }
+        guard Date().timeIntervalSince(lastAutoSync) > 15 else { return }
         lastAutoSync = Date()
+        await flushPendingDeletes()
         let base = savedBase.isEmpty ? serverURL : savedBase
         await sync(baseURL: base, passcode: stored)
     }

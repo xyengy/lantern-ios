@@ -989,12 +989,24 @@ struct StoryScreenView: View {
 
     // MARK: Bottom bar (composer / ideas row)
 
+    /// Number of bubble pages in a beat (same chunking rules as `boxView`).
+    private func bubblePageCount(for beat: [String: Any]) -> Int {
+        let say = chunkText(beat["player_say"] as? String, lines: 4, charsPerLine: 32).count
+        let narr = chunkText(beat["narration"] as? String, lines: 5, charsPerLine: 40).count
+        let dlg = chunkText(beat["dialogue"] as? String, lines: 6, charsPerLine: 38).count
+        return max(1, 1 + max(0, say - 1) + max(0, narr - 1) + max(0, dlg - 1))
+    }
+
     private var bottomBar: some View {
         let choices = (player.beat?["choices"] as? [String]) ?? []
+        let liveBeat = player.beat ?? [:]
+        let atLatestPage = histIndex == nil && bubblePage >= bubblePageCount(for: liveBeat) - 1
+        let barHidden = viewingHistory || !atLatestPage
         return VStack(spacing: 8) {
-            if viewingHistory {
-                // While reading earlier beats the text bar is gone, but its layout space is kept
-                // so the chat bubble and text area stay exactly where they are.
+            if barHidden {
+                // While reading earlier beats or earlier bubble pages of the latest beat the text
+                // bar is gone, but its layout space is kept so the chat bubble and text area stay
+                // exactly where they are. It reappears on the final bubble page of the latest beat.
                 if showChoices, !hasPending, !busyNow, !choices.isEmpty, player.beat?["choices"] is [String] {
                     ideasRow(choices).hidden().accessibilityHidden(true).allowsHitTesting(false)
                 }

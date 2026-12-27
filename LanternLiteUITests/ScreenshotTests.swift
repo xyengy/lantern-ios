@@ -253,8 +253,11 @@ final class ScreenshotTests: XCTestCase {
         if prev.exists {
             prev.tap(); pause(0.9)
             snap("49-history-earlier-beat", tree: true)
-            let back = app.buttons["history-back-latest"]
-            if back.exists { back.tap(); pause(0.9) }
+            let nextB = app.buttons["bubble-next"]
+            for _ in 0..<8 {
+                if app.textFields["story-input"].exists { break }
+                if nextB.exists { nextB.tap(); pause(0.4) } else { break }
+            }
             snap("49b-live-again")
         } else {
             snap("MISSING-bubble-prev")
@@ -318,8 +321,11 @@ final class ScreenshotTests: XCTestCase {
             snap("61-history-turn3-resolved-dice", tree: true)
             prev.tap(); pause(0.9)
             snap("62-history-turn2-guest-arrival", tree: true)
-            let back = app.buttons["history-back-latest"]
-            if back.exists { back.tap(); pause(0.9) }
+            let nextB = app.buttons["bubble-next"]
+            for _ in 0..<8 {
+                if app.textFields["story-input"].exists { break }
+                if nextB.exists { nextB.tap(); pause(0.4) } else { break }
+            }
             snap("63-live-again")
         } else {
             snap("MISSING-bubble-prev")

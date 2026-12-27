@@ -993,30 +993,16 @@ struct StoryScreenView: View {
         let choices = (player.beat?["choices"] as? [String]) ?? []
         return VStack(spacing: 8) {
             if viewingHistory {
-                // Keep the bar exactly as tall as the live composer (+ ideas row when shown),
-                // so swapping in the history bar never shifts the chat bubble or text area.
+                // While reading earlier beats the text bar is gone, but its layout space is kept
+                // so the chat bubble and text area stay exactly where they are.
                 if showChoices, !hasPending, !busyNow, !choices.isEmpty, player.beat?["choices"] is [String] {
-                    ideasRow(choices).hidden().accessibilityHidden(true)
+                    ideasRow(choices).hidden().accessibilityHidden(true).allowsHitTesting(false)
                 }
-                HStack(spacing: 8) {
-                    Image(systemName: "book.fill").font(.caption2).foregroundStyle(accent)
-                    Text("Reading beat \((histIndex ?? 0) + 1) of \(player.turns.count)")
-                        .font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.82))
-                    Spacer(minLength: 0)
-                    Button { withoutAnimation { bubblePage = 0; histIndex = nil } } label: {
-                        Text("Back to latest").font(.caption.weight(.bold))
-                            .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
-                            .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(Capsule().fill(accent))
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                    .accessibilityIdentifier("history-back-latest")
-                }
-                .frame(height: 36)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .glassCapsule(tintOpacity: 0.55, border: Color.white.opacity(0.11),
-                              shadowOpacity: 0.28, shadowRadius: 16, shadowY: 7)
-                .padding(.horizontal, 10)
+                Color.clear
+                    .frame(height: 52)
+                    .padding(.horizontal, 10)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
             } else {
                 if showChoices, !hasPending, !busyNow, !choices.isEmpty, let beat = player.beat,
                    beat["choices"] is [String] {

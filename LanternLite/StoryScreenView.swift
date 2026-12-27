@@ -579,9 +579,6 @@ struct StoryScreenView: View {
                 dicePanel
                 .padding(.top, 2)
             }
-            if live && player.busy {
-                writingPill
-            }
         } else {
             openingButton
         }
@@ -1027,57 +1024,69 @@ struct StoryScreenView: View {
 
     private var composerRow: some View {
         HStack(spacing: 8) {
-            // UIKit-backed field so the "*" button can place the caret / wrap a selection exactly
-            // like the exe's `toggleFreeItalic`.
-            ComposerTextField(text: $actionText, focused: $inputFocused, handle: inputHandle) {
-                sendTyped()
-            }
-            // Flexible width like SwiftUI's TextField: the HStack must hand it all the space left
-            // of the "*" and Continue/Send buttons (otherwise it shrinks to its intrinsic width
-            // and the whole composer capsule collapses to the left). No layoutPriority here: that
-            // stole width from the Continue pill and wrapped its label into a vertical orange bar.
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // PC "*" button (`#free-italic`): exact 6-spoke asterisk glyph, centred in a 36 pt
-            // circle; wraps the typed line / selection in *asterisks*.
-            Button {
-                toggleItalic()
-            } label: {
-                AsteriskGlyph()
-                    .stroke(Color.white.opacity(0.72), style: StrokeStyle(lineWidth: 16.0 * 2.3 / 24.0, lineCap: .round, lineJoin: .round))
-                    .frame(width: 16, height: 16)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color.white.opacity(0.06)))
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(PressableButtonStyle(scale: 0.94))
-            .accessibilityLabel("Wrap in asterisks")
-            .accessibilityIdentifier("story-italic")
-            if trimmedInput.isEmpty {
-                Button {
-                    inputFocused = false
-                    player.sendAction("", using: runner, isContinue: true)
-                } label: {
-                    Text("Continue").font(.caption.weight(.bold))
-                        .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
-                        .padding(.horizontal, 16).padding(.vertical, 9)
-                        .background(Capsule().fill(accent))
-                        .shadow(color: accent.opacity(0.3), radius: 10, x: 0, y: 5)
+            if busyNow {
+                // While the beat is being written the composer shows only a small spinner where
+                // the "Say a dialog or action..." field normally sits.
+                HStack(spacing: 8) {
+                    ProgressView().tint(accent)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(PressableButtonStyle())
-                .disabled(busyNow || player.beat == nil || hasPending)
-                .opacity((busyNow || player.beat == nil || hasPending) ? 0.45 : 1)
-                .accessibilityIdentifier("story-continue")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: 36)
+                .accessibilityIdentifier("story-writing-spinner")
             } else {
-                Button {
+                // UIKit-backed field so the "*" button can place the caret / wrap a selection exactly
+                // like the exe's `toggleFreeItalic`.
+                ComposerTextField(text: $actionText, focused: $inputFocused, handle: inputHandle) {
                     sendTyped()
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(accent)
                 }
-                .buttonStyle(PressableButtonStyle())
-                .disabled(busyNow || hasPending)
-                .opacity((busyNow || hasPending) ? 0.4 : 1)
-                .accessibilityIdentifier("story-send")
+                // Flexible width like SwiftUI's TextField: the HStack must hand it all the space left
+                // of the "*" and Continue/Send buttons (otherwise it shrinks to its intrinsic width
+                // and the whole composer capsule collapses to the left). No layoutPriority here: that
+                // stole width from the Continue pill and wrapped its label into a vertical orange bar.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // PC "*" button (`#free-italic`): exact 6-spoke asterisk glyph, centred in a 36 pt
+                // circle; wraps the typed line / selection in *asterisks*.
+                Button {
+                    toggleItalic()
+                } label: {
+                    AsteriskGlyph()
+                        .stroke(Color.white.opacity(0.72), style: StrokeStyle(lineWidth: 16.0 * 2.3 / 24.0, lineCap: .round, lineJoin: .round))
+                        .frame(width: 16, height: 16)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(Color.white.opacity(0.06)))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PressableButtonStyle(scale: 0.94))
+                .accessibilityLabel("Wrap in asterisks")
+                .accessibilityIdentifier("story-italic")
+                if trimmedInput.isEmpty {
+                    Button {
+                        inputFocused = false
+                        player.sendAction("", using: runner, isContinue: true)
+                    } label: {
+                        Text("Continue").font(.caption.weight(.bold))
+                            .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                            .padding(.horizontal, 16).padding(.vertical, 9)
+                            .background(Capsule().fill(accent))
+                            .shadow(color: accent.opacity(0.3), radius: 10, x: 0, y: 5)
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .disabled(busyNow || player.beat == nil || hasPending)
+                    .opacity((busyNow || player.beat == nil || hasPending) ? 0.45 : 1)
+                    .accessibilityIdentifier("story-continue")
+                } else {
+                    Button {
+                        sendTyped()
+                    } label: {
+                        Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(accent)
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .disabled(busyNow || hasPending)
+                    .opacity((busyNow || hasPending) ? 0.4 : 1)
+                    .accessibilityIdentifier("story-send")
+                }
             }
         }
         .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 8)
@@ -1191,38 +1200,6 @@ struct StoryScreenView: View {
         }
         .scrollClipDisabled()
         .padding(.horizontal, 4)
-    }
-
-    private var writingPill: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !player.pendingActionText.isEmpty {
-                // Keep the player's submitted line on screen while the beat is being written.
-                HStack {
-                    Spacer(minLength: 36)
-                    Text(richInline(player.pendingActionText))
-                        .font(readerFont)
-                        .foregroundStyle(.white.opacity(0.95))
-                        .lineSpacing(4)
-                        .padding(11)
-                        .glassSurface(radius: 12, tint: accent, tintOpacity: 0.22,
-                                      border: accent.opacity(0.32), shadowOpacity: 0.14,
-                                      shadowRadius: 8, shadowY: 4)
-                }
-            }
-            HStack(spacing: 8) {
-                ProgressView().tint(accent)
-                Text("Writing the next beat\u{2026}")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.92))
-                Spacer()
-            }
-            ProgressView(value: min(1, max(0, runner.progress))).tint(accent)
-            Text(engineLine)
-                .font(.caption2).foregroundStyle(.white.opacity(0.6))
-        }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .glassSurface(radius: 16, tintOpacity: 0.5, border: Color.white.opacity(0.10),
-                      shadowOpacity: 0.24, shadowRadius: 14, shadowY: 7, topHighlight: true)
-        .appearRise()
     }
 
     private var openingButton: some View {

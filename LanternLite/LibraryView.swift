@@ -384,8 +384,13 @@ struct LibraryView: View {
         let tagline = storyString(p["tagline"])
         let tint = Color(hex: storyString(p["accent"]), fallback: accent)
         return Button {
-            // Like the PC: a starter card opens the story details page first.
-            presentDetail(.preset(p))
+            // Like the PC: a starter card opens the story details page first. When that starter
+            // already has its one saved story, open it directly so starting never makes a duplicate.
+            if let sid = library.savedStoryID(forPreset: pid) {
+                presentDetail(.story(sid))
+            } else {
+                presentDetail(.preset(p))
+            }
         } label: {
             starterCardLabel(pid: pid, title: title, tagline: tagline, tint: tint)
         }

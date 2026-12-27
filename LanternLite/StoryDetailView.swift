@@ -43,6 +43,7 @@ struct StoryDetailView: View {
     @State private var showDelete = false
     @State private var editTitle = ""
     @State private var editDesc = ""
+    @State private var starting = false
 
     private let moodOrder = ["calm", "happy", "angry", "surprised", "sad"]
 
@@ -638,15 +639,15 @@ struct StoryDetailView: View {
                 .accessibilityIdentifier("detail-back-footer")
                 Spacer()
                 Button { begin() } label: {
-                    Text(isPreset ? "Begin story \u{2192}" : "Continue story \u{2192}")
+                    Text((isPreset && !hasSavedCopy) ? "Begin story \u{2192}" : "Continue story \u{2192}")
                         .font(.footnote.weight(.bold)).foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
                         .padding(.horizontal, 20).padding(.vertical, 10)
                         .background(Capsule().fill(accent))
                         .shadow(color: accent.opacity(0.3), radius: 12, x: 0, y: 6)
                 }
                 .buttonStyle(PressableButtonStyle())
-                .accessibilityIdentifier(isPreset ? "detail-begin" : "detail-continue")
-                .disabled(!isPreset && story.isEmpty)
+                .accessibilityIdentifier((isPreset && !hasSavedCopy) ? "detail-begin" : "detail-continue")
+                .disabled(starting || (!isPreset && story.isEmpty))
             }
         }
         .padding(.horizontal, 16)
@@ -699,19 +700,38 @@ struct StoryDetailView: View {
 
     // MARK: Actions
 
+    private var hasSavedCopy: Bool {
+        isPreset && library.savedStoryID(forPreset: presetID) != nil
+    }
+
     private func begin() {
+        guard !starting else { return }
         if isPreset {
+            // One saved story per starter: if this starter was already begun, continue that copy
+            // instead of creating another saved story with the same title.
+            if let sid = library.savedStoryID(forPreset: presetID),
+               let d = library.storyDict(id: sid) {
+                starting = true
+                onStart(d)
+                onClose()
+                return
+            }
+            starting = true
             // Windows starter stories ignore profile pronouns (cache key is name + "|").
             let intro = library.introFor(presetID: presetID, playerName: profileName, pronouns: "")
             let imgs = library.cachedPresetCharacter(presetID: presetID)
             guard let s = StoryLogic.makePresetStory(preset: preset, playerName: profileName,
                                                      introTurn: intro?.turn, introBg: intro?.bg ?? "",
-                                                     characterImages: imgs, playerPronouns: "") else { return }
+                                                     characterImages: imgs, playerPronouns: "") else {
+                starting = false
+                return
+            }
             library.storeStory(s)
             onStart(s)
             onClose()
         } else {
             guard let sid = target.storyID, let d = library.storyDict(id: sid) ?? (story.isEmpty ? nil : story) else { return }
+            starting = true
             onStart(d)
             onClose()
         }

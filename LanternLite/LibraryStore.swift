@@ -676,25 +676,60 @@ final class LibraryStore: ObservableObject {
         var out: [StorySummary] = []
         let fm = FileManager.default
         if let files = try? fm.contentsOfDirectory(at: Self.storiesDir, includingPropertiesForKeys: nil) {
+            // Read every story file first, then collapse duplicate copies of the same specific story.
+            // A starter story is one saved story per preset (e.g. only one "The Understudy"), never
+            // several copies with new ids; duplicate files are removed keeping the most progressed one.
+            var entries: [(url: URL, id: String, updated: Int, turns: Int, created: Int, preset: String, summary: StorySummary)] = []
             for url in files where url.pathExtension.lowercased() == "json" {
                 guard let data = try? Data(contentsOf: url),
                       let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let id = d["id"] as? String else { continue }
                 let desc = (d["description"] as? String) ?? ""
-                out.append(StorySummary(
+                let turns = (d["turns"] as? [[String: Any]])?.count ?? 0
+                let updated = d["updated"] as? Int ?? 0
+                let created = d["created"] as? Int ?? 0
+                let pid = d["preset_id"] as? String ?? ""
+                let summary = StorySummary(
                     id: id,
                     title: d["title"] as? String ?? "Untitled",
                     description: desc.isEmpty ? (d["premise"] as? String ?? "") : desc,
                     accent: d["accent"] as? String,
                     palette: d["palette"] as? [String],
                     character_name: d["character_name"] as? String,
-                    updated: d["updated"] as? Int ?? 0,
-                    turns: (d["turns"] as? [[String: Any]])?.count ?? 0,
-                    preset_id: d["preset_id"] as? String,
-                    cover_image: d["cover_image"] as? String))
+                    updated: updated,
+                    turns: turns,
+                    preset_id: pid.isEmpty ? nil : pid,
+                    cover_image: d["cover_image"] as? String)
+                entries.append((url, id, updated, turns, created, pid, summary))
+            }
+            // Best copy first: most beats, then newest updated, then newest created.
+            entries.sort {
+                if $0.turns != $1.turns { return $0.turns > $1.turns }
+                if $0.updated != $1.updated { return $0.updated > $1.updated }
+                return $0.created > $1.created
+            }
+            var seenIDs = Set<String>()
+            var seenPresets = Set<String>()
+            for e in entries {
+                var duplicate = seenIDs.contains(e.id)
+                let isPreset = !e.preset.isEmpty && e.preset != "custom"
+                if isPreset && seenPresets.contains(e.preset) { duplicate = true }
+                if duplicate {
+                    try? fm.removeItem(at: e.url)
+                    continue
+                }
+                seenIDs.insert(e.id)
+                if isPreset { seenPresets.insert(e.preset) }
+                out.append(e.summary)
             }
         }
         stories = out.sorted { ($0.updated ?? 0) > ($1.updated ?? 0) }
+    }
+
+    /// The single saved story for a starter preset (empty for custom / unknown presets).
+    func savedStoryID(forPreset pid: String) -> String? {
+        guard !pid.isEmpty, pid != "custom" else { return nil }
+        return stories.first(where: { ($0.preset_id ?? "") == pid })?.id
     }
 
     func storyDict(id: String) -> [String: Any]? {

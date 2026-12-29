@@ -1927,7 +1927,7 @@ final class AmbientSoundscape {
                                         object: nil, queue: .main) { [weak self] _ in
             self?.recoverPlayback()
         })
-        observers.append(nc.addObserver(forName: AVAudioEngine.configurationChangeNotification,
+        observers.append(nc.addObserver(forName: .AVAudioEngineConfigurationChange,
                                         object: nil, queue: .main) { [weak self] _ in
             self?.recoverPlayback()
         })

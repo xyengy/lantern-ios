@@ -67,6 +67,7 @@ struct StoryScreenView: View {
     @AppStorage("lantern.quickChoices") private var quickChoices = false
     @AppStorage("lantern.weatherFx") private var weatherFx = true
     @AppStorage("lantern.readAloud") private var readAloud = false
+    @AppStorage("lantern.ambientAudio") private var ambientAudio = false
 
     private var accent: Color {
         // "Stories recolour the interface": each story's accent wins while that option is on.
@@ -356,6 +357,48 @@ struct StoryScreenView: View {
         if kind == .none && atmospherePhase == .night { return .firefly }
         return kind
     }
+
+    // MARK: Ambient soundscape context (PC `detectAmbientKind` inputs)
+
+    /// Location + weather from the viewed beat's status (older turn) or the live story status,
+    /// plus the place text the PC detector reads: story `current_scene`, the viewed/last turn's
+    /// `scene_name` and `bg_prompt`, and the first 260 characters of its narration.
+    private func ambientContext() -> (weather: String, scene: String, location: String) {
+        let live = histIndex == nil
+        let last: [String: Any]
+        if !live, let i = histIndex, i >= 0, i < player.turns.count {
+            last = player.turns[i]
+        } else {
+            last = player.turns.last ?? player.beat ?? [:]
+        }
+        var location = ""
+        var weather = ""
+        if !live, let st = last["status"] as? [String: Any], !st.isEmpty {
+            location = storyString(st["location"])
+            let w = storyString(st["weather"])
+            weather = w.isEmpty ? storyString(st["forecast"]) : w
+        } else {
+            let st = player.status
+            location = st["location"] ?? ""
+            let w = st["weather"] ?? ""
+            weather = w.isEmpty ? (st["forecast"] ?? "") : w
+        }
+        let narration = String(storyString(last["narration"]).prefix(260))
+        let parts: [String] = [
+            storyString(player.story["current_scene"]),
+            storyString(last["scene_name"]),
+            storyString(last["bg_prompt"]),
+            narration,
+        ]
+        return (weather: weather, scene: parts.joined(separator: " "), location: location)
+    }
+
+    private func ambientUpdate(forceOff: Bool = false) {
+        let ctx = ambientContext()
+        AmbientSoundscape.shared.setEnabled(forceOff ? false : ambientAudio,
+                                            weather: ctx.weather, scene: ctx.scene, location: ctx.location)
+    }
+
     private var outfitPaintKey: String {
         let b = player.beat
         return "\(player.storyID)|\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(storyString(b?["outfit"]))|\(currentOutfit)|\(images.version)|\(autoCharacters)"
@@ -560,6 +603,7 @@ struct StoryScreenView: View {
             loadPhoneSeen()
             announceScene(beatStamp)
             speakBeatIfEnabled()
+            ambientUpdate()
         }
         .onChange(of: stageKey) { _, _ in playStageIn() }
         .onChange(of: player.beatSeq) { _, _ in
@@ -573,9 +617,17 @@ struct StoryScreenView: View {
         .onChange(of: readAloud) { _, on in
             if !on { speaker.stop() }
         }
-        .onDisappear { speaker.stop() }
+        .onChange(of: ambientAudio) { _, _ in ambientUpdate() }
+        .onChange(of: histIndex) { _, _ in ambientUpdate() }
+        .onDisappear {
+            speaker.stop()
+            // The PC soundscape only plays in-game: silence it when the story screen closes.
+            let ctx = ambientContext()
+            AmbientSoundscape.shared.setEnabled(false, weather: ctx.weather, scene: ctx.scene, location: ctx.location)
+        }
         .onChange(of: beatStamp) { _, stamp in
             announceScene(stamp)
+            ambientUpdate()
             pendingTyped = nil
             // A new/undone live beat always returns the reader to "Latest" in normal mode.
             if histIndex != nil { histIndex = nil }

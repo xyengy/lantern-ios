@@ -1331,28 +1331,530 @@ enum LanternLANDiscovery {
 
 // MARK: - Procedural ambient soundscape (no audio files)
 
-/// Soft looping soundscape for the story screen, mirroring the PC's Web Audio graph: generated
-/// brown noise through a low-pass filter per weather kind, plus a quiet high-passed hiss when
-/// raining/snowing. Uses the `.ambient` category so it mixes with other audio and respects the
+/// Offline synthesiser for the environment-aware ambient soundscape. A Swift port of the PC's
+/// `buildAmbientLoop` + `detectAmbientKind` (static/extras.js): each kind is built from seeded
+/// noise and sine building blocks (no audio files), sealed with a crossfaded tail so the loop
+/// wraps seamlessly, RMS-normalised and peak-limited. Pure value types, no audio APIs.
+enum AmbientSynth {
+    static let sampleRate: Double = 44100
+
+    static let loopSeconds: [String: Double] = [
+        "room": 8, "rain": 12, "storm": 12, "snow": 12, "fog": 12, "wind": 12, "ocean": 12,
+        "creek": 12, "train": 12, "plane": 10, "car": 12, "fire": 12, "tavern": 12,
+        "forest": 12, "city": 12,
+    ]
+
+    static let labels: [String: String] = [
+        "room": "quiet room tone", "rain": "rainfall", "storm": "rain & distant thunder",
+        "snow": "snow hush & soft wind", "fog": "fog-bound hush", "wind": "wind & rustling leaves",
+        "ocean": "ocean surf", "creek": "creek babble", "train": "train carriage",
+        "plane": "plane cabin", "car": "car interior", "fire": "campfire crackle",
+        "tavern": "tavern murmur", "forest": "forest & crickets", "city": "city traffic hum",
+    ]
+
+    /// Fold legacy weather labels into the 15 loop kinds; unknown kinds fall back to room tone.
+    static func canonicalKind(_ kind: String) -> String {
+        switch kind {
+        case "ember": return "fire"
+        case "firefly": return "forest"
+        case "leaf": return "wind"
+        default: return loopSeconds[kind] != nil ? kind : "room"
+        }
+    }
+
+    // MARK: Scene detector (PC `detectAmbientKind` keyword order)
+
+    private static let placeRules: [(String, String)] = [
+        ("train", "\\b(train|trains|railway|railroad|railcar|locomotive|subway|metro|tram|sleeper car|train car|rail platform)\\b"),
+        ("plane", "\\b(airplane|aeroplane|plane|aircraft|flight|airliner|jet|airport|runway|airborne|cockpit)\\b"),
+        ("car", "\\b(car|truck|van|taxi|cab|bus|driving|highway|freeway|road trip|backseat|motorcycle|motorbike|carriage)\\b"),
+        ("ocean", "\\b(ocean|sea|seaside|beach|shore|shoreline|coast|waves|surf|harbor|harbour|dock|pier|boardwalk|lighthouse|boat|ship|ferry|sailboat|deck)\\b"),
+        ("creek", "\\b(creek|stream|brook|river|riverbank|waterfall|rapids|lake|lakefront|pond|watering hole)\\b"),
+        ("fire", "\\b(fireplace|bonfire|campfire|camp fire|hearth|fire pit|firepit|furnace|blazing fire|crackling fire|by the fire)\\b"),
+        ("tavern", "\\b(tavern|inn|pub|bar|cafe|caf\u{00E9}|coffee shop|coffeehouse|restaurant|diner|bistro|feast|banquet|festival|party|ballroom|guildhall|mess hall|banquet hall)\\b"),
+        ("forest", "\\b(forest|woods|woodland|jungle|garden|meadow|grove|park|nature|thicket|orchard|clearing)\\b"),
+        ("city", "\\b(city|downtown|street|alley|alleyway|neon|district|plaza|square|sidewalk|rooftop|town|village|market|marketplace|bazaar|crossroads|boulevard|avenue)\\b"),
+    ]
+
+    /// Pick a soundscape kind from the story place text + weather, mirroring the PC rule order:
+    /// specific places first (train, plane, car, ocean, creek, fire, tavern, forest, city), then
+    /// weather (storm, rain, snow, fog, fire, forest, wind), else quiet room tone.
+    static func detectKind(location: String, scene: String, weather: String) -> String {
+        let place = (location + " " + scene).lowercased()
+        if !place.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            for (kind, pattern) in placeRules {
+                if place.range(of: pattern, options: .regularExpression) != nil { return kind }
+            }
+        }
+        let w = weather.lowercased()
+        if !w.isEmpty {
+            if containsAny(w, ["thunder", "storm", "lightning", "tempest", "squall"]) { return "storm" }
+            if containsAny(w, ["rain", "drizzle", "shower", "downpour", "monsoon", "wet"]) { return "rain" }
+            if containsAny(w, ["snow", "blizzard", "sleet", "frost", "hail", "flurr"]) { return "snow" }
+            if containsAny(w, ["fog", "mist", "haze", "smog"]) { return "fog" }
+            if containsAny(w, ["ember", "ash", "lava", "inferno", "wildfire"]) { return "fire" }
+            if containsAny(w, ["firefl", "glowworm", "glow worm"]) { return "forest" }
+            if containsAny(w, ["leaf", "leaves", "autumn", "windy", "gust", "gale", "breeze", "petal", "blossom"]) { return "wind" }
+        }
+        return "room"
+    }
+
+    private static func containsAny(_ text: String, _ needles: [String]) -> Bool {
+        for n in needles where text.contains(n) { return true }
+        return false
+    }
+
+    // MARK: Seeded noise + filter helpers
+
+    private struct RNG {
+        private var s: UInt32
+        init(_ seed: UInt32) { s = seed == 0 ? 1 : seed }
+        mutating func next() -> Float {
+            s = s &+ 0x6D2B79F5
+            var t = s
+            t = (t ^ (t >> 15)) &* (t | 1)
+            t = t ^ (t &+ ((t ^ (t >> 7)) &* (t | 61)))
+            return Float(t ^ (t >> 14)) / 4294967296.0
+        }
+        mutating func noise() -> Float { next() * 2 - 1 }
+    }
+
+    /// FNV-1a hash of the kind string, same as the PC `ambientSeed`.
+    private static func seed(_ kind: String) -> UInt32 {
+        var h: UInt32 = 2166136261
+        for u in kind.utf16 {
+            h ^= UInt32(u)
+            h = h &* 16777619
+        }
+        return h == 0 ? 1 : h
+    }
+
+    /// Transposed direct-form-II biquad, same coefficients as the PC `ambientBiquad`.
+    private struct Biquad {
+        enum Mode { case lowpass, highpass, bandpass }
+        private var b0: Float
+        private var b1: Float
+        private var b2: Float
+        private var a1: Float
+        private var a2: Float
+        private var z1: Float = 0
+        private var z2: Float = 0
+
+        init(_ mode: Mode, _ freq: Float, _ q: Float, _ sr: Float) {
+            let w0 = 2 * Float.pi * freq / sr
+            let alpha = sinf(w0) / (2 * q)
+            let cw = cosf(w0)
+            let rb0: Float
+            let rb1: Float
+            let rb2: Float
+            switch mode {
+            case .lowpass:
+                rb0 = (1 - cw) / 2
+                rb1 = 1 - cw
+                rb2 = rb0
+            case .highpass:
+                rb0 = (1 + cw) / 2
+                rb1 = -(1 + cw)
+                rb2 = rb0
+            case .bandpass:
+                rb0 = alpha
+                rb1 = 0
+                rb2 = -alpha
+            }
+            let a0 = 1 + alpha
+            b0 = rb0 / a0
+            b1 = rb1 / a0
+            b2 = rb2 / a0
+            a1 = (-2 * cw) / a0
+            a2 = (1 - alpha) / a0
+        }
+
+        mutating func process(_ x: Float) -> Float {
+            let y = b0 * x + z1
+            z1 = b1 * x - a1 * y + z2
+            z2 = b2 * x - a2 * y
+            return y
+        }
+    }
+
+    /// Rolling brown-noise helper (PC `brown(smooth)`).
+    private struct Brown {
+        private var last: Float = 0
+        private let a: Float
+        init(_ smooth: Float) { a = smooth }
+        mutating func process(_ w: Float) -> Float {
+            last = (last + a * w) / (1 + a)
+            return last * 3.2
+        }
+    }
+
+    // MARK: Loop builder
+
+    /// Pure synthesis: build one seamless looping mono buffer (L samples at `sr`) for a kind.
+    static func buildLoop(kind rawKind: String, sampleRate sr: Double) -> [Float] {
+        let kind = canonicalKind(rawKind)
+        let secs: Double = loopSeconds[kind] ?? 12
+        let L = Int(secs * sr)
+        let F = Int(0.6 * sr)
+        let N = L + F
+        guard L > 0, F > 0, F < L else { return [] }
+        let srf = Float(sr)
+        let invSr = Float(1.0 / sr)
+        let tau = Float.pi * 2
+
+        var rng = RNG(seed(kind))
+        var x = [Float](repeating: 0, count: N)
+        var white = [Float](repeating: 0, count: N)
+        for i in 0..<N { white[i] = rng.noise() }
+
+        if kind == "room" {
+            var lp = Biquad(.lowpass, 480, 0.6, srf)
+            var lp2 = Biquad(.lowpass, 180, 0.5, srf)
+            for i in 0..<N {
+                let t = Float(i) * invSr
+                let w = white[i]
+                let swell = 0.88 + 0.08 * sinf(tau * t / 4) + 0.04 * sinf(tau * t * 0.25 + 1)
+                let y = lp.process(w) * 0.55 + lp2.process(w) * 0.35
+                x[i] = y * swell
+            }
+        } else if kind == "rain" || kind == "storm" {
+            var hiss = Biquad(.highpass, 1100, 0.6, srf)
+            var patter = Biquad(.bandpass, 2600, 0.7, srf)
+            var body = Brown(0.018)
+            var lp = Biquad(.lowpass, 600, 0.5, srf)
+            for i in 0..<N {
+                let w = white[i]
+                let t = Float(i) * invSr
+                let bn = body.process(w)
+                let y = hiss.process(w) * 0.34 + patter.process(w) * 0.22
+                    + lp.process(bn) * 0.42 * (0.85 + 0.15 * sinf(tau * t / 6))
+                x[i] = y
+            }
+            // Individual drops tapping on roofs / puddles.
+            let drops = Int(secs * 26)
+            let margin = Int(0.04 * sr)
+            if N > margin {
+                for _ in 0..<drops {
+                    let start = Int(rng.next() * Float(N - margin))
+                    let len = Int((0.008 + rng.next() * 0.02) * srf)
+                    let amp = 0.08 + rng.next() * 0.16
+                    let f = 1400 + rng.next() * 2200
+                    for j in 0..<len {
+                        let tt = Float(j) * invSr
+                        let v = sinf(tau * f * tt) * expf(-tt * 190) * amp * (1 - rng.next() * 0.5)
+                        x[start + j] += v
+                    }
+                }
+            }
+            if kind == "storm" {
+                var lpThunder = Biquad(.lowpass, 90, 0.6, srf)
+                var rumble = Brown(0.006)
+                for i in 0..<N {
+                    let t = Float(i) * invSr
+                    let sw = powf(max(Float(0), sinf(tau * t / 6 - 0.8)), 6)
+                    let r = rumble.process(white[i])
+                    x[i] += lpThunder.process(r) * 0.75 * sw
+                }
+            }
+        } else if kind == "snow" {
+            var lp = Biquad(.lowpass, 260, 0.5, srf)
+            var b = Brown(0.012)
+            var air = Biquad(.highpass, 2800, 0.5, srf)
+            for i in 0..<N {
+                let w = white[i]
+                let t = Float(i) * invSr
+                let gust = 0.55 + 0.25 * sinf(tau * t / 9) + 0.12 * sinf(tau * t / 4.3 + 1)
+                let bn = b.process(w)
+                x[i] = lp.process(bn) * 0.75 * gust + air.process(w) * 0.025
+            }
+        } else if kind == "fog" {
+            var lp = Biquad(.lowpass, 170, 0.5, srf)
+            var mid = Biquad(.bandpass, 330, 0.9, srf)
+            var b = Brown(0.008)
+            for i in 0..<N {
+                let w = white[i]
+                let t = Float(i) * invSr
+                let sw = 0.6 + 0.25 * sinf(tau * t / 8) + 0.15 * sinf(tau * t / 3.1 + 1)
+                let bn = b.process(w)
+                x[i] = lp.process(bn) * 0.75 * sw + mid.process(w) * 0.06 * sw
+            }
+        } else if kind == "wind" || kind == "leaf" {
+            var bp = Biquad(.bandpass, 480, 0.8, srf)
+            var bp2 = Biquad(.bandpass, 1100, 1.1, srf)
+            var b = Brown(0.01)
+            var lp = Biquad(.lowpass, 220, 0.5, srf)
+            var rustle = Biquad(.highpass, 3200, 0.5, srf)
+            var flutter = Brown(0.25)
+            for i in 0..<N {
+                let w = white[i]
+                let t = Float(i) * invSr
+                let gust = powf(0.5 + 0.5 * sinf(tau * t / 7 + 0.3 * sinf(tau * t / 2.7)), 2)
+                let fl = flutter.process(w)
+                let v1 = bp.process(w) * (0.18 + 0.65 * gust)
+                let v2 = bp2.process(w) * 0.15 * gust
+                let bn = b.process(w)
+                let v3 = lp.process(bn) * 0.35
+                let v4 = rustle.process(w * (0.5 + 0.5 * fl)) * 0.16 * gust * gust
+                x[i] = v1 + v2 + v3 + v4
+            }
+        } else if kind == "ocean" {
+            var foamHp = Biquad(.highpass, 2600, 0.5, srf)
+            var surfBp = Biquad(.bandpass, 520, 0.65, srf)
+            var deepBp = Biquad(.bandpass, 140, 0.8, srf)
+            var b = Brown(0.008)
+            for i in 0..<N {
+                let n = white[i]
+                let t = Float(i) * invSr
+                let w = 0.5 - 0.5 * cosf(tau * t / 6) // one wave every 6 s
+                let swell = powf(w, 1.7)
+                let wash = powf(w, 5)
+                let bn = b.process(n)
+                let deep = deepBp.process(bn) * 0.5 * (0.38 + 0.62 * w)
+                let surf = surfBp.process(n) * 0.95 * swell
+                let foamA = foamHp.process(n) * 0.42 * wash
+                let foamB = foamHp.process(n) * 0.045 * swell
+                x[i] = deep + surf + foamA + foamB
+            }
+        } else if kind == "creek" {
+            var hissBp = Biquad(.bandpass, 1550, 1.0, srf)
+            var g1 = Biquad(.bandpass, 360, 6, srf)
+            var g2 = Biquad(.bandpass, 620, 7, srf)
+            var g3 = Biquad(.bandpass, 1040, 8, srf)
+            var low = Biquad(.lowpass, 220, 0.6, srf)
+            var b = Brown(0.02)
+            for i in 0..<N {
+                let n = white[i]
+                let t = Float(i) * invSr
+                let m1 = powf(0.5 + 0.5 * sinf(tau * t * 1.33 + 1.2 * sinf(tau * t * 0.42)), 3)
+                let m2 = powf(0.5 + 0.5 * sinf(tau * t * 2.17 + 0.8), 3)
+                let m3 = powf(0.5 + 0.5 * sinf(tau * t * 3.01 + 1.6 * sinf(tau * t * 0.61 + 1)), 3)
+                let flow = 0.78 + 0.22 * sinf(tau * t / 5)
+                let h = hissBp.process(n) * 0.48
+                let a1 = g1.process(n) * 1.55 * (0.35 + 0.65 * m1)
+                let a2 = g2.process(n) * 1.5 * (0.3 + 0.7 * m2)
+                let a3 = g3.process(n) * 1.35 * (0.25 + 0.75 * m3)
+                let bn = b.process(n)
+                let lo = low.process(bn) * 0.45
+                x[i] = (h + a1 + a2 + a3 + lo) * flow
+            }
+        } else if kind == "train" {
+            var rumbleLp = Biquad(.lowpass, 190, 0.6, srf)
+            var swayBp = Biquad(.bandpass, 700, 0.6, srf)
+            var clackBp = Biquad(.bandpass, 1100, 0.9, srf)
+            var b = Brown(0.01)
+            let period: Float = 0.75 // 16 clack cycles in 12 s
+            for i in 0..<N {
+                let n = white[i]
+                let t = Float(i) * invSr
+                let sway = 0.78 + 0.22 * sinf(tau * t / 3)
+                let ph = t.truncatingRemainder(dividingBy: period)
+                let d1 = ph
+                let d2 = ph - 0.16
+                var hit: Float = 0
+                var thump: Float = 0
+                if d1 >= 0 && d1 < 0.22 {
+                    let e = expf(-d1 * 30)
+                    hit += e
+                    thump += sinf(tau * 62 * d1) * e
+                }
+                if d2 >= 0 && d2 < 0.22 {
+                    let e = expf(-d2 * 36) * 0.72
+                    hit += e
+                    thump += sinf(tau * 54 * d2) * e
+                }
+                let bn = b.process(n)
+                let rumble = rumbleLp.process(bn) * 0.95 * sway
+                let swayV = swayBp.process(n) * 0.14 * sway
+                let clack = clackBp.process(n) * hit * 0.85
+                x[i] = rumble + swayV + clack + thump * 0.42
+            }
+        } else if kind == "plane" {
+            var cabinBp = Biquad(.bandpass, 520, 0.45, srf)
+            var airHp = Biquad(.highpass, 2300, 0.5, srf)
+            var b = Brown(0.012)
+            for i in 0..<N {
+                let n = white[i]
+                let t = Float(i) * invSr
+                let hum = sinf(tau * 68 * t) * 0.42 + sinf(tau * 68.35 * t + 0.5) * 0.22
+                    + sinf(tau * 136 * t + 0.3) * 0.2 + sinf(tau * 204 * t) * 0.07
+                let breath = 0.9 + 0.1 * sinf(tau * t / 5)
+                let bn1 = b.process(n)
+                let bn2 = b.process(n)
+                let cabin = cabinBp.process(bn1) * 0.8 * breath
+                x[i] = hum * 0.62 + cabin + airHp.process(n) * 0.035 + bn2 * 0.5
+            }
+        } else if kind == "car" {
+            var roadLp = Biquad(.lowpass, 330, 0.6, srf)
+            var tireBp = Biquad(.bandpass, 1500, 0.55, srf)
+            var b = Brown(0.01)
+            for i in 0..<N {
+                let n = white[i]
+                let t = Float(i) * invSr
+                let engine = sinf(tau * 42 * t) * 0.4 + sinf(tau * 42.6 * t + 0.7) * 0.2
+                    + sinf(tau * 84 * t + 0.4) * 0.22 + sinf(tau * 126 * t + 0.2) * 0.08
+                let rpm = 0.88 + 0.12 * sinf(tau * t / 2.4) * sinf(tau * t / 7.1 + 0.4)
+                let road = 0.78 + 0.22 * sinf(tau * t / 4.2 + 0.6)
+                let bn = b.process(n)
+                let roadV = roadLp.process(bn) * 0.9 * road
+                let tireV = tireBp.process(n) * 0.12 * road
+                x[i] = engine * 0.5 * rpm + roadV + tireV
+            }
+        } else if kind == "fire" {
+            var roarBp = Biquad(.bandpass, 380, 0.55, srf)
+            var b = Brown(0.015)
+            var hissHp = Biquad(.highpass, 3000, 0.5, srf)
+            for i in 0..<N {
+                let n = white[i]
+                let t = Float(i) * invSr
+                let flick = 0.72 + 0.2 * sinf(tau * t * 1.3) + 0.1 * sinf(tau * t * 3.1 + 1)
+                let bn = b.process(n)
+                let roar = roarBp.process(bn) * 0.85 * flick
+                let body = bn * 0.4 * flick
+                x[i] = roar + body + hissHp.process(n) * 0.035
+            }
+            // Crackle pops.
+            let pops = Int(secs * 11)
+            let margin = Int(0.05 * sr)
+            if N > margin {
+                for _ in 0..<pops {
+                    let start = Int(rng.next() * Float(N - margin))
+                    let len = Int((0.004 + rng.next() * 0.016) * srf)
+                    let amp = 0.25 + rng.next() * 0.85
+                    let decay = 120 + rng.next() * 260
+                    for j in 0..<len {
+                        let tt = Float(j) * invSr
+                        x[start + j] += (rng.next() * 2 - 1) * amp * expf(-tt * decay)
+                    }
+                }
+            }
+        } else if kind == "tavern" {
+            var m1 = Biquad(.bandpass, 360, 0.85, srf)
+            var m2 = Biquad(.bandpass, 780, 1.2, srf)
+            var lowBp = Biquad(.bandpass, 150, 0.7, srf)
+            var b = Brown(0.012)
+            for i in 0..<N {
+                let n = white[i]
+                let t = Float(i) * invSr
+                let mur = 0.46 + 0.2 * sinf(tau * 2.1 * t + 0.4) + 0.15 * sinf(tau * 3.3 * t + 1.2)
+                    + 0.1 * sinf(tau * 4.7 * t) + 0.09 * sinf(tau * 5.9 * t + 2)
+                let mur2 = 0.4 + 0.2 * sinf(tau * 1.7 * t + 2.1) + 0.16 * sinf(tau * 2.9 * t + 0.2)
+                    + 0.1 * sinf(tau * 4.1 * t + 1.1)
+                let v1 = m1.process(n) * 0.95 * mur
+                let v2 = m2.process(n) * 0.55 * mur2
+                let bn1 = b.process(n)
+                let bn2 = b.process(n)
+                let low = lowBp.process(bn1) * 0.45
+                x[i] = v1 + v2 + low + bn2 * 0.25
+            }
+            // Occasional glass / mug clinks.
+            let clinks = 9
+            let margin = Int(0.35 * sr)
+            if N > margin {
+                for _ in 0..<clinks {
+                    let start = Int(rng.next() * Float(N - margin))
+                    let len = Int(0.32 * srf)
+                    let amp = 0.05 + rng.next() * 0.1
+                    let f1 = 1800 + rng.next() * 1200
+                    let f2 = f1 * (1.47 + rng.next() * 0.2)
+                    for j in 0..<len {
+                        let tt = Float(j) * invSr
+                        let e = expf(-tt * 11)
+                        x[start + j] += (sinf(tau * f1 * tt) + sinf(tau * f2 * tt) * 0.5) * e * amp
+                    }
+                }
+            }
+        } else if kind == "forest" {
+            var windBp = Biquad(.bandpass, 560, 0.5, srf)
+            var b = Brown(0.01)
+            // (period, carrier Hz, phase, trill Hz) for the three cricket voices.
+            let voices: [(Float, Float, Float, Float)] = [
+                (0.9, 4200, 0.0, 30), (1.27, 3850, 1.7, 26), (1.61, 4650, 3.1, 34),
+            ]
+            for i in 0..<N {
+                let n = white[i]
+                let t = Float(i) * invSr
+                let wind = 0.3 + 0.22 * sinf(tau * t / 8 + 1) + 0.1 * sinf(tau * t / 3.3)
+                var cr: Float = 0
+                for (vi, v) in voices.enumerated() {
+                    let pulse = powf(max(Float(0), sinf(tau * t / v.0 + v.2)), 14)
+                    let gate = 0.55 + 0.45 * sinf(tau * v.3 * t + v.2)
+                    cr += sinf(tau * v.1 * t + Float(vi)) * pulse * gate
+                }
+                let wv = windBp.process(n) * wind * 0.55
+                let bn = b.process(n)
+                x[i] = wv + bn * 0.3 * (0.7 + 0.3 * wind) + cr * 0.13
+            }
+        } else if kind == "city" {
+            var rumbleLp = Biquad(.lowpass, 200, 0.6, srf)
+            var passBp = Biquad(.bandpass, 520, 0.45, srf)
+            var airHp = Biquad(.highpass, 2400, 0.5, srf)
+            var b = Brown(0.01)
+            for i in 0..<N {
+                let n = white[i]
+                let t = Float(i) * invSr
+                let sw = 0.45 + 0.25 * sinf(tau * t / 6) + 0.18 * sinf(tau * t / 3.7 + 1.2)
+                let pass = powf(0.5 + 0.5 * sinf(tau * t / 4 + 0.8), 4)
+                let bn1 = b.process(n)
+                let bn2 = b.process(n)
+                let rumble = rumbleLp.process(bn1) * 0.85
+                let passing = passBp.process(n) * 0.42 * pass
+                x[i] = rumble + passing + airHp.process(n) * 0.02 + bn2 * 0.3 * sw
+            }
+        } else {
+            var lp = Biquad(.lowpass, 420, 0.6, srf)
+            var b = Brown(0.02)
+            for i in 0..<N {
+                x[i] = lp.process(b.process(white[i])) * 0.8
+            }
+        }
+
+        // Seal the loop: crossfade the extra tail into the head so the wrap point is continuous.
+        var out = [Float](repeating: 0, count: L)
+        let fden = Float(F)
+        for i in 0..<F {
+            let a = Float(i) / fden
+            out[i] = x[i] * a + x[L + i] * (1 - a)
+        }
+        for i in F..<L { out[i] = x[i] }
+
+        // Level: RMS-normalise so each environment sits at a similar loudness, then soft-limit peaks.
+        var sum: Float = 0
+        for v in out { sum += v * v }
+        let rms = max(sqrtf(sum / Float(L)), 0.0001)
+        let gain = 0.19 / rms
+        for i in 0..<L {
+            let v = out[i] * gain
+            out[i] = v > 0.95 ? 0.95 : (v < -0.95 ? -0.95 : v)
+        }
+        return out
+    }
+}
+
+/// Soft looping soundscape for the story screen, mirroring the PC's Web Audio ambient engine:
+/// one synthesised mono buffer per environment kind (room, rain, storm, snow, fog, wind, ocean,
+/// creek, train, plane, car, fire, tavern, forest, city), cached and looped through
+/// AVAudioPlayerNode. Uses the `.ambient` category so it mixes with other audio and respects the
 /// silent switch. Nothing plays until the `ambientAudio` setting turns it on.
 final class AmbientSoundscape {
     static let shared = AmbientSoundscape()
 
     private let engine = AVAudioEngine()
-    private let bedNode = AVAudioPlayerNode()
-    private let hissNode = AVAudioPlayerNode()
-    private let bedFilter = AVAudioUnitEQ(numberOfBands: 1)
-    private let hissFilter = AVAudioUnitEQ(numberOfBands: 1)
-    private let bedGain = AVAudioMixerNode()
-    private let hissGain = AVAudioMixerNode()
-    private var bedBuffer: AVAudioPCMBuffer?
-    private var hissBuffer: AVAudioPCMBuffer?
-    private var built = false
+    private let player = AVAudioPlayerNode()
+    private let format: AVAudioFormat
+    private var buffers: [String: AVAudioPCMBuffer] = [:]
+    private var currentKind = ""
+    private var storyScene = ""
+    private var storyLocation = ""
+    private var attached = false
     private var playing = false
     private(set) var enabled = false
     private(set) var weather = "clear"
+    /// Human-readable name of the environment currently sounding (empty when idle).
+    private(set) var nowSounding = ""
 
-    private init() {}
+    private init() {
+        format = AVAudioFormat(standardFormatWithSampleRate: AmbientSynth.sampleRate, channels: 1)!
+    }
 
     /// PC `weatherKindOf`: map a weather phrase to the soundscape/weather-FX kind.
     static func kind(forWeatherText text: String) -> String {
@@ -1372,117 +1874,97 @@ final class AmbientSoundscape {
         return "none"
     }
 
-    /// Turn the soundscape on/off (or just change the weather while it is already on).
-    func setEnabled(_ on: Bool, weather: String = "") {
+    /// Turn the soundscape on/off, or refine the detected scene while it is on. The story screen
+    /// passes location + scene text + weather; the profile toggle passes weather only (the
+    /// detector then picks a weather bed or room tone). Buffers are built lazily and cached.
+    func setEnabled(_ on: Bool, weather: String = "", scene: String = "", location: String = "") {
         if !weather.isEmpty { self.weather = weather }
+        let hasContext = !scene.isEmpty || !location.isEmpty
+        if hasContext {
+            storyScene = scene
+            storyLocation = location
+        }
         enabled = on
-        if on { startPlayback() } else { stopPlayback() }
+        guard on else {
+            stopPlayback()
+            // Leaving the story screen (off + story context) forgets its scene, so a later
+            // weather-only profile toggle doesn't resurrect the last story's environment.
+            if hasContext {
+                storyScene = ""
+                storyLocation = ""
+            }
+            return
+        }
+        // The profile toggle only passes weather; while a story is on screen reuse its scene.
+        let useScene = hasContext ? scene : storyScene
+        let useLocation = hasContext ? location : storyLocation
+        let effectiveWeather = weather.isEmpty ? self.weather : weather
+        let kind = AmbientSynth.detectKind(location: useLocation, scene: useScene, weather: effectiveWeather)
+        startPlayback(kind: kind)
     }
 
-    private func startPlayback() {
+    private func ensureEngine() throws {
+        if attached { return }
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+        engine.prepare()
+        attached = true
+    }
+
+    /// Synthesise (once) and cache the mono loop buffer for a kind.
+    private func buffer(for kind: String) -> AVAudioPCMBuffer? {
+        if let cached = buffers[kind] { return cached }
+        let samples = AmbientSynth.buildLoop(kind: kind, sampleRate: AmbientSynth.sampleRate)
+        let frames = AVAudioFrameCount(samples.count)
+        guard frames > 0,
+              let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+              let ch = buf.floatChannelData?[0] else { return nil }
+        buf.frameLength = frames
+        for i in 0..<samples.count { ch[i] = samples[i] }
+        buffers[kind] = buf
+        return buf
+    }
+
+    private func startPlayback(kind: String) {
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.ambient, mode: .default, options: [])
             try session.setActive(true)
-            if !built { try build() }
+            try ensureEngine()
             if !engine.isRunning { try engine.start() }
-            if !bedNode.isPlaying, let buf = bedBuffer {
-                bedNode.scheduleBuffer(buf, at: nil, options: [.loops], completionHandler: nil)
-                bedNode.play()
-            }
-            if !hissNode.isPlaying, let buf = hissBuffer {
-                hissNode.scheduleBuffer(buf, at: nil, options: [.loops], completionHandler: nil)
-                hissNode.play()
+            if currentKind != kind {
+                switchTo(kind)
+            } else if !player.isPlaying {
+                scheduleCurrent()
             }
             playing = true
-            tune(for: weather)
         } catch {
             playing = false
         }
     }
 
+    private func switchTo(_ kind: String) {
+        guard let buf = buffer(for: kind) else { return }
+        player.stop()
+        currentKind = kind
+        nowSounding = AmbientSynth.labels[kind] ?? kind
+        player.scheduleBuffer(buf, at: nil, options: [.loops], completionHandler: nil)
+        player.play()
+    }
+
+    private func scheduleCurrent() {
+        guard let buf = buffers[currentKind] else { return }
+        player.scheduleBuffer(buf, at: nil, options: [.loops], completionHandler: nil)
+        player.play()
+    }
+
     private func stopPlayback() {
-        guard playing || engine.isRunning else { return }
-        bedNode.stop()
-        hissNode.stop()
-        engine.stop()
+        guard playing || engine.isRunning || player.isPlaying else { return }
+        player.stop()
+        if engine.isRunning { engine.stop() }
         playing = false
+        currentKind = ""
+        nowSounding = ""
         try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
-    }
-
-    private func build() throws {
-        let hwRate = engine.mainMixerNode.outputFormat(forBus: 0).sampleRate
-        let rate = hwRate > 0 ? hwRate : 44100
-        guard let fmt = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
-              let bed = Self.makeNoise(format: fmt, seconds: 3.0, brown: true),
-              let hiss = Self.makeNoise(format: fmt, seconds: 3.0, brown: false) else {
-            throw NSError(domain: "Lantern", code: 10, userInfo: [NSLocalizedDescriptionKey: "Couldn't build the ambient audio buffers."])
-        }
-        bedBuffer = bed
-        hissBuffer = hiss
-
-        engine.attach(bedNode)
-        engine.attach(hissNode)
-        engine.attach(bedFilter)
-        engine.attach(hissFilter)
-        engine.attach(bedGain)
-        engine.attach(hissGain)
-
-        if let band = bedFilter.bands.first {
-            band.filterType = .lowPass
-            band.frequency = 480
-            band.bandwidth = 1.0
-            band.bypass = false
-        }
-        if let band = hissFilter.bands.first {
-            band.filterType = .highPass
-            band.frequency = 1800
-            band.bandwidth = 1.0
-            band.bypass = false
-        }
-        bedGain.outputVolume = 0
-        hissGain.outputVolume = 0
-
-        engine.connect(bedNode, to: bedFilter, format: fmt)
-        engine.connect(bedFilter, to: bedGain, format: fmt)
-        engine.connect(bedGain, to: engine.mainMixerNode, format: fmt)
-        engine.connect(hissNode, to: hissFilter, format: fmt)
-        engine.connect(hissFilter, to: hissGain, format: fmt)
-        engine.connect(hissGain, to: engine.mainMixerNode, format: fmt)
-        engine.prepare()
-        built = true
-    }
-
-    /// Same levels/frequencies as the PC's updateAmbient(): base volume, low-pass cutoff and hiss.
-    private func tune(for text: String) {
-        let kind = Self.kind(forWeatherText: text)
-        var base: Float = 0.07, cutoff: Float = 480, hiss: Float = 0
-        if kind == "rain" { base = 0.085; cutoff = 760; hiss = 0.055 }
-        else if kind == "snow" { base = 0.038; cutoff = 290; hiss = 0.006 }
-        else if kind == "fog" { base = 0.045; cutoff = 240; hiss = 0 }
-        else if kind == "ember" { base = 0.06; cutoff = 400; hiss = 0.012 }
-        else if kind == "leaf" { base = 0.062; cutoff = 620; hiss = 0.012 }
-        else if kind == "firefly" { base = 0.045; cutoff = 430; hiss = 0 }
-        bedFilter.bands.first?.frequency = cutoff
-        bedGain.outputVolume = base
-        hissGain.outputVolume = hiss * 0.6
-    }
-
-    private static func makeNoise(format: AVAudioFormat, seconds: Double, brown: Bool) -> AVAudioPCMBuffer? {
-        let frames = AVAudioFrameCount(format.sampleRate * seconds)
-        guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
-              let ch = buf.floatChannelData?[0] else { return nil }
-        buf.frameLength = frames
-        var last: Float = 0
-        for i in 0..<Int(frames) {
-            let white = Float.random(in: -1...1)
-            if brown {
-                last = (last + 0.02 * white) / 1.02
-                ch[i] = max(-1, min(1, last * 3.2))
-            } else {
-                ch[i] = white * 0.5
-            }
-        }
-        return buf
     }
 }

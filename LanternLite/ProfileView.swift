@@ -792,7 +792,7 @@ struct ProfileView: View {
             toggleRow("Multiple-choice buttons", "Show 2-4 suggested actions after each beat. Off = simply type what you do (default)", isOn: $showChoices)
             toggleRow("Quick! two-button choices", "Show just two big choices per beat, with the rest one tap away (needs multiple-choice buttons)", isOn: $quickChoices)
             toggleRow("Weather & time-of-day look", "Scene light shifts with the story clock; rain, snow, fog and fireflies drift over the backdrop", isOn: $weatherFx)
-            toggleRow("Ambient soundscape", "Procedural wind, room tone, rain or snow hush made on your phone \u{2014} no audio files", isOn: $ambientAudio)
+            toggleRow("Ambient soundscape", "Auto-matches the scene \u{2014} train, plane, car, ocean, creek, campfire, tavern, forest, city, rain, snow, wind\u{2026} Synthesised live on your phone, no audio files", isOn: $ambientAudio)
                 .onChange(of: ambientAudio) { _, on in
                     AmbientSoundscape.shared.setEnabled(on, weather: library.currentWeatherText)
                 }
@@ -1394,16 +1394,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 4.33" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 4.34" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.33 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.34 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.33")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.34")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }

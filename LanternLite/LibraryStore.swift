@@ -374,14 +374,28 @@ final class LibraryStore: ObservableObject {
             try? await Task.sleep(nanoseconds: 700_000_000)
             if Task.isCancelled { return }
             guard let self else { return }
-            _ = await self.pushStoryNow(copy)
+            // A direct push (e.g. before a PC-dependent event-cut/memory/outfit call) superseded
+            // this debounce: never send the older copy afterwards.
+            guard self.pushGen[id] == gen else { return }
+            _ = await self.postStory(copy)
             // Only clear the handle if no newer push replaced this one while it was in flight.
             if self.pushGen[id] == gen { self.pushTasks[id] = nil }
         }
     }
 
+    /// Cancel any pending debounced push for this story, then upload the story immediately.
+    /// Used before PC-dependent calls (event-cut, memory, outfit paint) that read the PC copy.
     @discardableResult
     func pushStoryNow(_ story: [String: Any]) async -> Bool {
+        if let id = story["id"] as? String, !id.isEmpty {
+            pushGen[id] = (pushGen[id] ?? 0) + 1
+            pushTasks[id]?.cancel()
+            pushTasks[id] = nil
+        }
+        return await postStory(story)
+    }
+
+    private func postStory(_ story: [String: Any]) async -> Bool {
         guard !savedBase.isEmpty, !savedToken.isEmpty else { return false }
         let base = normalize(savedBase)
         guard let baseURL = URL(string: base) else { return false }
@@ -736,6 +750,30 @@ final class LibraryStore: ObservableObject {
         return nil
     }
 
+    /// Imported stories can carry their original story's `preset_id`. If this phone already has a
+    /// different saved story for that starter, reload()'s one-per-preset dedupe would delete one of
+    /// them: mark the imported copy as custom so the existing save stays untouched.
+    func avoidImportedPresetCollision(_ story: inout [String: Any], id: String) {
+        let pid = StoryLogic.str(story["preset_id"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !pid.isEmpty, pid != "custom" else { return }
+        if stories.contains(where: { $0.id != id && ($0.preset_id ?? "") == pid }) {
+            story["preset_id"] = "custom"
+            return
+        }
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: Self.storiesDir, includingPropertiesForKeys: nil) else { return }
+        for url in files where url.pathExtension.lowercased() == "json" {
+            if url.deletingPathExtension().lastPathComponent == id { continue }
+            guard let data = try? Data(contentsOf: url),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+            let other = StoryLogic.str(obj["preset_id"]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if other == pid {
+                story["preset_id"] = "custom"
+                return
+            }
+        }
+    }
+
     func reload() {
         var out: [StorySummary] = []
         let fm = FileManager.default
@@ -973,7 +1011,7 @@ final class LibraryStore: ObservableObject {
                 do {
                     let sd = try await pcGet(base: baseURL, path: "api/game?id=\(sid.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? sid)", token: token)
                     if let obj = try? JSONSerialization.jsonObject(with: sd) as? [String: Any],
-                       let story = obj["story"] as? [String: Any] {
+                       var story = obj["story"] as? [String: Any] {
                         mediaRefs.formUnion(Self.allMediaRefs(in: story))
                         var keepLocal = false
                         if let lo = localStory {
@@ -984,6 +1022,9 @@ final class LibraryStore: ObservableObject {
                             if lu > ru || (lu == ru && lt > rt) { keepLocal = true }
                         }
                         if !keepLocal {
+                            if StoryLogic.boolVal(story["imported"]) || StoryLogic.boolVal(s["imported"]) {
+                                avoidImportedPresetCollision(&story, id: sid)
+                            }
                             let storyData = try JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted])
                             try? storyData.write(to: dest, options: .atomic)
                             imported += 1
@@ -1152,7 +1193,8 @@ final class LibraryStore: ObservableObject {
         let enc = safe.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? safe
         guard let sd = try? await pcGet(base: baseURL, path: "api/game?id=\(enc)", token: savedToken, timeout: 60),
               let obj = try? JSONSerialization.jsonObject(with: sd) as? [String: Any],
-              let story = obj["story"] as? [String: Any] else { return }
+              var story = obj["story"] as? [String: Any] else { return }
+        avoidImportedPresetCollision(&story, id: safe)
         if let storyData = try? JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted]) {
             try? storyData.write(to: Self.storiesDir.appendingPathComponent(safe + ".json"), options: .atomic)
         }
@@ -1843,17 +1885,56 @@ final class AmbientSoundscape {
     private let format: AVAudioFormat
     private var buffers: [String: AVAudioPCMBuffer] = [:]
     private var currentKind = ""
-    private var storyScene = ""
-    private var storyLocation = ""
+    private var intendedKind = ""
     private var attached = false
     private var playing = false
+    private var inRecovery = false
+    private var observers: [NSObjectProtocol] = []
     private(set) var enabled = false
-    private(set) var weather = "clear"
+    private(set) var weather = ""
+    private(set) var scene = ""
+    private(set) var location = ""
     /// Human-readable name of the environment currently sounding (empty when idle).
     private(set) var nowSounding = ""
 
     private init() {
         format = AVAudioFormat(standardFormatWithSampleRate: AmbientSynth.sampleRate, channels: 1)!
+        observeAudioLifecycle()
+    }
+
+    deinit {
+        for token in observers { NotificationCenter.default.removeObserver(token) }
+        observers.removeAll()
+        player.stop()
+        if engine.isRunning { engine.stop() }
+    }
+
+    private func observeAudioLifecycle() {
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification,
+                                        object: nil, queue: .main) { [weak self] note in
+            guard let self else { return }
+            let raw = StoryLogic.intVal(note.userInfo?[AVAudioSessionInterruptionTypeKey]) ?? 0
+            if let type = AVAudioSession.InterruptionType(rawValue: UInt(max(0, raw))) {
+                if type == .began {
+                    self.handleInterruptionBegan()
+                } else if type == .ended {
+                    self.recoverPlayback()
+                }
+            }
+        })
+        observers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification,
+                                        object: nil, queue: .main) { [weak self] _ in
+            self?.recoverPlayback()
+        })
+        observers.append(nc.addObserver(forName: AVAudioEngine.configurationChangeNotification,
+                                        object: nil, queue: .main) { [weak self] _ in
+            self?.recoverPlayback()
+        })
+        observers.append(nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification,
+                                        object: nil, queue: .main) { [weak self] _ in
+            self?.recoverPlayback()
+        })
     }
 
     /// PC `weatherKindOf`: map a weather phrase to the soundscape/weather-FX kind.
@@ -1874,33 +1955,27 @@ final class AmbientSoundscape {
         return "none"
     }
 
-    /// Turn the soundscape on/off, or refine the detected scene while it is on. The story screen
-    /// passes location + scene text + weather; the profile toggle passes weather only (the
-    /// detector then picks a weather bed or room tone). Buffers are built lazily and cached.
-    func setEnabled(_ on: Bool, weather: String = "", scene: String = "", location: String = "") {
-        if !weather.isEmpty { self.weather = weather }
-        let hasContext = !scene.isEmpty || !location.isEmpty
-        if hasContext {
-            storyScene = scene
-            storyLocation = location
-        }
+    /// Story-scoped soundscape API: always replaces weather/scene/location (empty values clear
+    /// the old story context) and starts, switches or stops the detected environment.
+    /// Buffers are built lazily and cached.
+    func setStoryAmbient(_ on: Bool, weather: String, scene: String, location: String) {
+        self.weather = weather
+        self.scene = scene
+        self.location = location
         enabled = on
         guard on else {
+            intendedKind = ""
             stopPlayback()
-            // Leaving the story screen (off + story context) forgets its scene, so a later
-            // weather-only profile toggle doesn't resurrect the last story's environment.
-            if hasContext {
-                storyScene = ""
-                storyLocation = ""
-            }
             return
         }
-        // The profile toggle only passes weather; while a story is on screen reuse its scene.
-        let useScene = hasContext ? scene : storyScene
-        let useLocation = hasContext ? location : storyLocation
-        let effectiveWeather = weather.isEmpty ? self.weather : weather
-        let kind = AmbientSynth.detectKind(location: useLocation, scene: useScene, weather: effectiveWeather)
+        let kind = AmbientSynth.detectKind(location: location, scene: scene, weather: weather)
+        intendedKind = kind
         startPlayback(kind: kind)
+    }
+
+    /// Back-compat wrapper for callers that pass their story context (or false to stop).
+    func setEnabled(_ on: Bool, weather: String = "", scene: String = "", location: String = "") {
+        setStoryAmbient(on, weather: weather, scene: scene, location: location)
     }
 
     private func ensureEngine() throws {
@@ -1925,7 +2000,32 @@ final class AmbientSoundscape {
         return buf
     }
 
+    private func handleInterruptionBegan() {
+        // Keep enabled/intendedKind so the ended notification can resume the same environment,
+        // but clear playback flags so they never claim audio is sounding while interrupted.
+        player.stop()
+        if engine.isRunning { engine.stop() }
+        playing = false
+        currentKind = ""
+        nowSounding = ""
+    }
+
+    /// Called after interruptions, route changes, engine reconfiguration or a media-services
+    /// reset: rebuild the player pipeline and resume the intended environment when enabled.
+    private func recoverPlayback() {
+        guard !inRecovery, enabled, !intendedKind.isEmpty else { return }
+        inRecovery = true
+        defer { inRecovery = false }
+        player.stop()
+        if engine.isRunning { engine.stop() }
+        playing = false
+        currentKind = ""
+        nowSounding = ""
+        startPlayback(kind: intendedKind)
+    }
+
     private func startPlayback(kind: String) {
+        guard enabled, !kind.isEmpty else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.ambient, mode: .default, options: [])
@@ -1933,33 +2033,43 @@ final class AmbientSoundscape {
             try ensureEngine()
             if !engine.isRunning { try engine.start() }
             if currentKind != kind {
-                switchTo(kind)
+                _ = switchTo(kind)
             } else if !player.isPlaying {
-                scheduleCurrent()
+                switchTo(kind)
             }
-            playing = true
+            playing = !currentKind.isEmpty && player.isPlaying
         } catch {
+            player.stop()
             playing = false
+            currentKind = ""
+            nowSounding = ""
         }
     }
 
-    private func switchTo(_ kind: String) {
-        guard let buf = buffer(for: kind) else { return }
+    @discardableResult
+    private func switchTo(_ kind: String) -> Bool {
+        guard let buf = buffer(for: kind) else {
+            player.stop()
+            currentKind = ""
+            nowSounding = ""
+            playing = false
+            return false
+        }
         player.stop()
         currentKind = kind
         nowSounding = AmbientSynth.labels[kind] ?? kind
         player.scheduleBuffer(buf, at: nil, options: [.loops], completionHandler: nil)
         player.play()
+        return true
     }
 
     private func scheduleCurrent() {
-        guard let buf = buffers[currentKind] else { return }
+        guard !currentKind.isEmpty, let buf = buffers[currentKind] else { return }
         player.scheduleBuffer(buf, at: nil, options: [.loops], completionHandler: nil)
         player.play()
     }
 
     private func stopPlayback() {
-        guard playing || engine.isRunning || player.isPlaying else { return }
         player.stop()
         if engine.isRunning { engine.stop() }
         playing = false

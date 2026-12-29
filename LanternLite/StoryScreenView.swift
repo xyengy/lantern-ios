@@ -58,6 +58,7 @@ struct StoryScreenView: View {
     @AppStorage("lantern.boxOpacity") private var boxOpacity = 0.78
     @AppStorage("lantern.bgMotion") private var bgMotion = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("lantern.fontDesign") private var fontDesign = "bold"
     @AppStorage("lantern.textSpeed") private var textSpeed = "normal"
     @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
@@ -325,8 +326,14 @@ struct StoryScreenView: View {
 
     // MARK: Zeta-style extras helpers (atmosphere, outfit paint, event cuts, recap, read-aloud)
 
-    /// Story calendar hour as a fraction (falls back to the real clock like the PC does).
+    /// Story calendar hour as a fraction: the viewed beat's calendar while browsing history,
+    /// else the live story calendar, else the real clock (like the PC does).
     private var storyHour: Double {
+        if histIndex != nil, let cal = viewedBeat?["calendar"] as? [String: Any],
+           let dt = StoryLogic.calendarDate(cal) {
+            let c = Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: dt)
+            return Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60.0
+        }
         if let dt = StoryLogic.calendarDate(player.calendar) {
             let c = Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: dt)
             return Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60.0
@@ -395,8 +402,8 @@ struct StoryScreenView: View {
 
     private func ambientUpdate(forceOff: Bool = false) {
         let ctx = ambientContext()
-        AmbientSoundscape.shared.setEnabled(forceOff ? false : ambientAudio,
-                                            weather: ctx.weather, scene: ctx.scene, location: ctx.location)
+        AmbientSoundscape.shared.setStoryAmbient(forceOff ? false : ambientAudio,
+                                                 weather: ctx.weather, scene: ctx.scene, location: ctx.location)
     }
 
     private var outfitPaintKey: String {
@@ -415,6 +422,9 @@ struct StoryScreenView: View {
         guard !outfitRequests.contains(key) else { return }
         outfitRequests.insert(key)
         defer { outfitRequests.remove(key) }
+        // The PC's outfit painter needs the beat/story on the PC first: flush the pending push.
+        guard await library.pushStoryNow(player.story) else { return }
+        guard player.storyID == sid else { return }
         let mood = storyString(beat["mood"]).isEmpty ? "calm" : storyString(beat["mood"])
         let res = await ImageStore.shared.paintCharacter(
             storyID: sid, mood: mood, guestID: nil, force: false,
@@ -464,14 +474,19 @@ struct StoryScreenView: View {
         speaker.speak(text)
     }
     /// After a new beat with an event-cut description, ask the PC to paint it (once per beat).
+    /// Event cuts are independent of the background setting (mirrors the PC). The checked token is
+    /// only burned when there is nothing to paint or after the cut lands, so a failed sync/request
+    /// stays retryable from onAppear / beat / history / app-foreground.
     private func maybePaintEventCut() {
-        guard autoBackgrounds, player.beat != nil else { return }
-        let token = liveBeatToken
+        guard player.beat != nil else { return }
+        let token = "\(player.storyID)|\(liveBeatToken)"
         guard cutCheckedToken != token else { return }
-        cutCheckedToken = token
         guard let beat = player.beat else { return }
         let cut = storyString(beat["event_cut"]).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cut.isEmpty, storyString(beat["event_cut_image"]).isEmpty else { return }
+        guard !cut.isEmpty, storyString(beat["event_cut_image"]).isEmpty else {
+            cutCheckedToken = token
+            return
+        }
         guard ImageStore.shared.canPaint else { return }
         let sid = player.storyID
         let ts = StoryLogic.intVal(beat["ts"]) ?? 0
@@ -480,8 +495,11 @@ struct StoryScreenView: View {
         cutInflight.insert(key)
         Task { @MainActor in
             defer { cutInflight.remove(key) }
+            // The PC endpoint needs the latest beat/story on the PC: flush the debounced push first.
+            guard await library.pushStoryNow(player.story) else { return }
             guard let res = await ImageStore.shared.requestEventCut(storyID: sid, turnTS: ts) else { return }
             guard player.storyID == sid else { return }
+            cutCheckedToken = token
             player.addEventCutImage(turnTs: String(ts), url: res.url, description: cut)
             // The PC also returns the fresh gallery; merge it in case the player didn't carry it.
             if let g = res.gallery, !g.isEmpty {
@@ -509,6 +527,8 @@ struct StoryScreenView: View {
         memoryBusy = true
         Task { @MainActor in
             defer { memoryBusy = false }
+            // The PC writes the recap from its copy of the story: flush the pending push first.
+            guard await library.pushStoryNow(player.story) else { return }
             let res = await ImageStore.shared.storyMemory(storyID: sid)
             guard player.storyID == sid, let mem = res.memory else { return }
             player.applyMemory(mem)
@@ -604,6 +624,8 @@ struct StoryScreenView: View {
             announceScene(beatStamp)
             speakBeatIfEnabled()
             ambientUpdate()
+            maybePaintEventCut()
+            maybeAutoMemory()
         }
         .onChange(of: stageKey) { _, _ in playStageIn() }
         .onChange(of: player.beatSeq) { _, _ in
@@ -618,12 +640,21 @@ struct StoryScreenView: View {
             if !on { speaker.stop() }
         }
         .onChange(of: ambientAudio) { _, _ in ambientUpdate() }
-        .onChange(of: histIndex) { _, _ in ambientUpdate() }
+        .onChange(of: histIndex) { _, _ in
+            ambientUpdate()
+            maybePaintEventCut()
+            maybeAutoMemory()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            if ambientAudio { ambientUpdate() }
+            maybePaintEventCut()
+            maybeAutoMemory()
+        }
         .onDisappear {
             speaker.stop()
             // The PC soundscape only plays in-game: silence it when the story screen closes.
-            let ctx = ambientContext()
-            AmbientSoundscape.shared.setEnabled(false, weather: ctx.weather, scene: ctx.scene, location: ctx.location)
+            ambientUpdate(forceOff: true)
         }
         .onChange(of: beatStamp) { _, stamp in
             announceScene(stamp)
@@ -654,7 +685,7 @@ struct StoryScreenView: View {
         .sheet(isPresented: $showScene) { SceneSettingsView(player: player, library: library).noImplicitAnimations().glassSheet() }
         .sheet(isPresented: $showMenu) { gameMenu.noImplicitAnimations().glassSheet() }
         .sheet(isPresented: $showGallery) { GallerySheetView(player: player).noImplicitAnimations().glassSheet() }
-        .sheet(isPresented: $showSheet) { CharacterSheetView(player: player).noImplicitAnimations().glassSheet() }
+        .sheet(isPresented: $showSheet) { CharacterSheetView(player: player, library: library).noImplicitAnimations().glassSheet() }
         .sheet(isPresented: $showTimeline) { TimelineSheetView(player: player).noImplicitAnimations().glassSheet() }
         .fullScreenCover(item: $lightbox) { item in
             CutLightboxView(item: item).noImplicitAnimations()
@@ -1809,8 +1840,30 @@ struct GallerySheetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var lightbox: LightboxItem?
 
+    /// Stable identity for a gallery entry so a newly painted cut never reuses another row's view
+    /// state (offset keys over the reversed list shift every row when a cut is prepended).
+    private struct GalleryEntry: Identifiable {
+        let id: String
+        let item: [String: Any]
+    }
     private var items: [[String: Any]] {
         Array(player.gallery.filter { !storyString($0["image"]).isEmpty }.reversed())
+    }
+    private var entries: [GalleryEntry] {
+        var seen = Set<String>()
+        return items.enumerated().map { idx, g in
+            var key = storyString(g["id"])
+            if key.isEmpty { key = storyString(g["image"]) }
+            if key.isEmpty { key = "\(StoryLogic.intVal(g["ts"]) ?? 0)|\(idx)" }
+            var unique = key
+            var n = 1
+            while seen.contains(unique) {
+                unique = "\(key)#\(n)"
+                n += 1
+            }
+            seen.insert(unique)
+            return GalleryEntry(id: unique, item: g)
+        }
     }
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
@@ -1819,7 +1872,7 @@ struct GallerySheetView: View {
             ZStack {
                 GlassSheetBackdrop()
                 ScrollView {
-                    if items.isEmpty {
+                    if entries.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "photo.stack").font(.largeTitle).foregroundStyle(.white.opacity(0.35))
                             Text("No event cuts yet. When a beat is truly iconic, Lantern paints it as a collectible illustration that appears here.")
@@ -1829,8 +1882,8 @@ struct GallerySheetView: View {
                         .padding(.horizontal, 30).padding(.top, 60)
                     } else {
                         LazyVGrid(columns: columns, spacing: 10) {
-                            ForEach(Array(items.enumerated()), id: \.offset) { item in
-                                galleryCard(item.element)
+                            ForEach(entries) { entry in
+                                galleryCard(entry.item)
                             }
                         }
                         .padding(16)
@@ -1856,6 +1909,7 @@ struct GallerySheetView: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 GalleryThumb(ref: ref)
+                    .id(ref)
                     .frame(maxWidth: .infinity)
                     .frame(height: 110)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1890,7 +1944,11 @@ private struct GalleryThumb: View {
             }
         }
         .task(id: ref) {
-            if image == nil { image = await ImageStore.shared.fetchImage(ref: ref, maxPixel: 520) }
+            // Reset first so a reused thumb never keeps the previous ref's picture.
+            image = nil
+            let loaded = await ImageStore.shared.fetchImage(ref: ref, maxPixel: 520)
+            guard !Task.isCancelled else { return }
+            image = loaded
         }
     }
 }
@@ -1933,6 +1991,7 @@ struct SheetFlowLayout: Layout {
 /// story recap ("story bible") with a Refresh/Write button that calls the PC's /api/story/memory.
 struct CharacterSheetView: View {
     @ObservedObject var player: StoryPlayer
+    @ObservedObject var library: LibraryStore
     @Environment(\.dismiss) private var dismiss
     @State private var recapBusy = false
     @State private var recapNote = ""
@@ -2188,6 +2247,13 @@ struct CharacterSheetView: View {
         recapBusy = true
         let sid = player.storyID
         Task { @MainActor in
+            // The PC writes the recap from its own copy: flush the pending story push first.
+            guard await library.pushStoryNow(player.story) else {
+                recapBusy = false
+                guard player.storyID == sid else { return }
+                recapError = "Sync with your PC first, then try the recap again."
+                return
+            }
             let res = await ImageStore.shared.storyMemory(storyID: sid)
             recapBusy = false
             guard player.storyID == sid else { return }
@@ -3305,6 +3371,13 @@ struct SceneSettingsView: View {
         note = ""
         let sid = player.storyID
         Task {
+            // The PC paints onto its own copy of the story: flush the debounced push first.
+            guard await library.pushStoryNow(player.story) else {
+                if player.storyID == sid { note = "Sync with PC first, then try painting again." }
+                busy = ""
+                return
+            }
+            guard player.storyID == sid else { busy = ""; return }
             let res = await ImageStore.shared.paintCharacter(
                 storyID: sid, mood: mood, guestID: nil, force: true,
                 draftName: storyString(player.story["character_name"]), draftRole: storyString(player.story["character_role"]),
@@ -3563,19 +3636,30 @@ struct SceneSettingsView: View {
     private func paintCharacterNow(sid: String) async {
         guard player.storyID == sid else { return }
         let st = player.story
+        let outfit = currentOutfit
         // PC storyBaseMood(): calm when painted, else the first painted mood.
         let imgs = (st["character_images"] as? [String: Any]) ?? [:]
         let baseMood: String
         if imgs["calm"] != nil { baseMood = "calm" }
         else { baseMood = imgs.keys.sorted().first ?? "calm" }
+        // The PC paints onto its own copy of the story: flush the debounced push first.
+        guard await library.pushStoryNow(player.story) else {
+            if player.storyID == sid { note = "Sync with PC first, then try painting again." }
+            return
+        }
+        guard player.storyID == sid else { return }
         let res = await ImageStore.shared.paintCharacter(
             storyID: sid, mood: baseMood, guestID: nil, force: true,
             draftName: storyString(st["character_name"]), draftRole: storyString(st["character_role"]),
             draftLook: storyString(st["character_look"]), draftStyleID: storyString(st["art_style_id"]),
-            allowDraft: true)
+            allowDraft: outfit.isEmpty, outfit: outfit)
         guard player.storyID == sid else { return }
         if let res {
-            if let serverStory = res.story {
+            if !outfit.isEmpty {
+                // The stage shows character_outfits over character_images when the lead wears an
+                // outfit, so apply the repaint to that slot instead of the hidden base sprites.
+                applyPaintedOutfit(player, url: res.url, mood: baseMood, outfit: outfit, serverStory: res.story)
+            } else if let serverStory = res.story {
                 player.applyCharacterImage(res.url, mood: baseMood, guestID: nil, serverStory: serverStory)
             } else {
                 player.replaceCharacterArt(res.url)

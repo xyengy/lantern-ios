@@ -83,6 +83,7 @@ final class StoryPlayer: ObservableObject {
         // story must resume the live one (never overwrite it with a stale copy); other stories
         // have to wait for the write to land.
         if busy { return !sid.isEmpty && sid == storyID }
+        if !sid.isEmpty { UserDefaults.standard.set(sid, forKey: "lantern.lastStoryID") }
         story = d
         beat = turns.last
         error = nil
@@ -461,6 +462,8 @@ final class StoryPlayer: ObservableObject {
         updated["turns"] = ts
         StoryLogic.rollbackTurnFeatures(story: &updated, removed: removed, remaining: ts)
         StoryLogic.pruneGuests(story: &updated, turns: ts)
+        pruneGalleryForTurns(&updated)
+        pruneMemoryForTurns(&updated)
         updated["background_image"] = StoryLogic.str(ts.last?["bg_image"])
         updated["current_scene"] = StoryLogic.str(ts.last?["scene_name"])
         story = updated
@@ -536,6 +539,8 @@ final class StoryPlayer: ObservableObject {
                 // server.py handle_regenerate: after replacing the last beat rebuild relationships from
                 // the full (remaining + rewritten) turn list.
                 StoryLogic.recomputeRelationships(story: &updated)
+                pruneGalleryForTurns(&updated)
+                pruneMemoryForTurns(&updated, dropEnd: true)
                 if let scene = turn["scene_name"] as? String { updated["current_scene"] = scene }
                 self.story = updated
                 self.beat = turn
@@ -645,6 +650,8 @@ final class StoryPlayer: ObservableObject {
             updated["skills"] = [String: Any]()
         }
         StoryLogic.recomputeRelationships(story: &updated)
+        pruneGalleryForTurns(&updated)
+        pruneMemoryForTurns(&updated)
         story = updated
         saves = (story["saves"] as? [[String: Any]]) ?? saves
         beat = ts.last
@@ -872,6 +879,27 @@ final class StoryPlayer: ObservableObject {
         save()
     }
 
+    /// Drop gallery entries tied to beats that are no longer in the story (server.py helper).
+    private func pruneGalleryForTurns(_ s: inout [String: Any]) {
+        let kept = Set(((s["turns"] as? [[String: Any]]) ?? []).map { StoryLogic.str($0["ts"]) })
+        let all = ((s["gallery"] as? [Any])?.compactMap { $0 as? [String: Any] }) ?? []
+        s["gallery"] = all.filter { g in
+            let bt = g["beat_ts"]
+            if bt == nil || bt is NSNull { return true }
+            return kept.contains(StoryLogic.str(bt))
+        }
+    }
+
+    /// Drop a memory recap that points past the current turns (server.py helper).
+    private func pruneMemoryForTurns(_ s: inout [String: Any], dropEnd: Bool = false) {
+        guard let mem = s["memory"] as? [String: Any] else { return }
+        let at = StoryLogic.intVal(mem["at_turn"]) ?? 0
+        let n = ((s["turns"] as? [[String: Any]]) ?? []).count
+        if at <= 0 || at > n || (dropEnd && at >= n) {
+            s.removeValue(forKey: "memory")
+        }
+    }
+
     /// server.py api_story_branch: alternate copy truncated to the first n beats (rewind & retry).
     /// Writes Documents/Stories/<id>.json and returns the new story without switching to it.
     func branchStory(upTo n: Int) -> [String: Any]? {
@@ -913,6 +941,20 @@ final class StoryPlayer: ObservableObject {
         new["inventory"] = (last["inventory"] as? [Any])?.map { StoryLogic.str($0) } ?? inventory
         new["skills"] = (last["skills"] as? [String: Any]) ?? skills
         if let cal = last["calendar"] as? [String: Any] { new["calendar"] = cal }
+        if let snap = last["status"] as? [String: Any] {
+            var st: [String: String] = [:]
+            for k in StoryLogic.statusKeys { st[k] = String(StoryLogic.str(snap[k]).prefix(60)) }
+            new["status"] = st
+        } else {
+            new["status"] = StoryLogic.emptyStatus()
+        }
+        // A recap written after the kept beats describes future events: drop it.
+        if let mem = new["memory"] as? [String: Any] {
+            let at = StoryLogic.intVal(mem["at_turn"]) ?? 0
+            if at <= 0 || at > keep { new.removeValue(forKey: "memory") }
+        } else if new["memory"] != nil {
+            new.removeValue(forKey: "memory")
+        }
         StoryLogic.recomputeRelationships(story: &new)
         let trimmedTitle = StoryLogic.str(story["title"]).trimmingCharacters(in: .whitespacesAndNewlines)
         let baseTitle = trimmedTitle.isEmpty ? "Untitled" : trimmedTitle

@@ -674,7 +674,10 @@ struct LibraryView: View {
                 return
             }
             do {
-                try data.write(to: dest, options: .atomic)
+                var storyToWrite = d
+                library.avoidImportedPresetCollision(&storyToWrite, id: safe)
+                let outgoing = try JSONSerialization.data(withJSONObject: storyToWrite, options: [.prettyPrinted])
+                try outgoing.write(to: dest, options: .atomic)
                 library.reload()
                 importMsg = "Imported \u{201C}\(storyString(d["title"]))\u{201D}."
             } catch {

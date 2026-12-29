@@ -2435,26 +2435,26 @@ func applyPaintedOutfit(_ player: StoryPlayer, url: String, mood: String, outfit
 enum AtmospherePhase: Equatable {
     case dawn, day, dusk, night
 
-    /// Colour-grade stops (used with soft-light, never flat multiply): the S-curve/bloom in
-    /// DriftingImage handles shadow/highlight contrast, these only tint the light.
+    /// Light colour-grade stops only: the S-curve/bloom in DriftingImage handles shadow and
+    /// highlight contrast, so these are kept light and never flat-dim the background.
     var colors: [Color] {
         switch self {
         case .dawn:
-            return [Color(red: 1.0, green: 0.66, blue: 0.50).opacity(0.34),
-                    Color(red: 0.58, green: 0.68, blue: 1.0).opacity(0.20),
+            return [Color(red: 1.0, green: 0.66, blue: 0.50).opacity(0.22),
+                    Color(red: 0.58, green: 0.68, blue: 1.0).opacity(0.12),
                     Color.clear]
         case .day:
-            return [Color(red: 1.0, green: 0.95, blue: 0.84).opacity(0.20),
-                    Color(red: 0.62, green: 0.82, blue: 1.0).opacity(0.08),
+            return [Color(red: 1.0, green: 0.95, blue: 0.84).opacity(0.12),
+                    Color(red: 0.62, green: 0.82, blue: 1.0).opacity(0.05),
                     Color.clear]
         case .dusk:
-            return [Color(red: 1.0, green: 0.50, blue: 0.30).opacity(0.38),
-                    Color(red: 0.66, green: 0.32, blue: 0.60).opacity(0.28),
-                    Color(red: 0.22, green: 0.16, blue: 0.48).opacity(0.30)]
+            return [Color(red: 1.0, green: 0.50, blue: 0.30).opacity(0.24),
+                    Color(red: 0.66, green: 0.32, blue: 0.60).opacity(0.17),
+                    Color(red: 0.22, green: 0.16, blue: 0.48).opacity(0.16)]
         case .night:
-            return [Color(red: 0.20, green: 0.32, blue: 0.72).opacity(0.42),
-                    Color(red: 0.12, green: 0.18, blue: 0.52).opacity(0.32),
-                    Color(red: 0.04, green: 0.07, blue: 0.24).opacity(0.40)]
+            return [Color(red: 0.20, green: 0.32, blue: 0.72).opacity(0.26),
+                    Color(red: 0.12, green: 0.18, blue: 0.52).opacity(0.18),
+                    Color(red: 0.04, green: 0.07, blue: 0.24).opacity(0.20)]
         }
     }
 }
@@ -2491,7 +2491,6 @@ struct AtmosphereOverlay: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: phase.colors, startPoint: .top, endPoint: .bottom)
-                .blendMode(.softLight)
                 .animation(.easeInOut(duration: 0.9), value: phase)
             if weather != .none {
                 TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !animate)) { timeline in

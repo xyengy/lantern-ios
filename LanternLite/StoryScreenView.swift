@@ -2290,6 +2290,7 @@ final class StorySpeaker: ObservableObject {
 
 /// Store a painted outfit sprite returned by PC /api/character with `outfit`: the server story carries
 /// the refreshed `character_outfits`; fall back to patching the slot locally when it doesn't.
+@MainActor
 func applyPaintedOutfit(_ player: StoryPlayer, url: String, mood: String, outfit: String, serverStory: [String: Any]?) {
     var updated = player.story
     if let s = serverStory {

@@ -2732,8 +2732,13 @@ func speechAttributed(_ raw: String) -> AttributedString {
     let sayColor = Color.white
     let actColor = Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62)
     var out = AttributedString()
-    let segs = StoryLogic.speechSegments(raw)
-    // No quotes at all: treat the whole line as spoken (white bold), like the default dialogue look.
+    // PC parity: a dialogue field is only split into quoted speech + dim action when it actually
+    // contains double quotes (mixed: /["\u{201C}\u{201D}\u{00AB}\u{00BB}]/ in app.js). Single
+    // quotes inside spoken text ('good enough', 'don't'-style quotes) must not flip the rest of
+    // the line to dim narration.
+    let hasDoubleQuotes = raw.rangeOfCharacter(from: CharacterSet(charactersIn: "\"\u{201C}\u{201D}\u{00AB}\u{00BB}")) != nil
+    let segs = hasDoubleQuotes ? StoryLogic.speechSegments(raw) : []
+    // No double quotes: treat the whole line as spoken (white bold), like the default dialogue look.
     if segs.isEmpty || !segs.contains(where: { $0.spoken }) {
         var piece = richInline(raw)
         for run in Array(piece.runs) {

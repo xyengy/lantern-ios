@@ -278,10 +278,14 @@ final class ImageStore: ObservableObject {
 
     func paintCharacter(storyID: String, mood: String, guestID: String?, force: Bool = false,
                         draftName: String = "", draftRole: String = "", draftLook: String = "",
-                        draftStyleID: String = "", allowDraft: Bool = true) async -> (url: String, story: [String: Any]?)? {
+                        draftStyleID: String = "", allowDraft: Bool = true,
+                        outfit: String = "") async -> (url: String, story: [String: Any]?)? {
         guard canPaint else { return nil }
+        let outfitKey = outfit.trimmingCharacters(in: .whitespacesAndNewlines)
         var body: [String: Any] = ["story_id": storyID, "mood": mood, "force": force]
         if let guestID, !guestID.isEmpty { body["guest_id"] = guestID }
+        // Outfit slots (story["character_outfits"][outfit]) are keyed and painted on the PC side.
+        if !outfitKey.isEmpty { body["outfit"] = outfitKey }
         for (k, v) in selectedModels() { body[k] = v }
         do {
             let data = try await pcPost("api/character", body)
@@ -292,7 +296,7 @@ final class ImageStore: ObservableObject {
             // /api/character needs the story to exist on the PC. Stories created on the phone
             // (or synced only to the phone) aren't there, so paint via the stateless creator
             // draft endpoint with the character description instead of leaving the beat spriteless.
-            guard allowDraft,
+            guard allowDraft, outfitKey.isEmpty,
                   StoryLogic.str(data["error"]).lowercased().contains("start a story"),
                   !(draftName.isEmpty && draftRole.isEmpty && draftLook.isEmpty) else { return nil }
             var draft: [String: Any] = [
@@ -307,6 +311,84 @@ final class ImageStore: ObservableObject {
             _ = await downloadRef(url2)
             return (url2, nil)
         } catch { return nil }
+    }
+
+    // MARK: Zeta-style extras (event cuts, story recap, exports, remote media)
+
+    /// POST /api/eventcut — paint the collectible event-cut illustration for a beat. Returns the
+    /// downloaded "/media/eventcuts/..." ref plus the PC's updated gallery, or nil on any failure.
+    func requestEventCut(storyID: String, turnTS: Int) async -> (url: String, gallery: [[String: Any]]?)? {
+        guard canPaint, !storyID.isEmpty else { return nil }
+        do {
+            let data = try await pcPost("api/eventcut", ["story_id": storyID, "turn_ts": turnTS])
+            guard StoryLogic.boolVal(data["ok"]), let url = data["url"] as? String, !url.isEmpty else { return nil }
+            _ = await downloadRef(url, timeout: 90)
+            return (url, data["gallery"] as? [[String: Any]])
+        } catch { return nil }
+    }
+
+    /// POST /api/story/memory — write/refresh the story recap ("story bible"). The PC answers
+    /// non-200 with `{"error": ...}`; surface that text so the sheet can show a graceful message.
+    func storyMemory(storyID: String) async -> (memory: [String: Any]?, error: String?) {
+        guard var req = request(path: "api/story/memory", method: "POST", body: ["story_id": storyID]) else {
+            return (nil, "Connect to your PC first (Sync from PC on the start screen) so Lantern can write a recap.")
+        }
+        req.timeoutInterval = 240
+        do {
+            let (data, resp) = try await session.data(for: req)
+            let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
+                let msg = StoryLogic.str(obj["error"])
+                return (nil, msg.isEmpty ? "PC returned HTTP \(http.statusCode)." : msg)
+            }
+            if let mem = obj["memory"] as? [String: Any], !mem.isEmpty { return (mem, nil) }
+            let msg = StoryLogic.str(obj["error"])
+            return (nil, msg.isEmpty ? "The PC couldn't write a recap for this story yet." : msg)
+        } catch {
+            return (nil, "Couldn't reach your PC to write the recap. Check that Lantern is running and you're on the same Wi-Fi.")
+        }
+    }
+
+    /// GET a file from the PC with the session cookie (e.g. "api/story/export?id=...&format=html")
+    /// and save it under the temp directory so the share sheet can hand it off. `path` may carry
+    /// a query string, so the URL is built from the raw base instead of `appendingPathComponent`.
+    func pcDownload(path: String) async -> URL? {
+        guard canPaint, let url = URL(string: base + "/" + path) else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
+        req.timeoutInterval = 300
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200, !data.isEmpty else { return nil }
+            var name = "lantern-export"
+            if let cd = http.value(forHTTPHeaderField: "Content-Disposition"),
+               let fn = Self.filename(fromDisposition: cd) { name = fn }
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lantern-exports", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dest = dir.appendingPathComponent(name)
+            try data.write(to: dest, options: .atomic)
+            return dest
+        } catch { return nil }
+    }
+
+    /// Pull a safe file name out of `attachment; filename="..."`.
+    private static func filename(fromDisposition cd: String) -> String? {
+        guard let r = cd.range(of: "filename=\"") else { return nil }
+        let rest = cd[r.upperBound...]
+        guard let end = rest.firstIndex(of: "\"") else { return nil }
+        var raw = String(rest[..<end])
+        for bad in ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"] { raw = raw.replacingOccurrences(of: bad, with: "_") }
+        raw = raw.replacingOccurrences(of: "..", with: "_").trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? nil : raw
+    }
+
+    /// Cached local image for a "/media/..." ref; fetches it from the PC first when it isn't on the phone yet.
+    func fetchImage(ref: String, maxPixel: CGFloat = 0) async -> UIImage? {
+        if let img = Self.uiImage(ref: ref, maxPixel: maxPixel) { return img }
+        guard ref.hasPrefix("/media/"), canPaint else { return nil }
+        _ = await downloadRef(ref, timeout: 60)
+        return Self.uiImage(ref: ref, maxPixel: maxPixel)
     }
 
     func paintPresetCharacter(presetID: String) async -> String? {
@@ -536,8 +618,17 @@ final class ImageDirector: ObservableObject {
             if !gid.isEmpty { targetGuest = guests.first(where: { StoryLogic.str($0["id"]) == gid }) }
         }
         let guestID: String? = targetGuest.map { StoryLogic.str($0["id"]) }
-        let imagesMap: [String: Any] = guestID != nil ? ((targetGuest?["images"] as? [String: Any]) ?? [:])
+        var imagesMap: [String: Any] = guestID != nil ? ((targetGuest?["images"] as? [String: Any]) ?? [:])
                                                       : ((story["character_images"] as? [String: Any]) ?? [:])
+        // Outfit-specific sprites win over the plain character_images when that outfit was painted.
+        if guestID == nil {
+            let outfit = StoryLogic.str(story["current_outfit"]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !outfit.isEmpty, let slots = story["character_outfits"] as? [String: Any],
+               let slot = slots[outfit] as? [String: Any],
+               let oimgs = slot["images"] as? [String: Any], !oimgs.isEmpty {
+                imagesMap = oimgs
+            }
+        }
         var targetName = leadName
         var draftRole = StoryLogic.str(story["character_role"])
         var draftLook = StoryLogic.str(story["character_look"])

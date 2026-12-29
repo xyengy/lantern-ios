@@ -1,5 +1,7 @@
 import Foundation
 import Security
+import AVFoundation
+import Darwin
 
 /// Keychain storage for the PC passcode so the app can auto-sync on launch without asking again.
 enum SyncKeychain {
@@ -295,9 +297,12 @@ final class LibraryStore: ObservableObject {
         }
         for (pk, lk) in [("inputAssist", "lantern.inputAssist"), ("autoBackgrounds", "lantern.autoBackgrounds"),
                          ("autoAdvancedBg", "lantern.autoAdvancedBg"), ("autoCharacter", "lantern.autoCharacters"),
-                         ("showChoices", "lantern.showChoices")] {
+                         ("showChoices", "lantern.showChoices"), ("quickChoices", "lantern.quickChoices"),
+                         ("ambientAudio", "lantern.ambientAudio"), ("readAloud", "lantern.readAloud")] {
             if let v = prof[pk] as? Bool { d.set(v, forKey: lk) }
         }
+        // PC semantics: `weatherFx !== false`, so a profile without the key means "on".
+        d.set((prof["weatherFx"] as? Bool) ?? true, forKey: "lantern.weatherFx")
         // PC "theme" is really the backdrop mood chip: dusk / ember / forest / ocean / ink / gray / black.
         if let th = prof["theme"] as? String {
             let moodVal = ["dusk", "ember", "forest", "ocean", "ink", "gray", "black"].contains(th) ? th : "dusk"
@@ -1079,6 +1084,108 @@ final class LibraryStore: ObservableObject {
         await sync(baseURL: base, passcode: stored)
     }
 
+    // MARK: - LAN auto-discovery (PC replies to UDP broadcast "LANTERN_DISCOVER" on 48899)
+
+    /// Broadcast the discovery datagram on the local network and collect every Lantern PC that
+    /// answers. Returns candidate base URLs built from each reply's source address + reported port.
+    func discoverPC(timeout: TimeInterval = 2.5) async -> [String] {
+        let seconds = max(0.3, timeout)
+        return await withCheckedContinuation { (cont: CheckedContinuation<[String], Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                cont.resume(returning: LanternLANDiscovery.run(timeout: seconds))
+            }
+        }
+    }
+
+    // MARK: - Story packs & exports (PC /api/story/import, /api/story/export)
+
+    /// Weather text from the newest saved story's latest beat (drives the ambient soundscape).
+    var currentWeatherText: String {
+        for s in stories {
+            guard let d = storyDict(id: s.id),
+                  let turns = d["turns"] as? [[String: Any]],
+                  let last = turns.last else { continue }
+            var st: [String: Any] = [:]
+            if let x = last["status"] as? [String: Any] { st = x }
+            else if let x = d["status"] as? [String: Any] { st = x }
+            let w = StoryLogic.str(st["weather"])
+            if !w.isEmpty { return w }
+        }
+        return ""
+    }
+
+    /// Import a `.lanternpack.zip` through the PC (it unpacks the zip, adds the story + its images
+    /// to the PC library). The imported story and its pictures are then pulled down to this phone.
+    func importStoryPack(_ data: Data) async -> (ok: Bool, message: String) {
+        guard !data.isEmpty else { return (false, "That file is empty.") }
+        guard data.count <= 80 * 1024 * 1024 else {
+            return (false, "That pack is over 80 MB \u{2014} too large to import.")
+        }
+        guard !savedBase.isEmpty, !savedToken.isEmpty else {
+            return (false, "Pair with your PC first \u{2014} story packs are imported on the PC.")
+        }
+        let base = normalize(savedBase)
+        guard let baseURL = URL(string: base) else { return (false, "Bad PC address.") }
+        do {
+            let r = try await pcPost(base: baseURL, path: "api/story/import", token: savedToken,
+                                     body: ["data": data.base64EncodedString()], timeout: 180)
+            guard !r.isEmpty else { return (false, "Your PC didn't answer the import.") }
+            if let ok = r["ok"] as? Bool, !ok {
+                let e = StoryLogic.str(r["error"])
+                return (false, e.isEmpty ? "Your PC couldn't import that pack." : e)
+            }
+            let story = (r["story"] as? [String: Any]) ?? [:]
+            if let sid = story["id"] as? String, !sid.isEmpty {
+                await pullStory(id: sid, baseURL: baseURL)
+            }
+            let title = StoryLogic.str(story["title"])
+            return (true, "Imported \u{201C}\(title.isEmpty ? "your story" : title)\u{201D}.")
+        } catch {
+            return (false, "Import failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Download one story JSON + the pictures it references from the PC (used after a pack import).
+    private func pullStory(id: String, baseURL: URL) async {
+        let safe = id.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        guard !safe.isEmpty, safe.count <= 64 else { return }
+        let enc = safe.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? safe
+        guard let sd = try? await pcGet(base: baseURL, path: "api/game?id=\(enc)", token: savedToken, timeout: 60),
+              let obj = try? JSONSerialization.jsonObject(with: sd) as? [String: Any],
+              let story = obj["story"] as? [String: Any] else { return }
+        if let storyData = try? JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted]) {
+            try? storyData.write(to: Self.storiesDir.appendingPathComponent(safe + ".json"), options: .atomic)
+        }
+        for ref in Self.allMediaRefs(in: story) {
+            guard let dest = Self.localMediaURL(ref),
+                  !FileManager.default.fileExists(atPath: dest.path) else { continue }
+            if let data = try? await pcGet(base: baseURL, path: String(ref.dropFirst()), token: savedToken, timeout: 240),
+               data.count > 500 {
+                try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: dest, options: .atomic)
+            }
+        }
+        var synced = Set(defaults.stringArray(forKey: "lantern.syncedStoryIDs") ?? [])
+        synced.insert(safe)
+        defaults.set(Array(synced), forKey: "lantern.syncedStoryIDs")
+        ImageStore.shared.version += 1
+        reload()
+    }
+
+    /// GET /api/story/export?id=…&format=html|pack -> raw bytes (HTML reading copy or .lanternpack.zip).
+    func exportStory(id: String, format: String) async throws -> Data {
+        guard !savedBase.isEmpty, !savedToken.isEmpty else {
+            throw NSError(domain: "Lantern", code: 1, userInfo: [NSLocalizedDescriptionKey: "Pair with your PC first \u{2014} exports are prepared on the PC."])
+        }
+        let base = normalize(savedBase)
+        guard let baseURL = URL(string: base) else {
+            throw NSError(domain: "Lantern", code: 6, userInfo: [NSLocalizedDescriptionKey: "Bad PC address."])
+        }
+        let fmt = format == "html" ? "html" : "pack"
+        let enc = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
+        return try await pcGet(base: baseURL, path: "api/story/export?id=\(enc)&format=\(fmt)", token: savedToken, timeout: 180)
+    }
+
     private func pcGet(base: URL, path: String, token: String, timeout: TimeInterval = 30) async throws -> Data {
         var baseStr = base.absoluteString
         while baseStr.hasSuffix("/") { baseStr.removeLast() }
@@ -1110,7 +1217,10 @@ final class LibraryStore: ObservableObject {
         req.timeoutInterval = timeout
         let (data, resp) = try await URLSession.shared.data(for: req)
         if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
-            throw NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "PC returned HTTP \(http.statusCode) for \(path)."])
+            var msg = "PC returned HTTP \(http.statusCode) for \(path)."
+            if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let e = j["error"] as? String, !e.isEmpty { msg = e }
+            throw NSError(domain: "Lantern", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
         }
         return ((try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:])
     }
@@ -1134,5 +1244,245 @@ final class LibraryStore: ObservableObject {
         let rel = String(ref.dropFirst("/media/".count))
         guard !rel.isEmpty, !rel.contains("..") else { return nil }
         return mediaDir.appendingPathComponent(rel)
+    }
+}
+
+// MARK: - LAN discovery (UDP broadcast "LANTERN_DISCOVER" -> JSON reply on 48899)
+
+/// BSD-socket implementation of the PC's LAN discovery: a connected NWConnection only accepts
+/// datagrams from its own remote endpoint, so replies from the PC's real address would be dropped.
+/// A plain UDP socket with SO_BROADCAST receives replies from any host, and recvfrom gives us the
+/// sender's IP to build the candidate base URL.
+enum LanternLANDiscovery {
+    static let port: UInt16 = 48899
+    private static let message = Array("LANTERN_DISCOVER".utf8)
+    private static let targets = ["255.255.255.255", "127.0.0.1"]
+
+    static func run(timeout: TimeInterval) -> [String] {
+        let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard fd >= 0 else { return [] }
+        defer { _ = close(fd) }
+
+        var on: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &on, socklen_t(MemoryLayout<Int32>.size))
+
+        for host in targets { send(fd, to: host) }
+
+        var out: [String] = []
+        var seen = Set<String>()
+        var buf = [UInt8](repeating: 0, count: 2048)
+        let deadline = Date().addingTimeInterval(timeout)
+        var lastSend = Date()
+
+        while true {
+            let remaining = deadline.timeIntervalSinceNow
+            if remaining <= 0 { break }
+            if Date().timeIntervalSince(lastSend) > 0.9 {
+                lastSend = Date()
+                for host in targets { send(fd, to: host) }
+            }
+            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let waitMs = Int32(max(1, min(250, remaining * 1000)))
+            let ready = poll(&pfd, 1, waitMs)
+            if ready <= 0 { continue }
+
+            var from = sockaddr_in()
+            var fromLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let n = withUnsafeMutablePointer(to: &from) { p -> Int in
+                p.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                    buf.withUnsafeMutableBytes { raw in
+                        recvfrom(fd, raw.baseAddress, raw.count, 0, sa, &fromLen)
+                    }
+                }
+            }
+            guard n > 0 else { continue }
+            let data = Data(buf.prefix(Int(n)))
+            guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  StoryLogic.str(obj["app"]).lowercased() == "lantern" else { continue }
+            let reported = StoryLogic.intVal(obj["port"]) ?? 7777
+            guard reported > 0, reported <= 65535 else { continue }
+
+            var hostBuf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            var addr = from.sin_addr
+            _ = inet_ntop(AF_INET, &addr, &hostBuf, socklen_t(INET_ADDRSTRLEN))
+            let host = String(cString: hostBuf)
+            guard !host.isEmpty, host != "0.0.0.0" else { continue }
+            let url = "http://\(host):\(reported)"
+            if seen.insert(url).inserted { out.append(url) }
+        }
+        return out
+    }
+
+    private static func send(_ fd: Int32, to host: String) {
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = port.bigEndian
+        guard inet_pton(AF_INET, host, &addr.sin_addr) == 1 else { return }
+        message.withUnsafeBytes { raw in
+            _ = withUnsafePointer(to: &addr) { p in
+                p.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                    sendto(fd, raw.baseAddress, message.count, 0, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Procedural ambient soundscape (no audio files)
+
+/// Soft looping soundscape for the story screen, mirroring the PC's Web Audio graph: generated
+/// brown noise through a low-pass filter per weather kind, plus a quiet high-passed hiss when
+/// raining/snowing. Uses the `.ambient` category so it mixes with other audio and respects the
+/// silent switch. Nothing plays until the `ambientAudio` setting turns it on.
+final class AmbientSoundscape {
+    static let shared = AmbientSoundscape()
+
+    private let engine = AVAudioEngine()
+    private let bedNode = AVAudioPlayerNode()
+    private let hissNode = AVAudioPlayerNode()
+    private let bedFilter = AVAudioUnitEQ(numberOfBands: 1)
+    private let hissFilter = AVAudioUnitEQ(numberOfBands: 1)
+    private let bedGain = AVAudioMixerNode()
+    private let hissGain = AVAudioMixerNode()
+    private var bedBuffer: AVAudioPCMBuffer?
+    private var hissBuffer: AVAudioPCMBuffer?
+    private var built = false
+    private var playing = false
+    private(set) var enabled = false
+    private(set) var weather = "clear"
+
+    private init() {}
+
+    /// PC `weatherKindOf`: map a weather phrase to the soundscape/weather-FX kind.
+    static func kind(forWeatherText text: String) -> String {
+        let w = text.lowercased()
+        if w.isEmpty { return "none" }
+        let rules: [(String, [String])] = [
+            ("rain", ["thunder", "storm", "lightning", "tempest", "squall", "rain", "drizzle", "shower", "downpour", "monsoon", "wet"]),
+            ("snow", ["snow", "blizzard", "sleet", "frost", "hail", "flurr"]),
+            ("fog", ["fog", "mist", "haze", "smog"]),
+            ("ember", ["ember", "ash", "lava", "inferno", "wildfire"]),
+            ("firefly", ["firefl", "glowworm", "glow worm"]),
+            ("leaf", ["leaf", "leaves", "autumn", "windy", "gust", "gale", "breeze", "petal", "blossom"]),
+        ]
+        for (kind, words) in rules {
+            if words.contains(where: { w.contains($0) }) { return kind }
+        }
+        return "none"
+    }
+
+    /// Turn the soundscape on/off (or just change the weather while it is already on).
+    func setEnabled(_ on: Bool, weather: String = "") {
+        if !weather.isEmpty { self.weather = weather }
+        enabled = on
+        if on { startPlayback() } else { stopPlayback() }
+    }
+
+    private func startPlayback() {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.ambient, mode: .default, options: [])
+            try session.setActive(true)
+            if !built { try build() }
+            if !engine.isRunning { try engine.start() }
+            if !bedNode.isPlaying, let buf = bedBuffer {
+                bedNode.scheduleBuffer(buf, at: nil, options: [.loops], completionHandler: nil)
+                bedNode.play()
+            }
+            if !hissNode.isPlaying, let buf = hissBuffer {
+                hissNode.scheduleBuffer(buf, at: nil, options: [.loops], completionHandler: nil)
+                hissNode.play()
+            }
+            playing = true
+            tune(for: weather)
+        } catch {
+            playing = false
+        }
+    }
+
+    private func stopPlayback() {
+        guard playing || engine.isRunning else { return }
+        bedNode.stop()
+        hissNode.stop()
+        engine.stop()
+        playing = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    }
+
+    private func build() throws {
+        let hwRate = engine.mainMixerNode.outputFormat(forBus: 0).sampleRate
+        let rate = hwRate > 0 ? hwRate : 44100
+        guard let fmt = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
+              let bed = Self.makeNoise(format: fmt, seconds: 3.0, brown: true),
+              let hiss = Self.makeNoise(format: fmt, seconds: 3.0, brown: false) else {
+            throw NSError(domain: "Lantern", code: 10, userInfo: [NSLocalizedDescriptionKey: "Couldn't build the ambient audio buffers."])
+        }
+        bedBuffer = bed
+        hissBuffer = hiss
+
+        engine.attach(bedNode)
+        engine.attach(hissNode)
+        engine.attach(bedFilter)
+        engine.attach(hissFilter)
+        engine.attach(bedGain)
+        engine.attach(hissGain)
+
+        if let band = bedFilter.bands.first {
+            band.filterType = .lowPass
+            band.frequency = 480
+            band.bandwidth = 1.0
+            band.bypass = false
+        }
+        if let band = hissFilter.bands.first {
+            band.filterType = .highPass
+            band.frequency = 1800
+            band.bandwidth = 1.0
+            band.bypass = false
+        }
+        bedGain.outputVolume = 0
+        hissGain.outputVolume = 0
+
+        engine.connect(bedNode, to: bedFilter, format: fmt)
+        engine.connect(bedFilter, to: bedGain, format: fmt)
+        engine.connect(bedGain, to: engine.mainMixerNode, format: fmt)
+        engine.connect(hissNode, to: hissFilter, format: fmt)
+        engine.connect(hissFilter, to: hissGain, format: fmt)
+        engine.connect(hissGain, to: engine.mainMixerNode, format: fmt)
+        engine.prepare()
+        built = true
+    }
+
+    /// Same levels/frequencies as the PC's updateAmbient(): base volume, low-pass cutoff and hiss.
+    private func tune(for text: String) {
+        let kind = Self.kind(forWeatherText: text)
+        var base: Float = 0.07, cutoff: Float = 480, hiss: Float = 0
+        if kind == "rain" { base = 0.085; cutoff = 760; hiss = 0.055 }
+        else if kind == "snow" { base = 0.038; cutoff = 290; hiss = 0.006 }
+        else if kind == "fog" { base = 0.045; cutoff = 240; hiss = 0 }
+        else if kind == "ember" { base = 0.06; cutoff = 400; hiss = 0.012 }
+        else if kind == "leaf" { base = 0.062; cutoff = 620; hiss = 0.012 }
+        else if kind == "firefly" { base = 0.045; cutoff = 430; hiss = 0 }
+        bedFilter.bands.first?.frequency = cutoff
+        bedGain.outputVolume = base
+        hissGain.outputVolume = hiss * 0.6
+    }
+
+    private static func makeNoise(format: AVAudioFormat, seconds: Double, brown: Bool) -> AVAudioPCMBuffer? {
+        let frames = AVAudioFrameCount(format.sampleRate * seconds)
+        guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+              let ch = buf.floatChannelData?[0] else { return nil }
+        buf.frameLength = frames
+        var last: Float = 0
+        for i in 0..<Int(frames) {
+            let white = Float.random(in: -1...1)
+            if brown {
+                last = (last + 0.02 * white) / 1.02
+                ch[i] = max(-1, min(1, last * 3.2))
+            } else {
+                ch[i] = white * 0.5
+            }
+        }
+        return buf
     }
 }

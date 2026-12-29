@@ -47,6 +47,20 @@ final class StoryPlayer: ObservableObject {
     var phoneMessages: [[String: Any]] { (story["phone"] as? [String: Any])?["messages"] as? [[String: Any]] ?? [] }
     var saves: [[String: Any]] { (story["saves"] as? [[String: Any]]) ?? [] }
     var guests: [[String: Any]] { (story["guests"] as? [[String: Any]]) ?? [] }
+    // Story extras (prompt v13): always read live from `story`, so every beat / save / undo refreshes them.
+    var currentOutfit: String { StoryLogic.str(story["current_outfit"]) }
+    var relationships: [[String: Any]] {
+        ((story["relationships"] as? [Any])?.compactMap { $0 as? [String: Any] }) ?? []
+    }
+    var inventory: [String] {
+        ((story["inventory"] as? [Any])?.map { StoryLogic.str($0) }) ?? []
+    }
+    var skills: [String: Any] { (story["skills"] as? [String: Any]) ?? [:] }
+    var gallery: [[String: Any]] {
+        ((story["gallery"] as? [Any])?.compactMap { $0 as? [String: Any] }) ?? []
+    }
+    var memory: [String: Any]? { story["memory"] as? [String: Any] }
+    var parentTitle: String { StoryLogic.str(story["parent_title"]) }
     var pendingCheck: [String: Any]? { StoryLogic.pendingCheck(turns.last) }
     var lockedRoll: Int? {
         guard let last = turns.last, StoryLogic.pendingCheck(last) != nil else { return nil }
@@ -105,13 +119,38 @@ final class StoryPlayer: ObservableObject {
         if touch { story["updated"] = Int(Date().timeIntervalSince1970) }
         if let data = try? JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: currentURL, options: .atomic)
-            let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("Stories", isDirectory: true)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try? data.write(to: dir.appendingPathComponent(storyID + ".json"), options: .atomic)
+            writeStoriesFile(data, id: storyID)
         }
         // Phone -> PC story sync: push the newest saved copy in the background so the PC has it too.
         if touch { library?.queueStoryPush(story) }
+    }
+
+    private var storiesDir: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Stories", isDirectory: true)
+    }
+
+    private func writeStoriesFile(_ data: Data, id: String) {
+        guard !id.isEmpty else { return }
+        let dir = storiesDir
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? data.write(to: dir.appendingPathComponent(id + ".json"), options: .atomic)
+    }
+
+    /// Write any story dict (e.g. a branch) into Documents/Stories/<id>.json without touching the
+    /// live story file. Returns true when the file was written.
+    @discardableResult
+    private func saveStoryDict(_ d: [String: Any]) -> Bool {
+        guard let id = d["id"] as? String, !id.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: d, options: [.prettyPrinted, .sortedKeys]) else { return false }
+        let dir = storiesDir
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: dir.appendingPathComponent(id + ".json"), options: .atomic)
+            return true
+        } catch {
+            return false
+        }
     }
 
     // MARK: - Generation with server.py-style retries
@@ -170,6 +209,12 @@ final class StoryPlayer: ObservableObject {
             story["guests"] = [Any]()
             story["status"] = [String: Any]()
             story["calendar"] = StoryLogic.nowCalendar()
+            // Prompt v13 story extras: a fresh opening starts from a clean slate too.
+            story["current_outfit"] = ""
+            story["inventory"] = [String]()
+            story["skills"] = [String: Any]()
+            story["relationships"] = [Any]()
+            story.removeValue(forKey: "memory")
             beat = nil
             save()
         }
@@ -415,6 +460,7 @@ final class StoryPlayer: ObservableObject {
         ts[ts.count - 1] = last
         updated["turns"] = ts
         StoryLogic.rollbackTurnFeatures(story: &updated, removed: removed, remaining: ts)
+        StoryLogic.pruneGuests(story: &updated, turns: ts)
         updated["background_image"] = StoryLogic.str(ts.last?["bg_image"])
         updated["current_scene"] = StoryLogic.str(ts.last?["scene_name"])
         story = updated
@@ -475,7 +521,7 @@ final class StoryPlayer: ObservableObject {
                 if ((updated["turns"] as? [[String: Any]])?.count ?? 0) != tsCount {
                     throw NSError(domain: "Lantern", code: 20, userInfo: [NSLocalizedDescriptionKey: "The story moved on while the model was writing."])
                 }
-                for k in ["guests", "phone", "status", "calendar"] {
+                for k in ["guests", "phone", "status", "calendar", "current_outfit", "inventory", "skills", "relationships"] {
                     if let v = trimmed[k] { updated[k] = v }
                 }
                 updated["turns"] = remaining
@@ -487,6 +533,9 @@ final class StoryPlayer: ObservableObject {
                 remaining = (updated["turns"] as? [[String: Any]]) ?? []
                 remaining.append(turn)
                 updated["turns"] = remaining
+                // server.py handle_regenerate: after replacing the last beat rebuild relationships from
+                // the full (remaining + rewritten) turn list.
+                StoryLogic.recomputeRelationships(story: &updated)
                 if let scene = turn["scene_name"] as? String { updated["current_scene"] = scene }
                 self.story = updated
                 self.beat = turn
@@ -547,6 +596,11 @@ final class StoryPlayer: ObservableObject {
             "phone": story["phone"] ?? ["messages": [Any]()],
             "status": story["status"] ?? [String: Any](),
             "calendar": story["calendar"] ?? [String: Any](),
+            "guests": story["guests"] ?? [Any](),
+            "current_outfit": currentOutfit,
+            "inventory": inventory,
+            "skills": skills,
+            "relationships": relationships,
         ]
     }
 
@@ -573,6 +627,24 @@ final class StoryPlayer: ObservableObject {
             updated["model"] = entry["model"]
             updated["model_auto"] = entry["model_auto"]
         }
+        // Prompt v13 story extras + guests (older save points fall back to empty, like server.py).
+        if let gs = entry["guests"] as? [Any] {
+            updated["guests"] = gs.compactMap { $0 as? [String: Any] }
+        } else {
+            StoryLogic.pruneGuests(story: &updated, turns: ts)
+        }
+        updated["current_outfit"] = StoryLogic.str(entry["current_outfit"])
+        if let inv = entry["inventory"] as? [Any] {
+            updated["inventory"] = inv.map { StoryLogic.str($0) }
+        } else {
+            updated["inventory"] = [String]()
+        }
+        if let sk = entry["skills"] as? [String: Any] {
+            updated["skills"] = sk
+        } else {
+            updated["skills"] = [String: Any]()
+        }
+        StoryLogic.recomputeRelationships(story: &updated)
         story = updated
         saves = (story["saves"] as? [[String: Any]]) ?? saves
         beat = ts.last
@@ -727,6 +799,139 @@ final class StoryPlayer: ObservableObject {
         story = updated
         error = nil
         save()
+    }
+
+    // MARK: - Event cuts, gallery, memory recap, branches (prompt v13 parity)
+
+    /// Append an event-cut entry to a gallery list once (deduped by image URL), like server.py handle_eventcut.
+    private func recordEventCut(_ gallery: [[String: Any]], url: String, description: String, beatTs: Any?) -> [[String: Any]] {
+        var out = gallery
+        guard !url.isEmpty else { return out }
+        if out.contains(where: { StoryLogic.str($0["image"]) == url }) { return out }
+        let desc = String(StoryLogic.replace(description, pattern: "\\s+", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines).prefix(320))
+        let title = String(desc.prefix(54)).trimmingCharacters(in: .whitespacesAndNewlines)
+        var entry: [String: Any] = [
+            "id": String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(10)),
+            "title": title.isEmpty ? "Event cut" : title,
+            "description": desc,
+            "image": url,
+            "created": Int(Date().timeIntervalSince1970),
+        ]
+        if let beatTs, !(beatTs is NSNull), !StoryLogic.str(beatTs).isEmpty { entry["beat_ts"] = beatTs }
+        out.append(entry)
+        return out
+    }
+
+    /// Add a collectible event-cut CG to the story gallery (no beat changes) and save locally.
+    func addGallery(url: String, description: String, beatTs: Any? = nil) {
+        guard !url.isEmpty else { return }
+        let desc = String(StoryLogic.replace(description, pattern: "\\s+", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines).prefix(320))
+        guard !desc.isEmpty else { return }
+        var updated = story
+        updated["gallery"] = recordEventCut(gallery, url: url, description: desc, beatTs: beatTs)
+        updated["updated"] = Int(Date().timeIntervalSince1970)
+        story = updated
+        save()
+    }
+
+    /// server.py handle_eventcut: attach a painted event-cut CG to its beat and the gallery, then save.
+    func addEventCutImage(turnTs: String, url: String, description: String) {
+        guard !url.isEmpty else { return }
+        var updated = story
+        var ts = (updated["turns"] as? [[String: Any]]) ?? []
+        let idx: Int?
+        if turnTs.isEmpty {
+            idx = ts.isEmpty ? nil : ts.count - 1
+        } else {
+            idx = ts.firstIndex(where: { StoryLogic.str($0["ts"]) == turnTs })
+        }
+        guard let i = idx else { return }
+        let fallback = StoryLogic.str(ts[i]["event_cut"])
+        let desc = String(StoryLogic.replace(description.isEmpty ? fallback : description, pattern: "\\s+", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines).prefix(320))
+        guard !desc.isEmpty else { return }
+        ts[i]["event_cut"] = desc
+        ts[i]["event_cut_image"] = url
+        updated["turns"] = ts
+        updated["gallery"] = recordEventCut(gallery, url: url, description: desc, beatTs: ts[i]["ts"])
+        updated["updated"] = Int(Date().timeIntervalSince1970)
+        story = updated
+        if let b = beat, StoryLogic.str(b["ts"]) == StoryLogic.str(ts[i]["ts"]) { beat = ts[i] }
+        save()
+    }
+
+    /// Store a story-bible memory recap (server.py api_story_memory) on the story and persist it.
+    func applyMemory(_ memory: [String: Any]) {
+        guard !memory.isEmpty else { return }
+        var updated = story
+        updated["memory"] = memory
+        updated["updated"] = Int(Date().timeIntervalSince1970)
+        story = updated
+        save()
+    }
+
+    /// server.py api_story_branch: alternate copy truncated to the first n beats (rewind & retry).
+    /// Writes Documents/Stories/<id>.json and returns the new story without switching to it.
+    func branchStory(upTo n: Int) -> [String: Any]? {
+        let ts = turns
+        guard !ts.isEmpty else { return nil }
+        let keep = max(1, min(ts.count, n))
+        var new = story
+        let now = Int(Date().timeIntervalSince1970)
+        let newTurns = Array(ts.prefix(keep))
+        new["id"] = StoryLogic.newStoryID()
+        // A branch is its own story on iOS: don't let LibraryStore.reload() collapse it as a
+        // duplicate of the starter preset it was branched from.
+        new["preset_id"] = "custom"
+        new["turns"] = newTurns
+        new["saves"] = [[String: Any]]()
+        let keptTS = Set(newTurns.map { StoryLogic.str($0["ts"]) })
+        let allGallery = ((story["gallery"] as? [Any])?.compactMap { $0 as? [String: Any] }) ?? []
+        new["gallery"] = allGallery.filter { g in
+            let bt = g["beat_ts"]
+            if bt == nil || bt is NSNull { return true }
+            return keptTS.contains(StoryLogic.str(bt))
+        }
+        var phone = (new["phone"] as? [String: Any]) ?? ["messages": [Any]()]
+        let allMsgs = (phone["messages"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+        phone["messages"] = allMsgs.filter { m in
+            let tt = m["turn_ts"]
+            if tt == nil || tt is NSNull { return true }
+            return keptTS.contains(StoryLogic.str(tt))
+        }
+        new["phone"] = phone
+        StoryLogic.pruneGuests(story: &new, turns: newTurns)
+        let last = newTurns.last ?? [:]
+        let lastBg = StoryLogic.str(last["bg_image"])
+        new["background_image"] = lastBg.isEmpty ? StoryLogic.str(story["background_image"]) : lastBg
+        let lastScene = StoryLogic.str(last["scene_name"])
+        new["current_scene"] = lastScene.isEmpty ? StoryLogic.str(story["current_scene"]) : lastScene
+        let lastOutfit = StoryLogic.str(last["outfit"])
+        new["current_outfit"] = lastOutfit.isEmpty ? StoryLogic.str(story["current_outfit"]) : lastOutfit
+        new["inventory"] = (last["inventory"] as? [Any])?.map { StoryLogic.str($0) } ?? inventory
+        new["skills"] = (last["skills"] as? [String: Any]) ?? skills
+        if let cal = last["calendar"] as? [String: Any] { new["calendar"] = cal }
+        StoryLogic.recomputeRelationships(story: &new)
+        let trimmedTitle = StoryLogic.str(story["title"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseTitle = trimmedTitle.isEmpty ? "Untitled" : trimmedTitle
+        new["title"] = String((baseTitle + " \u{2014} branch").prefix(60))
+        new["parent_id"] = StoryLogic.str(story["id"])
+        new["parent_title"] = baseTitle
+        new["branched_at_turn"] = keep
+        new["created"] = now
+        new["updated"] = now
+        guard saveStoryDict(new) else { return nil }
+        library?.reload()
+        library?.queueStoryPush(new)
+        return new
+    }
+
+    /// Open a story dict (e.g. a freshly created branch) as the live story and persist it.
+    func switchToStory(_ d: [String: Any]) {
+        guard !busy, !d.isEmpty else { return }
+        _ = open(d)
     }
 
     // MARK: - Virtual phone (server.py phone_reply / handle_phone)

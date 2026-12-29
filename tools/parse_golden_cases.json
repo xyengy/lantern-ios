@@ -71,7 +71,12 @@
      "day": 14,
      "hour": 23,
      "minute": 55
-    }
+    },
+    "outfit": "",
+    "event_cut": "",
+    "relationships": null,
+    "inventory": null,
+    "skills": null
    }
   },
   {
@@ -144,7 +149,12 @@
      "day": 15,
      "hour": 0,
      "minute": 5
-    }
+    },
+    "outfit": "",
+    "event_cut": "",
+    "relationships": null,
+    "inventory": null,
+    "skills": null
    }
   },
   {
@@ -217,7 +227,12 @@
      "day": 15,
      "hour": 0,
      "minute": 10
-    }
+    },
+    "outfit": "",
+    "event_cut": "",
+    "relationships": null,
+    "inventory": null,
+    "skills": null
    }
   },
   {
@@ -290,7 +305,12 @@
      "day": 15,
      "hour": 0,
      "minute": 12
-    }
+    },
+    "outfit": "",
+    "event_cut": "",
+    "relationships": null,
+    "inventory": null,
+    "skills": null
    }
   },
   {
@@ -363,7 +383,12 @@
      "day": 14,
      "hour": 23,
      "minute": 40
-    }
+    },
+    "outfit": "",
+    "event_cut": "",
+    "relationships": null,
+    "inventory": null,
+    "skills": null
    }
   }
  ]

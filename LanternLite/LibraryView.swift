@@ -27,6 +27,13 @@ struct LibraryView: View {
     @State private var comfyReady = false
     @State private var pendingDelete: StorySummary?
     @State private var confirmDeleteAll = false
+    @State private var findingPC = false
+    @State private var discoverMsg = ""
+    @State private var discoveryCandidates: [String] = []
+    @State private var exportBusyKey = ""
+    @State private var exportMsg = ""
+    @State private var exportedFile: ExportedFile?
+    @State private var importBusy = false
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var q: String { search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -89,8 +96,11 @@ struct LibraryView: View {
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json, .zip]) { result in
             importPicked(result)
+        }
+        .sheet(item: $exportedFile) { file in
+            ExportShareSheet(file: file)
         }
         .onAppear {
             if library.savedToken.isEmpty || library.syncNeedsRepair { showSyncCard = true }
@@ -351,6 +361,10 @@ struct LibraryView: View {
                         ForEach(q.isEmpty ? Array(filteredStories.dropFirst()) : filteredStories) { s in
                             storyRow(s)
                         }
+                        if !exportMsg.isEmpty {
+                            Text(exportMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         if q.isEmpty && !library.stories.isEmpty {
                             Button(role: .destructive) {
                                 confirmDeleteAll = true
@@ -516,6 +530,26 @@ struct LibraryView: View {
                     .staticGlassCircle(size: 32, tintOpacity: 0.3)
             }
             .accessibilityLabel("Export story JSON")
+            Menu {
+                Button {
+                    exportStory(s, format: "html")
+                } label: {
+                    Label("Export HTML reading copy", systemImage: "doc.richtext")
+                }
+                Button {
+                    exportStory(s, format: "pack")
+                } label: {
+                    Label("Export story pack (.zip)", systemImage: "shippingbox")
+                }
+            } label: {
+                if exportBusyKey.hasPrefix(s.id + ":") {
+                    ProgressView().controlSize(.small).frame(width: 32, height: 32)
+                } else {
+                    Image(systemName: "ellipsis").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
+                        .staticGlassCircle(size: 32, tintOpacity: 0.3)
+                }
+            }
+            .accessibilityLabel("Export story")
             Button {
                 pendingDelete = s
             } label: {
@@ -575,8 +609,12 @@ struct LibraryView: View {
                 showImporter = true
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "square.and.arrow.down").font(.footnote)
-                    Text("Import story JSON").font(.footnote.weight(.medium))
+                    if importBusy {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "square.and.arrow.down").font(.footnote)
+                    }
+                    Text(importBusy ? "Importing story pack\u{2026}" : "Import story (JSON or .zip pack)").font(.footnote.weight(.medium))
                 }
                 .foregroundStyle(.white.opacity(0.8))
                 .padding(.horizontal, 13).padding(.vertical, 8)
@@ -584,6 +622,7 @@ struct LibraryView: View {
                               shadowOpacity: 0.16, shadowRadius: 8, shadowY: 3)
             }
             .buttonStyle(PressableButtonStyle())
+            .disabled(importBusy)
             .accessibilityIdentifier("import-json")
             if !importMsg.isEmpty {
                 Text(importMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
@@ -598,11 +637,29 @@ struct LibraryView: View {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url),
-                  let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            guard let data = try? Data(contentsOf: url) else {
+                importMsg = "Couldn't read that file."
+                return
+            }
+            // ZIP magic "PK" (or a .zip extension) = story pack: unpacked and imported by the PC,
+            // which already owns the media folders and the story library.
+            let isZip = (data.count >= 2 && data[data.startIndex] == 0x50 && data[data.startIndex + 1] == 0x4B)
+                || url.pathExtension.lowercased() == "zip"
+            if isZip {
+                guard !importBusy else { return }
+                importBusy = true
+                importMsg = "Importing story pack on your PC\u{2026}"
+                Task {
+                    let r = await library.importStoryPack(data)
+                    importBusy = false
+                    importMsg = r.message
+                }
+                return
+            }
+            guard let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let id = d["id"] as? String, !id.isEmpty,
                   (d["system_prompt"] as? String)?.isEmpty == false else {
-                importMsg = "That file isn't a Lantern story JSON."
+                importMsg = "That file isn't a Lantern story JSON or story pack."
                 return
             }
             // Only a safe filename-like id, and never silently overwrite an existing saved story.
@@ -667,6 +724,44 @@ struct LibraryView: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
             }
             Button {
+                Task { await findPC() }
+            } label: {
+                HStack(spacing: 6) {
+                    if findingPC {
+                        ProgressView().tint(accent)
+                    } else {
+                        Image(systemName: "wifi")
+                    }
+                    Text(findingPC ? "Searching your Wi-Fi\u{2026}" : "Find my PC automatically").fontWeight(.semibold)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 9)
+            }
+            .buttonStyle(.bordered).tint(accent)
+            .disabled(findingPC || library.busy)
+            .accessibilityIdentifier("find-pc")
+            if !discoverMsg.isEmpty {
+                Text(discoverMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
+            }
+            if discoveryCandidates.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(discoveryCandidates, id: \.self) { url in
+                            Button {
+                                serverURL = url
+                            } label: {
+                                Text(url.replacingOccurrences(of: "http://", with: ""))
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(serverURL == url ? Color.white : Color.white.opacity(0.75))
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .background(Capsule().fill(serverURL == url ? accent.opacity(0.5) : Color.white.opacity(0.08)))
+                                    .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            Button {
                 Task {
                     await library.sync(baseURL: serverURL, passcode: passcode)
                     refreshStatus()
@@ -699,5 +794,101 @@ struct LibraryView: View {
                 .glassField(radius: 12)
                 .foregroundStyle(.white)
         }
+    }
+
+    // MARK: LAN auto-discovery + exports
+
+    /// "Find my PC automatically": UDP-broadcast discovery on the local Wi-Fi, then fill the PC
+    /// address field with the first PC that answered (extra PCs appear as pick-one chips).
+    private func findPC() async {
+        guard !findingPC else { return }
+        findingPC = true
+        discoverMsg = "Looking for Lantern on your Wi-Fi\u{2026}"
+        discoveryCandidates = []
+        let found = await library.discoverPC()
+        findingPC = false
+        discoveryCandidates = found
+        if let first = found.first {
+            serverURL = first
+            discoverMsg = found.count == 1
+                ? "Found your PC at \(first). Tap Sync from PC to pair."
+                : "Found \(found.count) Lantern PCs \u{2014} pick yours below, then tap Sync from PC."
+        } else {
+            discoverMsg = "No PC answered. Make sure Lantern is running on your PC and both are on the same Wi-Fi. If iOS asked to allow Local Network access for Lantern Lite, turn it on in Settings \u{203A} Privacy & Security \u{203A} Local Network."
+        }
+    }
+
+    /// Ask the PC for an HTML reading copy or a `.lanternpack.zip`, save it to a temp file and
+    /// present a ShareLink sheet for it.
+    private func exportStory(_ s: StorySummary, format: String) {
+        guard exportBusyKey.isEmpty else { return }
+        exportBusyKey = s.id + ":" + format
+        exportMsg = format == "html" ? "Preparing a self-contained reading copy\u{2026}" : "Packing story, images and gallery\u{2026}"
+        Task {
+            do {
+                let data = try await library.exportStory(id: s.id, format: format)
+                guard !data.isEmpty else {
+                    exportBusyKey = ""
+                    exportMsg = "Export failed: your PC sent an empty file."
+                    return
+                }
+                let isHTML = format == "html"
+                let ext = isHTML ? "html" : "lanternpack.zip"
+                let cleaned = s.title.lowercased().map { ($0.isLetter || $0.isNumber) ? $0 : "-" }
+                let slug = String(cleaned).split(separator: "-").joined(separator: "-")
+                let base = slug.isEmpty ? "story" : String(slug.prefix(40))
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lantern-exports", isDirectory: true)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let url = dir.appendingPathComponent(base + "." + ext)
+                try data.write(to: url, options: .atomic)
+                exportBusyKey = ""
+                exportMsg = ""
+                exportedFile = ExportedFile(url: url,
+                                            title: isHTML ? "HTML reading copy \u{2014} \(s.title)" : "Story pack \u{2014} \(s.title)")
+            } catch {
+                exportBusyKey = ""
+                exportMsg = "Export failed: \(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+/// A prepared export file waiting to be shared from the export sheet.
+private struct ExportedFile: Identifiable {
+    let id = UUID()
+    let url: URL
+    let title: String
+}
+
+/// Small sheet showing a ShareLink for the exported HTML / story pack file.
+private struct ExportShareSheet: View {
+    let file: ExportedFile
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                Image(systemName: file.url.pathExtension.lowercased() == "html" ? "doc.richtext" : "shippingbox")
+                    .font(.system(size: 42, weight: .semibold))
+                    .foregroundStyle(lanternAccent)
+                Text(file.title).font(.headline).multilineTextAlignment(.center)
+                Text(file.url.lastPathComponent).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                ShareLink(item: file.url) {
+                    Label("Share export", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                }
+                .buttonStyle(.borderedProminent).tint(lanternAccent).foregroundStyle(.white)
+                Spacer(minLength: 0)
+            }
+            .padding(24)
+            .navigationTitle("Export ready")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }

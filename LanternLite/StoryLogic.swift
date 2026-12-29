@@ -1,11 +1,12 @@
 import Foundation
 
 /// Port of Lantern server.py's prompt + beat-parsing + feature logic for iOS.
-/// Matches server.py: calendar, prompt v12 (SYSTEM_TEMPLATE + feature rules + build_system_prompt),
-/// run_turn message building, parse_turn, turn_to_text, dice checks, arrivals/guests, phone, status.
+/// Matches server.py: calendar, prompt v13 (SYSTEM_TEMPLATE + feature rules + story extras + build_system_prompt),
+/// run_turn message building, parse_turn, turn_to_text, dice checks, arrivals/guests, phone, status,
+/// story extras (outfit, event cut, relationships, inventory, skills), story state context and memory.
 enum StoryLogic {
 
-    static let promptVersion = 12
+    static let promptVersion = 13
     static let textMax = 3
     static let textChars = 240
     static let phoneMaxMessages = 300
@@ -505,7 +506,23 @@ enum StoryLogic {
         return blocks.joined(separator: "\n\n").replacingOccurrences(of: "{char_name}", with: cname)
     }
 
-    // MARK: - System prompt (server.py SYSTEM_TEMPLATE, PROMPT_VERSION 12)
+    /// server.py STORY_EXTRAS_RULES (always-on story extras: outfit, event cut, relationships, inventory, skills).
+    static let storyExtrasRules = """
+    STORY EXTRAS (always include these keys in the beat JSON)
+    - "outfit": current outfit of {char_name} in 1-3 words (e.g. "red raincoat", "tavern dress"). On the opening set it from the scene; otherwise keep the previous outfit when unchanged and change it only when the story has them change clothes.
+    - "event_cut": "" on normal beats. Rarely - at most once every 8-10 beats - when a beat is a truly iconic, screenshot-worthy moment (a kiss, a duel, a dramatic reveal, a striking tableau with the characters in frame), set it to a vivid one-sentence illustration brief: who is in frame, what they are doing, where, lighting and mood. The app paints it as a collectible CG. Never mention "event cut" in the story text.
+    - "relationships": list for {char_name} and any other person in the cast whose bond with the player matters: [{"name": "character name", "trust": 0-100, "affection": 0-100, "tension": 0-100, "note": "short note on how they feel about the player"}]. Start from the previous values, move them only a little per beat (about -10..+10) unless something big happens, and always send the current values for {char_name}.
+    - "inventory": the player's carried items as up to 8 short strings (e.g. "brass key", "3 silver"). Carry them over every beat; add or remove only when the story does.
+    - "skills": object of the player's notable skills with levels 1-5 (e.g. {"Lockpicking": 2, "Persuasion": 3}). Carry them over every beat and raise a skill only when the player clearly uses or learns it. A dice check's "trait" may name one of these skills.
+    Send [] / {} or "" for an extra you have nothing for.
+    """
+
+    static func extrasRules(charName: String = "the lead character") -> String {
+        let cname = charName.isEmpty ? "the lead character" : charName
+        return storyExtrasRules.replacingOccurrences(of: "{char_name}", with: cname)
+    }
+
+    // MARK: - System prompt (server.py SYSTEM_TEMPLATE, PROMPT_VERSION 13)
 
     private static let systemTemplate = """
     You are the narrator and character actor of an interactive visual novel titled "{title}".
@@ -555,7 +572,7 @@ enum StoryLogic {
     - "bg_tier": "standard" for almost everything. "advanced" only for a truly grand, epic, wide establishing shot (vast landscape, sweeping skyline, colossal architecture, battlefield, dramatic vista) and only when the scene changes; never for ordinary rooms, stalls, alleys, streets, corridors, taverns, cafes, markets, small interiors or character-focused beats.
     - "mood": {char_name}'s visible emotion in THIS beat, exactly one of: calm, happy, angry, surprised, sad. Judge it from what {char_name} says and does in the beat you just wrote. Use calm for ordinary talk or level tone; happy for warmth, relief or humour; angry for threats or confrontation; surprised for sudden shocks; sad for grief, guilt or loss. Vary it as the scene shifts instead of repeating the same mood every beat; use calm when {char_name} is not speaking or the emotion is unclear.
 
-    Reply with ONLY a JSON object with the keys: narration, player_say, speaker, dialogue, arrive, check, texts, status, calendar, choices, scene_tag, scene_name, bg_prompt, bg_tier, mood.
+    Reply with ONLY a JSON object with the keys: narration, player_say, speaker, dialogue, arrive, check, texts, status, calendar, choices, scene_tag, scene_name, bg_prompt, bg_tier, mood, outfit, event_cut, relationships, inventory, skills.
     """
 
     static func buildSystemPrompt(title: String, premise: String, charName: String, charRole: String,
@@ -566,7 +583,7 @@ enum StoryLogic {
         var role = playerRole.trimmingCharacters(in: .whitespacesAndNewlines)
         if let last = role.last, !".!?".contains(last) { role += "." }
         let playerLine = role.isEmpty ? who : "\(who) \u{2014} \(role)"
-        let rules = featureRules(features, charName: charName)
+        let rules = featureRules(features, charName: charName) + "\n\n" + extrasRules(charName: charName)
         let t = String(replace(String(tone), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespaces).prefix(80))
         var toneLine = ""
         if !t.isEmpty && !["auto", "any"].contains(t.lowercased()) {
@@ -626,7 +643,11 @@ enum StoryLogic {
         let calNote = calendarContext(cal, opening: true)
         var sys = str(story["system_prompt"])
         sys = replace(sys, pattern: "\\s+$", with: "")
-        sys += "\n\n" + calNote
+        if !calNote.isEmpty { sys += "\n\n" + calNote }
+        let stateLines = storyStateContext(story)
+        if !stateLines.isEmpty {
+            sys += "\n\n[STORY STATE - keep consistent with this]\n" + stateLines.joined(separator: "\n")
+        }
         let user = calNote + "\n" + openingInstruction(story)
         return (sys, user)
     }
@@ -740,6 +761,10 @@ enum StoryLogic {
         sys = replace(sys, pattern: "\\s+$", with: "")
         if verbatimInput { sys += "\n\n" + verbatimInputNote }
         if !calNote.isEmpty { sys += "\n\n" + calNote }
+        let stateLines = storyStateContext(story)
+        if !stateLines.isEmpty {
+            sys += "\n\n[STORY STATE - keep consistent with this]\n" + stateLines.joined(separator: "\n")
+        }
         var messages: [(String, String)] = [("system", sys)]
         let history = (story["turns"] as? [[String: Any]]) ?? []
         let keep = 24
@@ -1116,7 +1141,54 @@ enum StoryLogic {
         if baseCal == nil { baseCal = nowCalendar() }
         let cal = normalizeCalendar(obj["calendar"], prev: baseCal, allowBackwards: prev == nil) ?? baseCal!
 
-        return [
+        // story extras: outfit, event cut, relationships, inventory, skills (server.py parse_turn)
+        let cleanLine: (Any?, Int) -> String = { raw, maxLen in
+            String(replace(str(raw), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxLen))
+        }
+        let outfit = cleanLine(obj["outfit"], 40)
+        let eventCut = cleanLine(obj["event_cut"], 200)
+        // Optional fields stay nil when the model left the key out (or sent the wrong type), so
+        // applyTurnFeatures can fall back to the previous story state.
+        var relationships: [Any]? = nil
+        if let rawRels = obj["relationships"] as? [Any] {
+            var rels: [[String: Any]] = []
+            var seen = Set<String>()
+            for item in rawRels {
+                guard let r = item as? [String: Any] else { continue }
+                let nm = cleanLine(r["name"], 40)
+                if nm.isEmpty || seen.contains(nm.lowercased()) { continue }
+                seen.insert(nm.lowercased())
+                let num: (String) -> Int = { k in max(0, min(100, intVal(r[k]) ?? 0)) }
+                rels.append(["name": nm, "trust": num("trust"), "affection": num("affection"),
+                             "tension": num("tension"), "note": cleanLine(r["note"], 140)])
+            }
+            relationships = Array(rels.prefix(8))
+        }
+        var inventory: [Any]? = nil
+        if let rawInv = obj["inventory"] as? [Any] {
+            var inv: [String] = []
+            for item in rawInv {
+                let tx = cleanLine(item, 40)
+                if !tx.isEmpty && !inv.contains(tx) { inv.append(tx) }
+            }
+            inventory = Array(inv.prefix(10))
+        }
+        var skills: [String: Any]? = nil
+        if let rawSkills = obj["skills"] as? [String: Any] {
+            var sk: [String: Any] = [:]
+            var seenCount = 0
+            for (k, v) in rawSkills {
+                if seenCount >= 10 { break }
+                seenCount += 1
+                let nm = cleanLine(k, 24)
+                if nm.isEmpty { continue }
+                guard let iv = intVal(v) else { continue }
+                sk[nm] = max(0, min(5, iv))
+            }
+            skills = sk
+        }
+
+        var out: [String: Any] = [
             "narration": narration,
             "player_say": playerSay,
             "speaker": speaker,
@@ -1133,9 +1205,15 @@ enum StoryLogic {
             "texts": texts,
             "status": status,
             "calendar": cal,
+            "outfit": outfit,
+            "event_cut": eventCut,
             "player_action": NSNull(),
             "ts": Int(Date().timeIntervalSince1970),
         ]
+        if let relationships { out["relationships"] = relationships } else { out["relationships"] = NSNull() }
+        if let inventory { out["inventory"] = inventory } else { out["inventory"] = NSNull() }
+        if let skills { out["skills"] = skills } else { out["skills"] = NSNull() }
+        return out
     }
 
     // MARK: - Story feature application (server.py _apply_arrival / _apply_turn_features / _rollback)
@@ -1243,6 +1321,180 @@ enum StoryLogic {
             turn["status"] = merged
         }
         if f["dice"] != true { turn["check"] = [String: Any]() }
+
+        // --- story extras: outfit, event cut, relationships, inventory, skills (always on) ---
+        let cleanLine: (Any?, Int) -> String = { raw, maxLen in
+            String(replace(str(raw), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxLen))
+        }
+        let rawOutfit = cleanLine(turn["outfit"], 40)
+        let outfit = rawOutfit.isEmpty ? str(story["current_outfit"]) : rawOutfit
+        turn["outfit"] = outfit
+        if !outfit.isEmpty { story["current_outfit"] = outfit }
+        turn["event_cut"] = cleanLine(turn["event_cut"], 200)
+        if let rawInv = turn["inventory"] as? [Any] {
+            var inv: [String] = []
+            for item in rawInv {
+                let tx = cleanLine(item, 40)
+                if !tx.isEmpty && !inv.contains(tx) { inv.append(tx) }
+            }
+            story["inventory"] = Array(inv.prefix(10))
+        }
+        turn["inventory"] = (story["inventory"] as? [Any])?.map { str($0) } ?? [String]()
+        if let rawSkills = turn["skills"] as? [String: Any] {
+            var sk: [String: Any] = [:]
+            var seenCount = 0
+            for (k, v) in rawSkills {
+                if seenCount >= 10 { break }
+                seenCount += 1
+                let nm = cleanLine(k, 24)
+                if nm.isEmpty { continue }
+                guard let iv = intVal(v) else { continue }
+                sk[nm] = max(0, min(5, iv))
+            }
+            story["skills"] = sk
+        }
+        turn["skills"] = (story["skills"] as? [String: Any]) ?? [String: Any]()
+        let extraTurn: [String: Any]? = (turn["relationships"] as? [Any]) != nil ? turn : nil
+        if extraTurn == nil { turn["relationships"] = [Any]() }
+        recomputeRelationships(story: &story, extraTurn: extraTurn)
+    }
+
+    /// server.py _clean_relationships: sanitize + dedupe by lowercased name, capped at 8.
+    static func cleanRelationships(_ raw: Any?) -> [[String: Any]] {
+        guard let list = raw as? [Any] else { return [] }
+        var out: [[String: Any]] = []
+        var seen = Set<String>()
+        let cleanLine: (Any?, Int) -> String = { value, maxLen in
+            String(replace(str(value), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxLen))
+        }
+        for item in list {
+            guard let r = item as? [String: Any] else { continue }
+            let nm = cleanLine(r["name"], 40)
+            if nm.isEmpty || seen.contains(nm.lowercased()) { continue }
+            seen.insert(nm.lowercased())
+            let num: (String) -> Int = { k in max(0, min(100, intVal(r[k]) ?? 0)) }
+            out.append(["name": nm, "trust": num("trust"), "affection": num("affection"),
+                        "tension": num("tension"), "note": cleanLine(r["note"], 140)])
+        }
+        return Array(out.prefix(8))
+    }
+
+    /// server.py _recompute_relationships: relationships are the running merge of every beat's
+    /// entries (lead character first); undo / load / branch rebuild them from the remaining turns.
+    static func recomputeRelationships(story: inout [String: Any], extraTurn: [String: Any]? = nil) {
+        var seq = (story["turns"] as? [[String: Any]]) ?? []
+        if let extraTurn { seq.append(extraTurn) }
+        var merged: [String: [String: Any]] = [:]
+        var order: [String] = []
+        for t in seq {
+            for r in cleanRelationships(t["relationships"]) {
+                let key = str(r["name"]).lowercased()
+                if var prev = merged[key] {
+                    for (k, v) in r { prev[k] = v }
+                    merged[key] = prev
+                } else {
+                    merged[key] = r
+                    order.append(key)
+                }
+            }
+        }
+        let lead = str(story["character_name"]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let rels = order.compactMap { merged[$0] }
+        let leadRels = rels.filter { str($0["name"]).lowercased() == lead }
+        let otherRels = rels.filter { str($0["name"]).lowercased() != lead }
+        story["relationships"] = leadRels + otherRels
+    }
+
+    /// server.py _prune_guests: drop guests no remaining turn introduces any more.
+    static func pruneGuests(story: inout [String: Any], turns: [[String: Any]]) {
+        let guests = (story["guests"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+        var used = Set<String>()
+        for t in turns {
+            if let arr = t["arrive"] as? [String: Any] {
+                let gid = str(arr["id"])
+                if !gid.isEmpty { used.insert(gid) }
+            }
+        }
+        story["guests"] = guests.filter { used.contains(str($0["id"])) }
+    }
+
+    /// server.py _story_state_context: compact running state fed to the model with every beat so
+    /// a small local model stays consistent (outfit, relationships, inventory, skills, memory).
+    static func storyStateContext(_ story: [String: Any]) -> [String] {
+        var lines: [String] = []
+        let outfit = str(story["current_outfit"])
+        if !outfit.isEmpty {
+            let rawName = str(story["character_name"])
+            let cn = rawName.isEmpty ? "The lead character" : rawName
+            lines.append("\(cn)'s current outfit: \(outfit)")
+        }
+        if let rels = story["relationships"] as? [Any], !rels.isEmpty {
+            var bits: [String] = []
+            for item in rels.prefix(8) {
+                guard let r = item as? [String: Any] else { continue }
+                let name = str(r["name"])
+                if name.isEmpty { continue }
+                let trust = intVal(r["trust"]) ?? 0
+                let affection = intVal(r["affection"]) ?? 0
+                let tension = intVal(r["tension"]) ?? 0
+                let note = str(r["note"])
+                bits.append("\(name) (trust \(trust), affection \(affection), tension \(tension)\(note.isEmpty ? "" : "; " + note))")
+            }
+            if !bits.isEmpty {
+                lines.append("Relationships with the player: " + bits.joined(separator: " | "))
+            }
+        }
+        if let inv = story["inventory"] as? [Any], !inv.isEmpty {
+            let items = inv.prefix(10).map { str($0) }
+            lines.append("Player inventory: " + items.joined(separator: ", "))
+        }
+        if let skills = story["skills"] as? [String: Any], !skills.isEmpty {
+            let bits = Array(skills).sorted { $0.key < $1.key }.prefix(10).map { "\($0.key) \(str($0.value))" }
+            if !bits.isEmpty { lines.append("Player skills: " + bits.joined(separator: ", ")) }
+        }
+        let mem = (story["memory"] as? [String: Any]) ?? [:]
+        let summary = str(mem["summary"])
+        if !summary.isEmpty {
+            lines.append("Story recap so far: " + String(summary.prefix(900)))
+        }
+        for (key, label) in [("facts", "Established facts"), ("threads", "Open threads")] {
+            let raw = (mem[key] as? [Any]) ?? []
+            let vals = raw.map { str($0) }
+                .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                .prefix(6)
+                .map { String($0.prefix(160)) }
+            if !vals.isEmpty { lines.append(label + ": " + vals.joined(separator: "; ")) }
+        }
+        return lines
+    }
+
+    // MARK: - Long-story memory (server.py api_story_memory)
+
+    static let memorySystemPrompt = "You maintain a concise story bible for an interactive visual novel. Read the previous bible and the transcript, then return JSON "
+        + "with a fresh running summary (under 180 words, past tense, key events and current situation), a list of up to 8 established "
+        + "facts about the world, characters, promises, objects and places, and up to 6 open threads or unresolved tensions. Only include "
+        + "what the story actually establishes; never invent. Write names exactly as they appear."
+
+    /// server.py api_story_memory: messages asking the local model for a fresh story bible.
+    static func memoryMessages(_ story: [String: Any]) -> [(role: String, content: String)] {
+        let turns = (story["turns"] as? [[String: Any]]) ?? []
+        var lines: [String] = []
+        for t in turns.suffix(60) {
+            let tx = String(turnToText(t).replacingOccurrences(of: "\n", with: " ").prefix(520))
+            if !tx.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lines.append(tx) }
+        }
+        let cname = str(story["character_name"]).isEmpty ? "the lead character" : str(story["character_name"])
+        let pname = str(story["player_name"]).isEmpty ? "the player" : str(story["player_name"])
+        let prev = (story["memory"] as? [String: Any]) ?? [:]
+        var prevTxt = ""
+        if !prev.isEmpty {
+            let facts = ((prev["facts"] as? [Any]) ?? []).map { str($0) }.joined(separator: "; ")
+            let threads = ((prev["threads"] as? [Any]) ?? []).map { str($0) }.joined(separator: "; ")
+            prevTxt = "PREVIOUS BIBLE:\n" + str(prev["summary"]) + "\nFACTS: " + facts + "\nTHREADS: " + threads
+        }
+        let user = String(("Lead character: \(cname). Player: \(pname).\n\(prevTxt)\n\nTRANSCRIPT (oldest to newest):\n"
+            + lines.joined(separator: "\n")).prefix(14000))
+        return [(role: "system", content: memorySystemPrompt), (role: "user", content: user)]
     }
 
     static func cleanTexts(_ raw: Any?) -> [String] {
@@ -1285,6 +1537,25 @@ enum StoryLogic {
         if let pcal = normalizeCalendar(prev?["calendar"], prev: nil, allowBackwards: true) {
             story["calendar"] = pcal
         }
+        if let p = prev {
+            story["current_outfit"] = str(p["outfit"])
+        } else {
+            story["current_outfit"] = ""
+        }
+        if let p = prev, let inv = p["inventory"] as? [Any] {
+            story["inventory"] = inv.map { str($0) }
+        } else {
+            story["inventory"] = [String]()
+        }
+        if let p = prev, let sk = p["skills"] as? [String: Any] {
+            story["skills"] = sk
+        } else {
+            story["skills"] = [String: Any]()
+        }
+        var rebuilt = story
+        rebuilt["turns"] = remaining
+        recomputeRelationships(story: &rebuilt)
+        story["relationships"] = rebuilt["relationships"] ?? [Any]()
     }
 
     // MARK: - Phone reply prompt (server.py phone_reply)

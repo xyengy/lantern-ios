@@ -27,6 +27,10 @@ struct ProfileView: View {
     @AppStorage("lantern.autoAdvancedBg") private var autoAdvancedBg = true
     @AppStorage("lantern.autoCharacters") private var autoCharacters = true
     @AppStorage("lantern.showChoices") private var showChoices = false
+    @AppStorage("lantern.quickChoices") private var quickChoices = false
+    @AppStorage("lantern.weatherFx") private var weatherFx = true
+    @AppStorage("lantern.ambientAudio") private var ambientAudio = false
+    @AppStorage("lantern.readAloud") private var readAloud = false
     @AppStorage("lantern.storyColors") private var storyColors = true
     @AppStorage("lantern.bgMotion") private var bgMotion = true
     @AppStorage("lantern.liquidGlass") var liquidGlass = true
@@ -117,6 +121,8 @@ struct ProfileView: View {
         .onAppear {
             withAnimation(.easeOut(duration: 0.22)) { backdropOn = true }
             withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { cardIn = true }
+            // Keep the procedural soundscape in step with the saved setting (stops it when off).
+            AmbientSoundscape.shared.setEnabled(ambientAudio, weather: library.currentWeatherText)
             loadPersonas()
             if !ioLoaded {
                 ioLoaded = true
@@ -784,6 +790,13 @@ struct ProfileView: View {
             toggleRow("Auto high-detail backgrounds", "Complex scenes get an extra 1.5\u{00D7} hi-res refine pass (slower, sharper)", isOn: $autoAdvancedBg)
             toggleRow("Show full-body character", "Generate and display the character sprite over the scene", isOn: $autoCharacters)
             toggleRow("Multiple-choice buttons", "Show 2-4 suggested actions after each beat. Off = simply type what you do (default)", isOn: $showChoices)
+            toggleRow("Quick! two-button choices", "Show just two big choices per beat, with the rest one tap away (needs multiple-choice buttons)", isOn: $quickChoices)
+            toggleRow("Weather & time-of-day look", "Scene light shifts with the story clock; rain, snow, fog and fireflies drift over the backdrop", isOn: $weatherFx)
+            toggleRow("Ambient soundscape", "Procedural wind, room tone, rain or snow hush made on your phone \u{2014} no audio files", isOn: $ambientAudio)
+                .onChange(of: ambientAudio) { _, on in
+                    AmbientSoundscape.shared.setEnabled(on, weather: library.currentWeatherText)
+                }
+            toggleRow("Read aloud", "Your device\u{2019}s local voice reads new dialogue and narration (fully offline)", isOn: $readAloud)
             toggleRow("AI input assist", "Let the AI turn what you type into a natural spoken line. Off = your words are used exactly as you wrote them (default)", isOn: $inputAssist)
             modelManager
         }
@@ -1381,16 +1394,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 4.32" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 4.33" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.32 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.33 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.32")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.33")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1519,6 +1532,10 @@ struct ProfileView: View {
         p["autoAdvancedBg"] = autoAdvancedBg
         p["autoCharacter"] = autoCharacters
         p["showChoices"] = showChoices
+        p["quickChoices"] = quickChoices
+        p["weatherFx"] = weatherFx
+        p["ambientAudio"] = ambientAudio
+        p["readAloud"] = readAloud
         p["storyColors"] = storyColors
         p["bgMotion"] = bgMotion
         p["imageModel"] = ["unet": selUnet, "clip": selClip, "vae": selVae]
@@ -1543,6 +1560,11 @@ struct ProfileView: View {
         autoAdvancedBg = true
         autoCharacters = true
         showChoices = false
+        quickChoices = false
+        weatherFx = true
+        ambientAudio = false
+        readAloud = false
+        AmbientSoundscape.shared.setEnabled(false, weather: library.currentWeatherText)
         storyColors = true
         bgMotion = true
         liquidGlass = true

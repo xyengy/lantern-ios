@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import AVFoundation
 
 // MARK: - Story screen — visual port of the PC in-game screen (screenshot 4)
 
@@ -37,6 +38,18 @@ struct StoryScreenView: View {
     @State private var showMenu = false
     @StateObject private var inputHandle = ComposerFieldHandle()
     @State private var inputFocused = false
+    // Zeta-style extras: quick choices, event cut lightbox, gallery, character sheet, timeline, read-aloud.
+    @State private var quickExpanded = false
+    @State private var lightbox: LightboxItem?
+    @State private var showGallery = false
+    @State private var showSheet = false
+    @State private var showTimeline = false
+    @State private var outfitRequests: Set<String> = []
+    @State private var cutInflight: Set<String> = []
+    @State private var memoryBusy = false
+    @State private var spokenToken = ""
+    @State private var cutCheckedToken = ""
+    @StateObject private var speaker = StorySpeaker()
 
     @AppStorage("lantern.theme") private var theme = "glass"
     @AppStorage("lantern.mood") private var backdropMood = "dusk"
@@ -51,6 +64,9 @@ struct StoryScreenView: View {
     @AppStorage("lantern.autoCharacters") private var autoCharacters = true
     @AppStorage("lantern.showChoices") private var showChoices = false
     @AppStorage("lantern.storyColors") private var storyColors = true
+    @AppStorage("lantern.quickChoices") private var quickChoices = false
+    @AppStorage("lantern.weatherFx") private var weatherFx = true
+    @AppStorage("lantern.readAloud") private var readAloud = false
 
     private var accent: Color {
         // "Stories recolour the interface": each story's accent wins while that option is on.
@@ -145,11 +161,34 @@ struct StoryScreenView: View {
         }
         return base
     }
+    /// Current outfit of the lead character (Zeta-style outfits): the player's live value, else the story field.
+    private var currentOutfit: String {
+        let live = player.currentOutfit.trimmingCharacters(in: .whitespacesAndNewlines)
+        return live.isEmpty ? storyString(player.story["current_outfit"]).trimmingCharacters(in: .whitespacesAndNewlines) : live
+    }
+    /// Painted slot for an outfit: story["character_outfits"][outfit] (case-insensitive key fallback).
+    private func outfitSlot(_ outfit: String) -> [String: Any]? {
+        let key = outfit.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, let slots = player.story["character_outfits"] as? [String: Any] else { return nil }
+        if let slot = slots[key] as? [String: Any] { return slot }
+        let low = key.lowercased()
+        if let hit = slots.keys.first(where: { $0.lowercased() == low }), let slot = slots[hit] as? [String: Any] { return slot }
+        return nil
+    }
+    private func outfitImages(_ outfit: String) -> [String: Any]? {
+        guard let imgs = outfitSlot(outfit)?["images"] as? [String: Any], !imgs.isEmpty else { return nil }
+        return imgs
+    }
+    /// Lead sprites for a mood: the current outfit's painted slot when present, else character_images.
+    private func leadMoodImages() -> [String: Any] {
+        if let o = outfitImages(currentOutfit) { return o }
+        return (player.story["character_images"] as? [String: Any]) ?? [:]
+    }
     private var stageArt: StageArt {
         guard autoCharacters, let beat = player.beat else { return StageArt() }
         _ = images.version
         let mood = storyString(beat["mood"]).isEmpty ? "calm" : storyString(beat["mood"])
-        let leadImgs = (player.story["character_images"] as? [String: Any]) ?? [:]
+        let leadImgs = leadMoodImages()
         let leadRef = stageRef(leadImgs, base: storyString(player.story["character_image"]), mood: mood)
         let lead = ImageStore.uiImage(ref: leadRef, maxPixel: 900)
         // PC `syncGuestStage`: the guest speaking, or whoever just walked in on this beat.
@@ -176,7 +215,7 @@ struct StoryScreenView: View {
 
     private var refreshKey: String {
         let b = player.beat
-        return "\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(images.version)|\(StoryLogic.str(b?["speaker"]))|\(StoryLogic.str(b?["mood"]))|\(autoBackgrounds)|\(autoCharacters)"
+        return "\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(images.version)|\(StoryLogic.str(b?["speaker"]))|\(StoryLogic.str(b?["mood"]))|\(autoBackgrounds)|\(autoCharacters)|\(currentOutfit)"
     }
     /// Sprite entrance key: beat/speaker/mood only — NOT images.version, so downloading or
     /// repainting any image never replays the sprite rise-in while the reader is on the beat.
@@ -283,6 +322,156 @@ struct StoryScreenView: View {
         return a
     }
 
+    // MARK: Zeta-style extras helpers (atmosphere, outfit paint, event cuts, recap, read-aloud)
+
+    /// Story calendar hour as a fraction (falls back to the real clock like the PC does).
+    private var storyHour: Double {
+        if let dt = StoryLogic.calendarDate(player.calendar) {
+            let c = Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: dt)
+            return Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60.0
+        }
+        let c = Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: Date())
+        return Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60.0
+    }
+    private var atmospherePhase: AtmospherePhase {
+        let h = storyHour
+        if h >= 5 && h < 7.5 { return .dawn }
+        if h >= 7.5 && h < 17 { return .day }
+        if h >= 17 && h < 20.5 { return .dusk }
+        return .night
+    }
+    private var atmosphereWeather: WeatherKind {
+        var text = ""
+        if let b = viewedBeat, let st = b["status"] as? [String: Any], !st.isEmpty {
+            text = storyString(st["weather"])
+            if text.isEmpty { text = storyString(st["forecast"]) }
+        }
+        if text.isEmpty {
+            let st = player.status
+            let w = st["weather"] ?? ""
+            text = w.isEmpty ? (st["forecast"] ?? "") : w
+        }
+        let kind = WeatherKind.from(text)
+        // Clear night skies get the PC's default firefly drift.
+        if kind == .none && atmospherePhase == .night { return .firefly }
+        return kind
+    }
+    private var outfitPaintKey: String {
+        let b = player.beat
+        return "\(player.storyID)|\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(storyString(b?["outfit"]))|\(currentOutfit)|\(images.version)|\(autoCharacters)"
+    }
+    /// Paint the lead's new outfit once per beat when the beat changes clothes and no slot exists yet.
+    private func ensureOutfitPainted() async {
+        guard autoCharacters, let beat = player.beat else { return }
+        let outfit = storyString(beat["outfit"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !outfit.isEmpty, outfit.lowercased() == currentOutfit.lowercased() else { return }
+        if outfitImages(currentOutfit) != nil { return }
+        guard ImageStore.shared.canPaint else { return }
+        let sid = player.storyID
+        let key = "\(sid)|\(outfit.lowercased())"
+        guard !outfitRequests.contains(key) else { return }
+        outfitRequests.insert(key)
+        defer { outfitRequests.remove(key) }
+        let mood = storyString(beat["mood"]).isEmpty ? "calm" : storyString(beat["mood"])
+        let res = await ImageStore.shared.paintCharacter(
+            storyID: sid, mood: mood, guestID: nil, force: false,
+            draftName: storyString(player.story["character_name"]), draftRole: storyString(player.story["character_role"]),
+            draftLook: storyString(player.story["character_look"]), draftStyleID: storyString(player.story["art_style_id"]),
+            allowDraft: false, outfit: outfit)
+        guard player.storyID == sid, let res else { return }
+        applyPaintedOutfit(player, url: res.url, mood: mood, outfit: outfit, serverStory: res.story)
+    }
+    /// Caption/ref for the "✦ Event cut" chip: the viewed beat's cut, else the newest cut in the story.
+    private var eventCutForChip: (ref: String, caption: String)? {
+        var hit: [String: Any]?
+        if let b = viewedBeat, !storyString(b["event_cut_image"]).isEmpty { hit = b }
+        if hit == nil { hit = player.turns.last(where: { !storyString($0["event_cut_image"]).isEmpty }) }
+        guard let t = hit else { return nil }
+        let ref = storyString(t["event_cut_image"])
+        let g = player.gallery.first(where: { storyString($0["image"]) == ref })
+        let desc = storyString(g?["description"])
+        let title = storyString(g?["title"])
+        let cap = !desc.isEmpty ? desc : (!title.isEmpty ? title : storyString(t["event_cut"]))
+        return (ref, cap)
+    }
+    private func speechText(for beat: [String: Any]) -> String {
+        let narr = storyString(beat["narration"]).replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "*", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let dlg = storyString(beat["dialogue"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        var who = storyString(beat["speaker"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if who.isEmpty { who = storyString(player.story["character_name"]).trimmingCharacters(in: .whitespacesAndNewlines) }
+        var parts: [String] = []
+        if !narr.isEmpty { parts.append(narr) }
+        if !dlg.isEmpty {
+            let lead = (who.isEmpty || who.lowercased() == "narrator") ? "" : who + " says: "
+            parts.append(lead + dlg)
+        }
+        return parts.joined(separator: ". ")
+    }
+    /// Identifies the live beat for once-per-beat side effects (new turn, undo, open, load save).
+    private var liveBeatToken: String { "\(player.beatSeq)|\(beatStamp)" }
+    /// Speak the newest live beat with the on-device voice (AVSpeechSynthesizer, no network).
+    private func speakBeatIfEnabled() {
+        guard readAloud, histIndex == nil, let b = player.beat else { return }
+        let token = liveBeatToken
+        guard spokenToken != token else { return }
+        spokenToken = token
+        let text = speechText(for: b)
+        guard !text.isEmpty else { return }
+        speaker.speak(text)
+    }
+    /// After a new beat with an event-cut description, ask the PC to paint it (once per beat).
+    private func maybePaintEventCut() {
+        guard autoBackgrounds, player.beat != nil else { return }
+        let token = liveBeatToken
+        guard cutCheckedToken != token else { return }
+        cutCheckedToken = token
+        guard let beat = player.beat else { return }
+        let cut = storyString(beat["event_cut"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cut.isEmpty, storyString(beat["event_cut_image"]).isEmpty else { return }
+        guard ImageStore.shared.canPaint else { return }
+        let sid = player.storyID
+        let ts = StoryLogic.intVal(beat["ts"]) ?? 0
+        let key = "\(sid)|\(ts)"
+        guard !cutInflight.contains(key) else { return }
+        cutInflight.insert(key)
+        Task { @MainActor in
+            defer { cutInflight.remove(key) }
+            guard let res = await ImageStore.shared.requestEventCut(storyID: sid, turnTS: ts) else { return }
+            guard player.storyID == sid else { return }
+            player.addEventCutImage(turnTs: String(ts), url: res.url, description: cut)
+            // The PC also returns the fresh gallery; merge it in case the player didn't carry it.
+            if let g = res.gallery, !g.isEmpty {
+                var updated = player.story
+                var gallery = (updated["gallery"] as? [[String: Any]]) ?? []
+                let before = gallery.count
+                for item in g where !gallery.contains(where: { storyString($0["image"]) == storyString(item["image"]) }) {
+                    gallery.append(item)
+                }
+                if gallery.count != before {
+                    updated["gallery"] = gallery
+                    player.applyStoryEdit(updated)
+                }
+            }
+            player.save()
+        }
+    }
+    /// Long-story recap: refresh in the background every 8 beats when the PC is reachable.
+    private func maybeAutoMemory() {
+        guard !memoryBusy, player.turns.count >= 8 else { return }
+        let at = StoryLogic.intVal(player.memory?["at_turn"]) ?? 0
+        guard player.turns.count - at >= 8 else { return }
+        guard ImageStore.shared.canPaint else { return }
+        let sid = player.storyID
+        memoryBusy = true
+        Task { @MainActor in
+            defer { memoryBusy = false }
+            let res = await ImageStore.shared.storyMemory(storyID: sid)
+            guard player.storyID == sid, let mem = res.memory else { return }
+            player.applyMemory(mem)
+        }
+    }
+
     var body: some View {
         GeometryReader { geo in
             ZStack {
@@ -292,6 +481,25 @@ struct StoryScreenView: View {
                     topBar
                     // Windows keeps the calendar/status HUD visible while the player types.
                     calendarAndStatus
+                    if let cut = eventCutForChip {
+                        Button {
+                            lightbox = LightboxItem(ref: cut.ref, caption: cut.caption)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text("\u{2726}").font(.caption)
+                                Text("Event cut").font(.caption.weight(.semibold))
+                            }
+                            .foregroundStyle(.white.opacity(0.95))
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .glassCapsule(tint: accent, tintOpacity: 0.30, border: accent.opacity(0.45),
+                                          shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                        .padding(.horizontal, 14).padding(.top, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("event-cut-chip")
+                        .accessibilityLabel("Event cut")
+                    }
                     if !busyLine.isEmpty { paintingPill.padding(.horizontal, 14).padding(.top, 6) }
                     if sceneCardVisible && !inputFocused {
                         VStack(alignment: .leading, spacing: 2) {
@@ -346,22 +554,37 @@ struct StoryScreenView: View {
             director.refresh(player: player, beat: player.beat,
                              allowBackground: autoBackgrounds, allowCharacter: autoCharacters)
         }
+        .task(id: outfitPaintKey) { await ensureOutfitPainted() }
         .onAppear {
             playStageIn()
             loadPhoneSeen()
             announceScene(beatStamp)
+            speakBeatIfEnabled()
         }
         .onChange(of: stageKey) { _, _ in playStageIn() }
         .onChange(of: player.beatSeq) { _, _ in
             if histIndex != nil { histIndex = nil }
             bubblePage = 0
+            quickExpanded = false
+            speakBeatIfEnabled()
+            maybePaintEventCut()
+            maybeAutoMemory()
         }
+        .onChange(of: readAloud) { _, on in
+            if !on { speaker.stop() }
+        }
+        .onDisappear { speaker.stop() }
         .onChange(of: beatStamp) { _, stamp in
             announceScene(stamp)
             pendingTyped = nil
             // A new/undone live beat always returns the reader to "Latest" in normal mode.
             if histIndex != nil { histIndex = nil }
             bubblePage = 0
+            quickExpanded = false
+            // A freshly written / undone / regenerated live beat (beatSeq only covers open + load save).
+            speakBeatIfEnabled()
+            maybePaintEventCut()
+            maybeAutoMemory()
         }
         .onChange(of: player.error) { _, err in
             // A failed send restores the typed line so it doesn't have to be retyped.
@@ -378,6 +601,12 @@ struct StoryScreenView: View {
         .sheet(isPresented: $showSettings) { StorySettingsView(player: player, runner: runner, inStory: $inStory).noImplicitAnimations().glassSheet() }
         .sheet(isPresented: $showScene) { SceneSettingsView(player: player, library: library).noImplicitAnimations().glassSheet() }
         .sheet(isPresented: $showMenu) { gameMenu.noImplicitAnimations().glassSheet() }
+        .sheet(isPresented: $showGallery) { GallerySheetView(player: player).noImplicitAnimations().glassSheet() }
+        .sheet(isPresented: $showSheet) { CharacterSheetView(player: player).noImplicitAnimations().glassSheet() }
+        .sheet(isPresented: $showTimeline) { TimelineSheetView(player: player).noImplicitAnimations().glassSheet() }
+        .fullScreenCover(item: $lightbox) { item in
+            CutLightboxView(item: item).noImplicitAnimations()
+        }
     }
 
     // MARK: Backdrop
@@ -394,6 +623,13 @@ struct StoryScreenView: View {
                 .ignoresSafeArea()
                 LinearGradient(colors: [Color.black.opacity(0.42), Color.black.opacity(0.05), Color.black.opacity(0.12), Color.black.opacity(0.62)],
                                startPoint: .top, endPoint: .bottom)
+            }
+            // Zeta-style atmosphere: time-of-day tint + procedural weather (profile `weatherFx`).
+            if weatherFx {
+                AtmosphereOverlay(phase: atmospherePhase, weather: atmosphereWeather,
+                                  animate: bgMotion && !reduceMotion)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
         // Full-bleed: the palette/background must paint under the home-indicator safe area too,
@@ -449,6 +685,7 @@ struct StoryScreenView: View {
     /// Leave the story with a zoom + fade (ContentView animates the start screen back in).
     private func closeStory() {
         inputFocused = false
+        speaker.stop()
         withAnimation(.easeInOut(duration: 0.36)) { inStory = false }
     }
 
@@ -611,7 +848,11 @@ struct StoryScreenView: View {
         if let beat = viewedBeat {
             let live = histIndex == nil
             if live, choicesModeActive, let choices = beat["choices"] as? [String], !choices.isEmpty {
-                choicesView(choices)
+                if quickChoices && choices.count >= 2 && !quickExpanded {
+                    quickChoicesView(choices)
+                } else {
+                    choicesView(choices)
+                }
             }
             boxView(beat, instant: !live)
             if live && hasPending && !player.busy {
@@ -666,6 +907,59 @@ struct StoryScreenView: View {
                 .buttonStyle(PressableButtonStyle())
                 .disabled(busyNow)
                 .appearRise(delay: Double(item.offset) * 0.05)
+            }
+        }
+    }
+
+    /// Quick! two-button mode (profile `quickChoices`): the first two choices become two large
+    /// buttons; "More choices (N)" reveals the standard numbered list. The composer below stays.
+    private func quickChoicesView(_ choices: [String]) -> some View {
+        let picks = Array(choices.prefix(2))
+        return VStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(Array(picks.enumerated()), id: \.offset) { item in
+                    Button {
+                        actionText = ""
+                        inputFocused = false
+                        player.sendAction(item.element, using: runner, isChoice: true)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("\(item.offset + 1)")
+                                .font(.caption.weight(.bold)).foregroundStyle(accent)
+                                .frame(width: 22, height: 22)
+                                .background(Circle().fill(accent.opacity(0.2)))
+                                .overlay(Circle().stroke(accent.opacity(0.4), lineWidth: 1))
+                            Text(item.element)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.94))
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(5)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
+                        .glassSurface(radius: 16, tint: accent, tintOpacity: 0.16, border: accent.opacity(0.30),
+                                      shadowOpacity: 0.24, shadowRadius: 12, shadowY: 6, topHighlight: true)
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .disabled(busyNow)
+                    .accessibilityIdentifier("quick-choice-\(item.offset + 1)")
+                    .appearRise(delay: Double(item.offset) * 0.05)
+                }
+            }
+            if choices.count > 2 {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { quickExpanded = true }
+                } label: {
+                    Text("More choices (\(choices.count - 2))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.78))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .glassCapsule(tintOpacity: 0.32, border: Color.white.opacity(0.09),
+                                      shadowOpacity: 0.14, shadowRadius: 8, shadowY: 3)
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("quick-more")
             }
         }
     }
@@ -980,7 +1274,7 @@ struct StoryScreenView: View {
         let mood = storyString(beat["mood"]).isEmpty ? "calm" : storyString(beat["mood"])
         let leadName = storyString(player.story["character_name"]).lowercased()
         if sp == leadName {
-            let imgs = (player.story["character_images"] as? [String: Any]) ?? [:]
+            let imgs = leadMoodImages()
             let ref = stageRef(imgs, base: storyString(player.story["character_image"]), mood: mood)
             return ImageStore.uiImage(ref: ref, maxPixel: 140)
         }
@@ -1350,6 +1644,9 @@ struct StoryScreenView: View {
                 menuRow("bookmark.fill", "Save points", "\(player.saves.count) of \(StoryLogic.saveLimit) used", id: "menu-saves") { showMenu = false; showSaves = true }
                 menuRow("slider.horizontal.3", "Story settings", "Title, features, input assist, start over", id: "menu-settings") { showMenu = false; showSettings = true }
                 menuRow("photo.on.rectangle.angled", "Scene, style & character", "Redo background, high-detail, repaint character", id: "menu-scene") { showMenu = false; showScene = true }
+                menuRow("person.text.rectangle", "Character sheet", "Outfit, inventory, skills, bonds, recap", id: "menu-sheet") { showMenu = false; showSheet = true }
+                menuRow("photo.stack", "Gallery", "\(player.gallery.count) event cut\(player.gallery.count == 1 ? "" : "s") collected", id: "menu-gallery") { showMenu = false; showGallery = true }
+                menuRow("clock.arrow.circlepath", "Timeline", "Rewind & branch from any beat", id: "menu-timeline") { showMenu = false; showTimeline = true }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 18)
@@ -1380,6 +1677,802 @@ struct StoryScreenView: View {
     }
 
 
+}
+
+// MARK: - Zeta-style extras (atmosphere, lightbox, gallery, character sheet, timeline, read-aloud)
+
+/// One image shown in the full-screen event-cut lightbox.
+struct LightboxItem: Identifiable {
+    let id = UUID()
+    let ref: String
+    let caption: String
+}
+
+/// Full-screen viewer for an event-cut illustration (PC #modal-cutview): black canvas, close button,
+/// caption card at the bottom. Loads from the phone cache, downloading from the PC when missing.
+struct CutLightboxView: View {
+    let item: LightboxItem
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(edges: .bottom)
+            } else if failed {
+                VStack(spacing: 8) {
+                    Image(systemName: "photo").font(.largeTitle).foregroundStyle(.white.opacity(0.45))
+                    Text("This illustration isn't on your phone yet. Connect to your PC to fetch it.")
+                        .font(.caption).foregroundStyle(.white.opacity(0.65))
+                        .multilineTextAlignment(.center).padding(.horizontal, 30)
+                }
+            } else {
+                ProgressView().tint(.white)
+            }
+            VStack {
+                HStack {
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.92))
+                            .frame(width: 38, height: 38)
+                            .background(Circle().fill(Color.black.opacity(0.55)))
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityLabel("Close")
+                    .accessibilityIdentifier("cutview-close")
+                }
+                .padding(.horizontal, 16).padding(.top, 8)
+                Spacer()
+                if !item.caption.isEmpty {
+                    Text(item.caption)
+                        .font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.92))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .glassSurface(radius: 16, tint: Color.black, tintOpacity: 0.45,
+                                      border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 12, shadowY: 6)
+                        .padding(.horizontal, 16).padding(.bottom, 24)
+                }
+            }
+        }
+        .task(id: item.ref) {
+            if let img = await ImageStore.shared.fetchImage(ref: item.ref, maxPixel: 1600) {
+                image = img
+            } else {
+                failed = true
+            }
+        }
+    }
+}
+
+/// Event-cut gallery (PC #modal-gallery): newest first, two columns, tap for the lightbox.
+struct GallerySheetView: View {
+    @ObservedObject var player: StoryPlayer
+    @Environment(\.dismiss) private var dismiss
+    @State private var lightbox: LightboxItem?
+
+    private var items: [[String: Any]] {
+        Array(player.gallery.filter { !storyString($0["image"]).isEmpty }.reversed())
+    }
+    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                GlassSheetBackdrop()
+                ScrollView {
+                    if items.isEmpty {
+                        VStack(spacing: 10) {
+                            Image(systemName: "photo.stack").font(.largeTitle).foregroundStyle(.white.opacity(0.35))
+                            Text("No event cuts yet. When a beat is truly iconic, Lantern paints it as a collectible illustration that appears here.")
+                                .font(.footnote).foregroundStyle(.white.opacity(0.55))
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(.horizontal, 30).padding(.top, 60)
+                    } else {
+                        LazyVGrid(columns: columns, spacing: 10) {
+                            ForEach(Array(items.enumerated()), id: \.offset) { item in
+                                galleryCard(item.element)
+                            }
+                        }
+                        .padding(16)
+                    }
+                }
+            }
+            .navigationTitle("Gallery")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("sheet-done") }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .fullScreenCover(item: $lightbox) { item in CutLightboxView(item: item).noImplicitAnimations() }
+    }
+
+    private func galleryCard(_ g: [String: Any]) -> some View {
+        let ref = storyString(g["image"])
+        let title = storyString(g["title"]).isEmpty ? "Event cut" : storyString(g["title"])
+        let desc = storyString(g["description"])
+        return Button {
+            lightbox = LightboxItem(ref: ref, caption: desc.isEmpty ? title : desc)
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                GalleryThumb(ref: ref)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 110)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                Text(title)
+                    .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .innerCard(radius: 14)
+        }
+        .buttonStyle(PressableButtonStyle())
+        .accessibilityIdentifier("gallery-item")
+    }
+}
+
+/// Async thumbnail for a gallery "/media/..." ref: cached local decode first, PC download otherwise.
+private struct GalleryThumb: View {
+    let ref: String
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    Color.white.opacity(0.05)
+                    Image(systemName: "photo").font(.title3).foregroundStyle(.white.opacity(0.3))
+                }
+            }
+        }
+        .task(id: ref) {
+            if image == nil { image = await ImageStore.shared.fetchImage(ref: ref, maxPixel: 520) }
+        }
+    }
+}
+
+/// Simple wrapping layout for inventory / skill chips (no external layout dependency).
+struct SheetFlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxW = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > maxW {
+                x = 0; y += rowH + spacing; rowH = 0
+            }
+            x += s.width + spacing
+            rowH = max(rowH, s.height)
+        }
+        return CGSize(width: proposal.width ?? max(0, x - spacing), height: y + rowH)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let maxW = bounds.width
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > maxW {
+                x = 0; y += rowH + spacing; rowH = 0
+            }
+            v.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), anchor: .topLeading,
+                    proposal: ProposedViewSize(width: s.width, height: s.height))
+            x += s.width + spacing
+            rowH = max(rowH, s.height)
+        }
+    }
+}
+
+/// Character sheet (PC #modal-sheet): outfit, inventory chips, skill pips, relationship bars and the
+/// story recap ("story bible") with a Refresh/Write button that calls the PC's /api/story/memory.
+struct CharacterSheetView: View {
+    @ObservedObject var player: StoryPlayer
+    @Environment(\.dismiss) private var dismiss
+    @State private var recapBusy = false
+    @State private var recapNote = ""
+    @State private var recapError = ""
+
+    private var story: [String: Any] { player.story }
+    private var accent: Color {
+        let s = storyString(story["accent"])
+        return s.hasPrefix("#") ? Color(hex: s) : lanternAccent
+    }
+    private var outfit: String {
+        let live = player.currentOutfit.trimmingCharacters(in: .whitespacesAndNewlines)
+        return live.isEmpty ? storyString(story["current_outfit"]).trimmingCharacters(in: .whitespacesAndNewlines) : live
+    }
+    private var inventory: [String] {
+        ((story["inventory"] as? [Any]) ?? []).map { storyString($0).trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+    private var skillRows: [(name: String, level: Int)] {
+        let sk = (story["skills"] as? [String: Any]) ?? [:]
+        return sk.keys.sorted().map { k in (k, max(0, min(5, StoryLogic.intVal(sk[k]) ?? 0))) }
+    }
+    private var memory: [String: Any]? { player.memory }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                GlassSheetBackdrop()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        heroCard
+                        section("INVENTORY") {
+                            if inventory.isEmpty {
+                                emptyNote("Nothing noted yet \u{2014} items appear as the story gives or takes them.")
+                            } else {
+                                SheetFlowLayout(spacing: 6) {
+                                    ForEach(Array(inventory.enumerated()), id: \.offset) { item in
+                                        Text(item.element)
+                                            .font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.9))
+                                            .padding(.horizontal, 10).padding(.vertical, 6)
+                                            .glassCapsule(tint: accent, tintOpacity: 0.16, border: accent.opacity(0.30),
+                                                          shadowOpacity: 0, shadowRadius: 0, shadowY: 0)
+                                    }
+                                }
+                            }
+                        }
+                        section("SKILLS") {
+                            if skillRows.isEmpty {
+                                emptyNote("Skills appear when your character uses or learns them. Dice checks can call on them.")
+                            } else {
+                                SheetFlowLayout(spacing: 6) {
+                                    ForEach(Array(skillRows.enumerated()), id: \.offset) { item in
+                                        skillChip(name: item.element.name, level: item.element.level)
+                                    }
+                                }
+                            }
+                        }
+                        section("RELATIONSHIPS") {
+                            if player.relationships.isEmpty {
+                                emptyNote("Bonds form as you play \u{2014} trust, affection and tension with the people who matter.")
+                            } else {
+                                ForEach(Array(player.relationships.enumerated()), id: \.offset) { item in
+                                    relationshipCard(item.element)
+                                }
+                            }
+                        }
+                        recapSection
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("Character sheet")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("sheet-done") }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var heroCard: some View {
+        let name = storyString(story["character_name"]).isEmpty ? "Your character" : storyString(story["character_name"])
+        let role = storyString(story["character_role"])
+        let scene = storyString(story["current_scene"])
+        let sub = [role, scene].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+        return HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.title3.weight(.bold)).foregroundStyle(.white)
+                Text(sub.isEmpty ? "Lead character" : sub)
+                    .font(.caption).foregroundStyle(.white.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            if !outfit.isEmpty {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("NOW WEARING").font(.system(size: 9, weight: .bold)).tracking(0.6).foregroundStyle(accent.opacity(0.9))
+                    Text(outfit).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.92))
+                        .multilineTextAlignment(.trailing).lineLimit(2)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .glassCapsule(tint: accent, tintOpacity: 0.16, border: accent.opacity(0.30), shadowOpacity: 0, shadowRadius: 0, shadowY: 0)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassSurface(radius: 18, tintOpacity: 0.5, border: Color.white.opacity(0.10),
+                      shadowOpacity: 0.24, shadowRadius: 16, shadowY: 8, topHighlight: true)
+    }
+
+    private func section<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(label).font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
+            content()
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .innerCard(radius: 16)
+    }
+
+    private func emptyNote(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.white.opacity(0.5))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func skillChip(name: String, level: Int) -> some View {
+        HStack(spacing: 6) {
+            Text(name).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
+            HStack(spacing: 3) {
+                ForEach(1...5, id: \.self) { i in
+                    Circle()
+                        .fill(i <= level ? accent : Color.white.opacity(0.16))
+                        .frame(width: 6, height: 6)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Level \(level) of 5")
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .glassCapsule(tintOpacity: 0.34, border: Color.white.opacity(0.09), shadowOpacity: 0, shadowRadius: 0, shadowY: 0)
+    }
+
+    private func relationshipCard(_ r: [String: Any]) -> some View {
+        let name = storyString(r["name"])
+        let note = storyString(r["note"])
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(name.isEmpty ? "Someone" : name).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                if !note.isEmpty {
+                    Text(note).font(.caption2).foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            relBar("Trust", value: StoryLogic.intVal(r["trust"]) ?? 0, color: Color(red: 0.45, green: 0.82, blue: 0.62))
+            relBar("Affection", value: StoryLogic.intVal(r["affection"]) ?? 0, color: Color(red: 0.95, green: 0.55, blue: 0.68))
+            relBar("Tension", value: StoryLogic.intVal(r["tension"]) ?? 0, color: Color(red: 0.98, green: 0.62, blue: 0.32))
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.045)))
+    }
+
+    private func relBar(_ label: String, value: Int, color: Color) -> some View {
+        let v = max(0, min(100, value))
+        return HStack(spacing: 8) {
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.65)).frame(width: 58, alignment: .leading)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.08))
+                    Capsule().fill(color).frame(width: max(0, g.size.width * CGFloat(v) / 100.0))
+                }
+            }
+            .frame(height: 6)
+            Text("\(v)").font(.caption2.weight(.bold)).monospacedDigit().foregroundStyle(.white.opacity(0.8)).frame(width: 26, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var recapSection: some View {
+        let mem = memory
+        let summary = storyString(mem?["summary"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let facts = ((mem?["facts"] as? [Any]) ?? []).map { storyString($0) }.filter { !$0.isEmpty }
+        let threads = ((mem?["threads"] as? [Any]) ?? []).map { storyString($0) }.filter { !$0.isEmpty }
+        let atTurn = StoryLogic.intVal(mem?["at_turn"]) ?? 0
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("STORY RECAP").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
+                Spacer()
+                Button {
+                    refreshRecap()
+                } label: {
+                    HStack(spacing: 5) {
+                        if recapBusy { ProgressView().controlSize(.mini).tint(accent) }
+                        Text(recapBusy ? "Writing recap\u{2026}" : (mem == nil ? "Write recap" : "Refresh recap"))
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(accent)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Capsule().fill(accent.opacity(0.16)))
+                    .overlay(Capsule().strokeBorder(accent.opacity(0.32), lineWidth: 1))
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(recapBusy)
+                .accessibilityIdentifier("sheet-refresh-memory")
+            }
+            if !summary.isEmpty {
+                Text(summary).font(.footnote).foregroundStyle(.white.opacity(0.86)).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !facts.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(facts.enumerated()), id: \.offset) { item in
+                            recapBullet("Fact", item.element)
+                        }
+                    }
+                }
+                if !threads.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(threads.enumerated()), id: \.offset) { item in
+                            recapBullet("Open thread", item.element)
+                        }
+                    }
+                }
+                Text("\(atTurn > 0 ? "Updated after beat \(atTurn)" : "Recap") \u{00B7} used automatically to keep long stories consistent")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.45))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                emptyNote("No recap yet. Lantern writes a story bible every 8 beats (and whenever you tap \u{201C}Write recap\u{201D}) and feeds it back to the model so long stories stay consistent.")
+            }
+            if !recapNote.isEmpty {
+                Text(recapNote).font(.caption).foregroundStyle(Color(red: 0.55, green: 0.86, blue: 0.66))
+            }
+            if !recapError.isEmpty {
+                Text(recapError).font(.caption).foregroundStyle(lanternRed)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .innerCard(radius: 16)
+    }
+
+    private func recapBullet(_ label: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text("\(label):").font(.caption.weight(.bold)).foregroundStyle(accent.opacity(0.9))
+            Text(text).font(.caption).foregroundStyle(.white.opacity(0.78))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func refreshRecap() {
+        guard !recapBusy else { return }
+        recapError = ""
+        recapNote = ""
+        recapBusy = true
+        let sid = player.storyID
+        Task { @MainActor in
+            let res = await ImageStore.shared.storyMemory(storyID: sid)
+            recapBusy = false
+            guard player.storyID == sid else { return }
+            if let mem = res.memory {
+                player.applyMemory(mem)
+                recapNote = "Recap updated."
+            } else {
+                recapError = res.error ?? "Could not write the recap. Try again when your PC is reachable."
+            }
+        }
+    }
+}
+
+/// Timeline (PC #modal-timeline): every beat newest-first with "Branch from here"/"Rewind & branch".
+/// Branching goes through `player.branchStory(upTo:)` + `player.switchToStory(_:)`; the original is untouched.
+struct TimelineSheetView: View {
+    @ObservedObject var player: StoryPlayer
+    @Environment(\.dismiss) private var dismiss
+    @State private var branchBusy = false
+    @State private var branchError = ""
+
+    private var parentTitle: String {
+        let live = player.parentTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        return live.isEmpty ? storyString(player.story["parent_title"]).trimmingCharacters(in: .whitespacesAndNewlines) : live
+    }
+    private var parentID: String { storyString(player.story["parent_id"]) }
+    private var branchedAt: Int { StoryLogic.intVal(player.story["branched_at_turn"]) ?? 0 }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                GlassSheetBackdrop()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !parentTitle.isEmpty || !parentID.isEmpty {
+                            Text("Branched from \u{201C}\(parentTitle.isEmpty ? "an earlier story" : parentTitle)\u{201D}\(branchedAt > 0 ? " at beat \(branchedAt)" : ""). Your original is untouched.")
+                                .font(.caption).foregroundStyle(.white.opacity(0.72))
+                                .padding(11)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .glassCapsule(tint: lanternAccent, tintOpacity: 0.14, border: lanternAccent.opacity(0.28),
+                                              shadowOpacity: 0, shadowRadius: 0, shadowY: 0)
+                        }
+                        if !branchError.isEmpty {
+                            Text(branchError).font(.caption).foregroundStyle(lanternRed)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if player.turns.isEmpty {
+                            Text("No beats yet.").font(.footnote).foregroundStyle(.white.opacity(0.55)).padding(.top, 20)
+                        } else {
+                            ForEach(Array(player.turns.indices.reversed()), id: \.self) { i in
+                                turnRow(index: i, turn: player.turns[i], total: player.turns.count)
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("Timeline")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("sheet-done") }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func turnRow(index i: Int, turn t: [String: Any], total: Int) -> some View {
+        let isLatest = i == total - 1
+        let action = storyString(t["player_action"])
+        let say = storyString(t["player_say"])
+        let narr = storyString(t["narration"])
+        let scene = storyString(t["scene_name"])
+        let rawTitle = [action, say, narr, scene].first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) ?? "Beat \(i + 1)"
+        let title = rawTitle.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let snip = [scene, storyString(t["dialogue"]), narr]
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .joined(separator: " \u{00B7} ")
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return HStack(alignment: .top, spacing: 10) {
+            Text("\(i + 1)")
+                .font(.caption.weight(.bold)).monospacedDigit()
+                .foregroundStyle(isLatest ? Color(red: 0.09, green: 0.07, blue: 0.04) : .white.opacity(0.8))
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(isLatest ? lanternAccent : Color.white.opacity(0.10)))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title.isEmpty ? "Beat \(i + 1)" : title)
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                Text(snip.isEmpty ? "\u{2014}" : snip)
+                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                Button {
+                    branch(from: i)
+                } label: {
+                    Text(isLatest ? "Branch from here" : "Rewind & branch")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(lanternAccent)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Capsule().fill(lanternAccent.opacity(0.16)))
+                        .overlay(Capsule().strokeBorder(lanternAccent.opacity(0.30), lineWidth: 1))
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(branchBusy || player.busy)
+                .opacity((branchBusy || player.busy) ? 0.5 : 1)
+                .padding(.top, 2)
+                .accessibilityIdentifier("timeline-branch-\(i + 1)")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .innerCard(radius: 13, open: isLatest)
+    }
+
+    private func branch(from i: Int) {
+        guard !branchBusy, !player.busy else { return }
+        branchError = ""
+        branchBusy = true
+        if let branch = player.branchStory(upTo: i + 1) {
+            player.switchToStory(branch)
+            branchBusy = false
+            dismiss()
+        } else {
+            branchBusy = false
+            branchError = "Couldn't create the branch. Branches are made on your PC \u{2014} check that it's connected (phone-only stories need to sync first)."
+        }
+    }
+}
+
+/// Local on-device read-aloud (AVSpeechSynthesizer): no network, no external voices.
+final class StorySpeaker: ObservableObject {
+    private let synth = AVSpeechSynthesizer()
+
+    func speak(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
+        let u = AVSpeechUtterance(string: String(t.prefix(1800)))
+        u.rate = AVSpeechUtteranceDefaultSpeechRate
+        u.pitchMultiplier = 1.0
+        u.volume = 1.0
+        if let v = AVSpeechSynthesisVoice(language: "en-US") { u.voice = v }
+        synth.speak(u)
+    }
+
+    func stop() {
+        if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
+    }
+}
+
+/// Store a painted outfit sprite returned by PC /api/character with `outfit`: the server story carries
+/// the refreshed `character_outfits`; fall back to patching the slot locally when it doesn't.
+func applyPaintedOutfit(_ player: StoryPlayer, url: String, mood: String, outfit: String, serverStory: [String: Any]?) {
+    var updated = player.story
+    if let s = serverStory {
+        for key in ["character_outfits", "character_images", "character_image", "character_mood", "character_prompt", "guests"] {
+            if let v = s[key] { updated[key] = v }
+        }
+    }
+    var slots = (updated["character_outfits"] as? [String: Any]) ?? [:]
+    var slotKey = outfit
+    if slots[slotKey] == nil, let hit = slots.keys.first(where: { $0.lowercased() == outfit.lowercased() }) { slotKey = hit }
+    var slot = (slots[slotKey] as? [String: Any]) ?? [:]
+    var imgs = (slot["images"] as? [String: Any]) ?? [:]
+    if imgs[mood] == nil {
+        imgs[mood] = url
+        slot["images"] = imgs
+        if storyString(slot["image"]).isEmpty { slot["image"] = url }
+        slots[slotKey] = slot
+        updated["character_outfits"] = slots
+    }
+    player.applyStoryEdit(updated)
+}
+
+/// Time-of-day tint phase (PC `phaseFromHour`).
+enum AtmospherePhase: Equatable {
+    case dawn, day, dusk, night
+
+    var colors: [Color] {
+        switch self {
+        case .dawn:
+            return [Color(red: 1.0, green: 0.58, blue: 0.42).opacity(0.30),
+                    Color(red: 1.0, green: 0.80, blue: 0.58).opacity(0.10),
+                    Color.clear]
+        case .day:
+            return [Color(red: 0.50, green: 0.76, blue: 1.0).opacity(0.13),
+                    Color(red: 1.0, green: 0.96, blue: 0.86).opacity(0.05),
+                    Color.clear]
+        case .dusk:
+            return [Color(red: 1.0, green: 0.42, blue: 0.28).opacity(0.26),
+                    Color(red: 0.62, green: 0.28, blue: 0.55).opacity(0.14),
+                    Color(red: 0.10, green: 0.08, blue: 0.30).opacity(0.10)]
+        case .night:
+            return [Color(red: 0.08, green: 0.14, blue: 0.42).opacity(0.40),
+                    Color(red: 0.04, green: 0.07, blue: 0.22).opacity(0.24),
+                    Color.black.opacity(0.16)]
+        }
+    }
+}
+
+/// Procedural weather kinds (PC `weatherKindOf`).
+enum WeatherKind: String, Equatable {
+    case none, rain, snow, fog, ember, firefly, leaf
+
+    static func from(_ text: String) -> WeatherKind {
+        let w = text.lowercased()
+        if w.isEmpty { return .none }
+        if matches("thunder|storm|lightning|tempest|squall", w) { return .rain }
+        if matches("rain|drizzle|shower|downpour|monsoon|wet", w) { return .rain }
+        if matches("snow|blizzard|sleet|frost|hail|flurr", w) { return .snow }
+        if matches("fog|mist|haze|smog", w) { return .fog }
+        if matches("ember|ash|lava|inferno|wildfire", w) { return .ember }
+        if matches("firefl|glow ?worm", w) { return .firefly }
+        if matches("leaf|leaves|autumn|windy|gust|gale|breeze|petal|blossom", w) { return .leaf }
+        return .none
+    }
+
+    private static func matches(_ pattern: String, _ text: String) -> Bool {
+        text.range(of: pattern, options: .regularExpression) != nil
+    }
+}
+
+/// Non-interactive overlay on the story background: a soft time-of-day tint plus procedural weather
+/// particles drawn on a Canvas (rain / snow / fog / embers / fireflies / leaves). No external assets.
+struct AtmosphereOverlay: View {
+    let phase: AtmospherePhase
+    let weather: WeatherKind
+    let animate: Bool
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: phase.colors, startPoint: .top, endPoint: .bottom)
+                .animation(.easeInOut(duration: 0.9), value: phase)
+            if weather != .none {
+                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !animate)) { timeline in
+                    Canvas { context, size in
+                        let t = animate ? timeline.date.timeIntervalSinceReferenceDate : 0
+                        draw(&context, size: size, time: t)
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// Deterministic pseudo-random in 0..<1 so particles stay stable across redraws.
+    private func rnd(_ i: Int, _ salt: Int) -> Double {
+        let v = sin(Double(i) * 12.9898 + Double(salt) * 78.233) * 43758.5453
+        return v - floor(v)
+    }
+
+    private func draw(_ ctx: inout GraphicsContext, size: CGSize, time t: Double) {
+        let w = Double(size.width), h = Double(size.height)
+        guard w > 1, h > 1 else { return }
+        switch weather {
+        case .none:
+            break
+        case .rain:
+            for i in 0..<70 {
+                let sx = rnd(i, 1) * (w + 40) - 20
+                let speed = 0.55 + rnd(i, 2) * 0.65
+                let prog = (t / speed + rnd(i, 3)).truncatingRemainder(dividingBy: 1)
+                let y = prog * (h + 60) - 30
+                let len = 14 + rnd(i, 4) * 14
+                var p = Path()
+                p.move(to: CGPoint(x: sx, y: y))
+                p.addLine(to: CGPoint(x: sx - 4, y: y + len))
+                let alpha = 0.16 + rnd(i, 5) * 0.26
+                ctx.stroke(p, with: .color(Color(red: 0.78, green: 0.86, blue: 1.0).opacity(alpha)), lineWidth: 1.1)
+            }
+        case .snow:
+            for i in 0..<48 {
+                let dur = 8.0 + rnd(i, 2) * 9.0
+                let prog = (t / dur + rnd(i, 3)).truncatingRemainder(dividingBy: 1)
+                let baseX = rnd(i, 1) * w
+                let x = baseX + sin(t * 0.6 + Double(i) * 1.7) * 18
+                let y = prog * (h + 20) - 10
+                let r = 1.4 + rnd(i, 4) * 2.2
+                let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
+                ctx.fill(Path(ellipseIn: rect), with: .color(Color.white.opacity(0.35 + rnd(i, 5) * 0.45)))
+            }
+        case .fog:
+            for i in 0..<5 {
+                let dur = 22.0 + rnd(i, 2) * 14.0
+                let prog = (t / dur + Double(i) * 0.21 + rnd(i, 3) * 0.1).truncatingRemainder(dividingBy: 1)
+                let cx = prog * (w + 520) - 260
+                let cy = h * (0.24 + rnd(i, 1) * 0.46)
+                let rx = 170 + rnd(i, 4) * 110
+                let ry = 44 + rnd(i, 5) * 34
+                let rect = CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2)
+                ctx.fill(Path(ellipseIn: rect), with: .color(Color.white.opacity(0.045 + rnd(i, 6) * 0.035)))
+            }
+        case .ember:
+            for i in 0..<30 {
+                let dur = 6.0 + rnd(i, 2) * 7.0
+                let prog = (t / dur + rnd(i, 3)).truncatingRemainder(dividingBy: 1)
+                let baseX = rnd(i, 1) * w
+                let x = baseX + sin(t * 0.9 + Double(i) * 2.1) * 20
+                let y = (1.0 - prog) * (h + 30) - 15
+                let r = 1.0 + rnd(i, 4) * 1.6
+                let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
+                let alpha = (0.30 + rnd(i, 5) * 0.5) * min(1.0, sin(prog * Double.pi) * 2.2)
+                ctx.fill(Path(ellipseIn: rect), with: .color(Color(red: 1.0, green: 0.55, blue: 0.20).opacity(max(0, alpha))))
+            }
+        case .firefly:
+            for i in 0..<18 {
+                let bx = rnd(i, 1) * w
+                let by = h * (0.25 + rnd(i, 2) * 0.62)
+                let x = bx + sin(t * 0.33 + Double(i) * 1.7) * (w * 0.05) + sin(t * 0.9 + Double(i)) * 6
+                let y = by + cos(t * 0.28 + Double(i) * 1.3) * 20
+                let pulse = 0.35 + 0.35 * (0.5 + 0.5 * sin(t * 1.4 + Double(i) * 2.3))
+                let r = 1.6 + rnd(i, 3) * 1.0
+                let glow = CGRect(x: x - r * 3.2, y: y - r * 3.2, width: r * 6.4, height: r * 6.4)
+                ctx.fill(Path(ellipseIn: glow), with: .color(Color(red: 0.85, green: 1.0, blue: 0.45).opacity(pulse * 0.16)))
+                let core = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
+                ctx.fill(Path(ellipseIn: core), with: .color(Color(red: 0.92, green: 1.0, blue: 0.55).opacity(pulse * 0.85)))
+            }
+        case .leaf:
+            for i in 0..<20 {
+                let dur = 7.0 + rnd(i, 2) * 6.0
+                let prog = (t / dur + rnd(i, 3)).truncatingRemainder(dividingBy: 1)
+                let x = prog * (w + 80) - 40
+                let y = rnd(i, 1) * h * 0.72 + sin(prog * 6.28318 * 2 + Double(i)) * 26 + prog * h * 0.16
+                let sz = 3.5 + rnd(i, 4) * 3.0
+                let angle = prog * 6.28318 * 2.5 + Double(i)
+                var leaf = ctx
+                leaf.translateBy(x: x, y: y)
+                leaf.rotate(by: .radians(angle))
+                let rect = CGRect(x: -sz * 1.5, y: -sz * 0.7, width: sz * 3, height: sz * 1.4)
+                let warm = rnd(i, 5)
+                let color = Color(red: 0.86 - warm * 0.18, green: 0.52 + warm * 0.20, blue: 0.22 + warm * 0.08)
+                leaf.fill(Path(ellipseIn: rect), with: .color(color.opacity(0.42)))
+            }
+        }
+    }
 }
 
 /// PC `richNodes` parity: single-line inline markup where `**bold**` becomes bold and `*italic*`
@@ -1930,6 +3023,10 @@ struct StorySettingsView: View {
     @State private var status = false
     @State private var assist = false
     @State private var loaded = false
+    @State private var exportBusy = ""
+    @State private var exportNote = ""
+    @State private var exportError = ""
+    @State private var exportURL: URL?
 
     var body: some View {
         NavigationStack {
@@ -1953,6 +3050,34 @@ struct StorySettingsView: View {
                         section("INPUT") {
                             toggleRow("AI input assist (model rephrases your typed line)", isOn: $assist)
                                 .onChange(of: assist) { _, v in player.setInputAssist(v) }
+                        }
+                        section("EXPORT") {
+                            exportButton("Export reading copy (.html)", icon: "doc.richtext", fmt: "html")
+                            exportButton("Export story pack (.zip)", icon: "shippingbox", fmt: "pack")
+                            if let exportURL {
+                                ShareLink(item: exportURL) {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "square.and.arrow.up").font(.footnote.weight(.semibold))
+                                        Text("Share \(exportURL.lastPathComponent)").font(.footnote.weight(.semibold)).lineLimit(1)
+                                    }
+                                    .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                                    .background(Capsule().fill(lanternAccent))
+                                }
+                                .buttonStyle(PressableButtonStyle())
+                                .accessibilityIdentifier("export-share")
+                            }
+                            if !exportNote.isEmpty {
+                                Text(exportNote).font(.caption).foregroundStyle(.white.opacity(0.7))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if !exportError.isEmpty {
+                                Text(exportError).font(.caption).foregroundStyle(lanternRed)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Text("Exports are built on your PC (story, images and gallery) and saved with the share sheet.")
+                                .font(.caption2).foregroundStyle(.white.opacity(0.45))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Button {
                             player.updateMeta(title: title, description: desc, features: ["dice": dice, "phone": phone, "status": status])
@@ -2018,6 +3143,56 @@ struct StorySettingsView: View {
         }
         .tint(lanternAccent)
     }
+
+    private func exportButton(_ label: String, icon: String, fmt: String) -> some View {
+        Button {
+            exportStory(fmt)
+        } label: {
+            HStack(spacing: 6) {
+                if exportBusy == fmt {
+                    ProgressView().controlSize(.mini).tint(lanternAccent)
+                } else {
+                    Image(systemName: icon).font(.footnote)
+                }
+                Text(exportBusy == fmt ? "Preparing\u{2026}" : label).font(.footnote.weight(.semibold))
+            }
+            .foregroundStyle(lanternAccent)
+            .frame(maxWidth: .infinity).padding(.vertical, 10)
+            .background(Capsule().fill(lanternAccent.opacity(0.14)))
+            .overlay(Capsule().strokeBorder(lanternAccent.opacity(0.3), lineWidth: 1))
+        }
+        .buttonStyle(PressableButtonStyle())
+        .disabled(!exportBusy.isEmpty || player.busy)
+        .opacity((!exportBusy.isEmpty || player.busy) ? 0.55 : 1)
+        .accessibilityIdentifier("export-\(fmt)")
+    }
+
+    /// Download /api/story/export from the PC with the session cookie and offer it via ShareLink.
+    private func exportStory(_ fmt: String) {
+        guard exportBusy.isEmpty else { return }
+        exportError = ""
+        exportNote = ""
+        guard ImageStore.shared.canPaint else {
+            exportError = "Connect to your PC first (Sync from PC on the start screen) so Lantern can export."
+            return
+        }
+        let sid = player.storyID
+        guard !sid.isEmpty else { exportError = "Open a story first."; return }
+        exportURL = nil
+        exportBusy = fmt
+        let enc = sid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? sid
+        let path = "api/story/export?id=\(enc)&format=\(fmt)"
+        Task {
+            let url = await ImageStore.shared.pcDownload(path: path)
+            exportBusy = ""
+            if let url {
+                exportURL = url
+                exportNote = fmt == "html" ? "Reading copy ready \u{2014} tap Share to keep or send it." : "Story pack ready \u{2014} tap Share to keep or send it."
+            } else {
+                exportError = "The PC couldn't export this story. Phone-only stories need to sync to your PC first."
+            }
+        }
+    }
 }
 
 // MARK: - Scene, style & character (PC #modal-scene)
@@ -2044,6 +3219,61 @@ struct SceneSettingsView: View {
             return storyString(hit["label"])
         }
         return styleID.isEmpty ? "Story's own art style" : styleID
+    }
+    private var currentOutfit: String {
+        let live = player.currentOutfit.trimmingCharacters(in: .whitespacesAndNewlines)
+        return live.isEmpty ? storyString(player.story["current_outfit"]).trimmingCharacters(in: .whitespacesAndNewlines) : live
+    }
+    private func outfitImages(_ outfit: String) -> [String: Any]? {
+        let key = outfit.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, let slots = player.story["character_outfits"] as? [String: Any] else { return nil }
+        var slot = slots[key] as? [String: Any]
+        if slot == nil, let hit = slots.keys.first(where: { $0.lowercased() == key.lowercased() }) {
+            slot = slots[hit] as? [String: Any]
+        }
+        guard let imgs = slot?["images"] as? [String: Any], !imgs.isEmpty else { return nil }
+        return imgs
+    }
+    /// Whether this mood already has a painted sprite (in the current outfit when it has a slot).
+    private func moodPainted(_ mood: String) -> Bool {
+        let imgs = outfitImages(currentOutfit) ?? ((player.story["character_images"] as? [String: Any]) ?? [:])
+        return !storyString(imgs[mood]).isEmpty
+    }
+    /// Repaint one expression for the lead character (in the current outfit, when one is set).
+    private func repaintMood(_ mood: String) {
+        guard busy.isEmpty else { return }
+        guard ImageStore.shared.canPaint else {
+            note = "Connect to your PC first (Sync from PC on the start screen) so Lantern can paint."
+            return
+        }
+        autoCharacters = true
+        let outfit = currentOutfit
+        busy = outfit.isEmpty ? "Painting the \(mood) expression\u{2026} (~60 s)" : "Painting the \(mood) expression in \u{201C}\(outfit)\u{201D}\u{2026} (~60 s)"
+        note = ""
+        let sid = player.storyID
+        Task {
+            let res = await ImageStore.shared.paintCharacter(
+                storyID: sid, mood: mood, guestID: nil, force: true,
+                draftName: storyString(player.story["character_name"]), draftRole: storyString(player.story["character_role"]),
+                draftLook: storyString(player.story["character_look"]), draftStyleID: storyString(player.story["art_style_id"]),
+                allowDraft: outfit.isEmpty, outfit: outfit)
+            guard player.storyID == sid else { busy = ""; return }
+            if let res {
+                if !outfit.isEmpty {
+                    applyPaintedOutfit(player, url: res.url, mood: mood, outfit: outfit, serverStory: res.story)
+                    note = "The \(mood) expression is ready in \u{201C}\(outfit)\u{201D}."
+                } else if let serverStory = res.story {
+                    player.applyCharacterImage(res.url, mood: mood, guestID: nil, serverStory: serverStory)
+                    note = "The \(mood) expression is ready."
+                } else {
+                    player.replaceCharacterArt(res.url)
+                    note = "Character updated."
+                }
+            } else {
+                note = "The PC couldn't paint that expression \u{2014} check that ComfyUI is running."
+            }
+            busy = ""
+        }
     }
 
     var body: some View {
@@ -2107,6 +3337,42 @@ struct SceneSettingsView: View {
                             actionBtn(autoCharacters ? "Hide character" : "Show character", primary: false, disabled: false) {
                                 autoCharacters.toggle()
                             }
+                        }
+                        // Zeta-style expressions + outfits: repaint any mood in the current outfit.
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 4) {
+                                Text("EXPRESSIONS").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.white.opacity(0.45))
+                                if !currentOutfit.isEmpty {
+                                    Text("\u{00B7} outfit: \(currentOutfit)")
+                                        .font(.caption2.weight(.semibold)).foregroundStyle(accent.opacity(0.9))
+                                        .lineLimit(1)
+                                        .accessibilityIdentifier("s-outfit-note")
+                                }
+                            }
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(StoryLogic.moodValues, id: \.self) { m in
+                                        Button {
+                                            repaintMood(m)
+                                        } label: {
+                                            Text(m)
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(moodPainted(m) ? accent : .white.opacity(0.82))
+                                                .padding(.horizontal, 11).padding(.vertical, 7)
+                                                .background(Capsule().fill(moodPainted(m) ? accent.opacity(0.2) : Color.white.opacity(0.07)))
+                                                .overlay(Capsule().strokeBorder(moodPainted(m) ? accent.opacity(0.45) : Color.white.opacity(0.10), lineWidth: 1))
+                                        }
+                                        .buttonStyle(PressableButtonStyle())
+                                        .disabled(!busy.isEmpty || !autoCharacters)
+                                        .opacity(autoCharacters ? 1 : 0.45)
+                                        .accessibilityIdentifier("mood-chip-\(m)")
+                                        .accessibilityLabel(moodPainted(m) ? "Repaint the \(m) expression" : "Paint the \(m) expression")
+                                    }
+                                }
+                            }
+                            Text(currentOutfit.isEmpty ? "Tap an expression to paint it with your PC's ComfyUI." : "Tap an expression to repaint it in \u{201C}\(currentOutfit)\u{201D}.")
+                                .font(.caption2).foregroundStyle(.white.opacity(0.45))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         actionBtn("Apply style & redo both", primary: false, disabled: !busy.isEmpty) {
                             redoBg(tier: "auto", applyStyle: true, thenChar: true)

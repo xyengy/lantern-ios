@@ -328,8 +328,8 @@ struct DriftingImage: View {
     let width: CGFloat
     let height: CGFloat
     var enabled: Bool = true
-    /// Filmic S-curve + highlight bloom (PC #lantern-tone parity) while Weather & time look is on.
-    var tone: Bool = false
+    /// Highlight bloom only (PC #lantern-bloom parity) while Weather & time look is on; base image stays untouched.
+    var bloom: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drift = false
 
@@ -341,13 +341,9 @@ struct DriftingImage: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: width, height: height)
-                // S-curve: crush the shadows, pull highlights up around the mid-point pivot.
-                .contrast(tone ? 1.14 : 1.0)
-                .brightness(tone ? -0.012 : 0)
-                .saturation(tone ? 1.06 : 1.0)
-            if tone {
+            if bloom {
                 // Bloom: isolate highlights (high contrast + negative brightness), blur them into a
-                // soft haze, then screen over the toned image so only bright areas glow.
+                // soft haze, then screen over the untouched image so only bright areas glow.
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()

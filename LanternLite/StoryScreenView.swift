@@ -531,7 +531,7 @@ struct StoryScreenView: View {
             guard await library.pushStoryNow(player.story) else { return }
             let res = await ImageStore.shared.storyMemory(storyID: sid)
             guard player.storyID == sid, let mem = res.memory else { return }
-            player.applyMemory(mem)
+            player.applyMemory(mem, pinned: res.pinned)
         }
     }
 
@@ -2182,7 +2182,7 @@ struct CharacterSheetView: View {
                 Text("\(pinned.count) / \(StoryLogic.pinnedMaxFacts)")
                     .font(.caption2.weight(.semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.45))
             }
-            Text("Pinned canon for this story only \u{2014} sent to the model with every beat and never overwritten by recaps.")
+            Text("Pinned canon for this story only \u{2014} sent to the model with every beat and never overwritten by recaps. The AI can also pin durable facts automatically when it writes a recap; remove any you don\u{2019}t want.")
                 .font(.caption2).foregroundStyle(.white.opacity(0.58))
                 .fixedSize(horizontal: false, vertical: true)
             if pinned.isEmpty {
@@ -2330,8 +2330,10 @@ struct CharacterSheetView: View {
             recapBusy = false
             guard player.storyID == sid else { return }
             if let mem = res.memory {
-                player.applyMemory(mem)
-                recapNote = "Recap updated."
+                let before = Set(player.pinnedFacts.map { $0.lowercased() })
+                player.applyMemory(mem, pinned: res.pinned)
+                let added = player.pinnedFacts.filter { !before.contains($0.lowercased()) }.count
+                recapNote = added > 0 ? "Recap updated \u{00B7} \(added) fact\(added == 1 ? "" : "s") pinned." : "Recap updated."
             } else {
                 recapError = res.error ?? "Could not write the recap. Try again when your PC is reachable."
             }

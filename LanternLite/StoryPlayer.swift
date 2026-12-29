@@ -883,10 +883,15 @@ final class StoryPlayer: ObservableObject {
     }
 
     /// Store a story-bible memory recap (server.py api_story_memory) on the story and persist it.
-    func applyMemory(_ memory: [String: Any]) {
+    /// `pinned` is the server's merged canon list (existing + AI auto-pinned); nil leaves it untouched.
+    func applyMemory(_ memory: [String: Any], pinned: [String]? = nil) {
         guard !memory.isEmpty else { return }
         var updated = story
         updated["memory"] = memory
+        if let pinned = pinned {
+            let clean = StoryLogic.normalizePinnedFacts(pinned)
+            if clean.isEmpty { updated.removeValue(forKey: "pinned_facts") } else { updated["pinned_facts"] = clean }
+        }
         updated["updated"] = Int(Date().timeIntervalSince1970)
         story = updated
         save()

@@ -329,9 +329,9 @@ final class ImageStore: ObservableObject {
 
     /// POST /api/story/memory — write/refresh the story recap ("story bible"). The PC answers
     /// non-200 with `{"error": ...}`; surface that text so the sheet can show a graceful message.
-    func storyMemory(storyID: String) async -> (memory: [String: Any]?, error: String?) {
+    func storyMemory(storyID: String) async -> (memory: [String: Any]?, pinned: [String]?, error: String?) {
         guard var req = request(path: "api/story/memory", method: "POST", body: ["story_id": storyID]) else {
-            return (nil, "Connect to your PC first (Sync from PC on the start screen) so Lantern can write a recap.")
+            return (nil, nil, "Connect to your PC first (Sync from PC on the start screen) so Lantern can write a recap.")
         }
         req.timeoutInterval = 240
         do {
@@ -339,13 +339,16 @@ final class ImageStore: ObservableObject {
             let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
                 let msg = StoryLogic.str(obj["error"])
-                return (nil, msg.isEmpty ? "PC returned HTTP \(http.statusCode)." : msg)
+                return (nil, nil, msg.isEmpty ? "PC returned HTTP \(http.statusCode)." : msg)
             }
-            if let mem = obj["memory"] as? [String: Any], !mem.isEmpty { return (mem, nil) }
+            if let mem = obj["memory"] as? [String: Any], !mem.isEmpty {
+                let pinned: [String]? = obj["pinned_facts"] == nil ? nil : StoryLogic.normalizePinnedFacts(obj["pinned_facts"])
+                return (mem, pinned, nil)
+            }
             let msg = StoryLogic.str(obj["error"])
-            return (nil, msg.isEmpty ? "The PC couldn't write a recap for this story yet." : msg)
+            return (nil, nil, msg.isEmpty ? "The PC couldn't write a recap for this story yet." : msg)
         } catch {
-            return (nil, "Couldn't reach your PC to write the recap. Check that Lantern is running and you're on the same Wi-Fi.")
+            return (nil, nil, "Couldn't reach your PC to write the recap. Check that Lantern is running and you're on the same Wi-Fi.")
         }
     }
 

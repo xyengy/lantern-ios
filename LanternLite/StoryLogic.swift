@@ -1418,8 +1418,30 @@ enum StoryLogic {
         story["guests"] = guests.filter { used.contains(str($0["id"])) }
     }
 
+    static let pinnedMaxFacts = 32
+
+    /// server.py _normalize_pinned_facts: strings only, single-line, <=160 chars, unique (case-insensitive).
+    static func normalizePinnedFacts(_ raw: Any?) -> [String] {
+        var out: [String] = []
+        var seen = Set<String>()
+        guard let arr = raw as? [Any] else { return out }
+        for item in arr {
+            guard let s0 = item as? String else { continue }
+            var s = s0.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if s.count > 160 { s = String(s.prefix(160)) }
+            if s.isEmpty { continue }
+            let key = s.lowercased()
+            if seen.contains(key) { continue }
+            seen.insert(key)
+            out.append(s)
+            if out.count >= pinnedMaxFacts { break }
+        }
+        return out
+    }
+
     /// server.py _story_state_context: compact running state fed to the model with every beat so
-    /// a small local model stays consistent (outfit, relationships, inventory, skills, memory).
+    /// a small local model stays consistent (outfit, relationships, inventory, skills, pinned canon, memory).
     static func storyStateContext(_ story: [String: Any]) -> [String] {
         var lines: [String] = []
         let outfit = str(story["current_outfit"])
@@ -1451,6 +1473,10 @@ enum StoryLogic {
         if let skills = story["skills"] as? [String: Any], !skills.isEmpty {
             let bits = Array(skills).sorted { $0.key < $1.key }.prefix(10).map { "\($0.key) \(str($0.value))" }
             if !bits.isEmpty { lines.append("Player skills: " + bits.joined(separator: ", ")) }
+        }
+        let pinned = normalizePinnedFacts(story["pinned_facts"])
+        if !pinned.isEmpty {
+            lines.append("Pinned canon (always true; respect naturally, never contradict): " + pinned.joined(separator: "; "))
         }
         let mem = (story["memory"] as? [String: Any]) ?? [:]
         let summary = str(mem["summary"])

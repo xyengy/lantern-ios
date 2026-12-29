@@ -1996,6 +1996,7 @@ struct CharacterSheetView: View {
     @State private var recapBusy = false
     @State private var recapNote = ""
     @State private var recapError = ""
+    @State private var newPin = ""
 
     private var story: [String: Any] { player.story }
     private var accent: Color {
@@ -2057,6 +2058,7 @@ struct CharacterSheetView: View {
                                 }
                             }
                         }
+                        pinnedSection
                         recapSection
                     }
                     .padding(16)
@@ -2167,6 +2169,76 @@ struct CharacterSheetView: View {
             Text("\(v)").font(.caption2.weight(.bold)).monospacedDigit().foregroundStyle(.white.opacity(0.8)).frame(width: 26, alignment: .trailing)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var pinnedFacts: [String] { StoryLogic.normalizePinnedFacts(story["pinned_facts"]) }
+
+    private var pinnedSection: some View {
+        let pinned = pinnedFacts
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("ALWAYS REMEMBER").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
+                Spacer()
+                Text("\(pinned.count) / \(StoryLogic.pinnedMaxFacts)")
+                    .font(.caption2.weight(.semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.45))
+            }
+            Text("Pinned canon for this story only \u{2014} sent to the model with every beat and never overwritten by recaps.")
+                .font(.caption2).foregroundStyle(.white.opacity(0.58))
+                .fixedSize(horizontal: false, vertical: true)
+            if pinned.isEmpty {
+                emptyNote("Nothing pinned yet. Pin exact details you want the story to always keep \u{2014} player preferences, promises, names, rules of the world.")
+            } else {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(Array(pinned.enumerated()), id: \.offset) { item in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text("\u{2022}").font(.caption.weight(.bold)).foregroundStyle(accent.opacity(0.9))
+                            Text(item.element).font(.caption).foregroundStyle(.white.opacity(0.84))
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 6)
+                            Button("Remove") {
+                                var next = pinned
+                                if item.offset < next.count { next.remove(at: item.offset) }
+                                player.setPinnedFacts(next)
+                            }
+                            .font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.55))
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            HStack(spacing: 7) {
+                TextField("e.g. Player dislikes salt on eggs", text: $newPin)
+                    .textFieldStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.white.opacity(0.07)))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                    .onSubmit { addPinnedFact() }
+                    .submitLabel(.done)
+                    .accessibilityIdentifier("sheet-pin-input")
+                Button {
+                    addPinnedFact()
+                } label: {
+                    Text("Pin fact").font(.caption.weight(.semibold)).foregroundStyle(accent)
+                        .padding(.horizontal, 10).padding(.vertical, 7)
+                        .background(Capsule().fill(accent.opacity(0.16)))
+                        .overlay(Capsule().strokeBorder(accent.opacity(0.32), lineWidth: 1))
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("sheet-pin-add")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .innerCard(radius: 16)
+    }
+
+    private func addPinnedFact() {
+        let v = newPin.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !v.isEmpty else { return }
+        player.setPinnedFacts(pinnedFacts + [v])
+        newPin = ""
     }
 
     private var recapSection: some View {

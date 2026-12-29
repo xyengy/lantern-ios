@@ -869,6 +869,19 @@ final class StoryPlayer: ObservableObject {
         save()
     }
 
+    /// Pinned canon facts for this story (server.py `pinned_facts`): user-editable, permanent,
+    /// never touched by auto-recap, injected into every beat's story state.
+    var pinnedFacts: [String] { StoryLogic.normalizePinnedFacts(story["pinned_facts"]) }
+
+    func setPinnedFacts(_ facts: [String]) {
+        let clean = StoryLogic.normalizePinnedFacts(facts)
+        var updated = story
+        if clean.isEmpty { updated.removeValue(forKey: "pinned_facts") } else { updated["pinned_facts"] = clean }
+        updated["updated"] = Int(Date().timeIntervalSince1970)
+        story = updated
+        save()
+    }
+
     /// Store a story-bible memory recap (server.py api_story_memory) on the story and persist it.
     func applyMemory(_ memory: [String: Any]) {
         guard !memory.isEmpty else { return }

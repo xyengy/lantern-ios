@@ -206,9 +206,12 @@ final class LlamaRunner: ObservableObject {
     @Published var error: String?
 
     private var engine: LlamaEngine?
+    private var pendingPath: String?
 
     func load(path: String) {
-        guard !loading else { return }
+        // A model switch tapped while the previous load is still running: queue it and start it
+        // as soon as the current load finishes instead of silently dropping it.
+        if loading { pendingPath = path; return }
         loading = true
         error = nil
         stats = "Loading model into memory… (first time can take 10–30 s)"
@@ -217,6 +220,12 @@ final class LlamaRunner: ObservableObject {
                 let engine = try LlamaEngine.load(path: path)
                 let info = await engine.modelInfo()
                 await MainActor.run {
+                    if let next = self.pendingPath {
+                        self.pendingPath = nil
+                        self.loading = false
+                        self.load(path: next)
+                        return
+                    }
                     self.engine = engine
                     self.loaded = true
                     self.loading = false
@@ -224,6 +233,12 @@ final class LlamaRunner: ObservableObject {
                 }
             } catch {
                 await MainActor.run {
+                    if let next = self.pendingPath {
+                        self.pendingPath = nil
+                        self.loading = false
+                        self.load(path: next)
+                        return
+                    }
                     self.loading = false
                     self.error = error.localizedDescription
                 }
@@ -262,6 +277,11 @@ final class LlamaRunner: ObservableObject {
                   completion: (@MainActor (String, Int, Double) -> Void)? = nil) {
         guard !generating else { return }
         let usePC = (UserDefaults.standard.string(forKey: "lantern.textEngine") ?? "phone") == "pc"
+        if usePC, !ImageStore.shared.canPaint {
+            error = "Connect to your PC first: open Library \u{2192} Sync from PC on the start screen to write on your PC over Wi-Fi."
+            completion?("", 0, 0)
+            return
+        }
         if usePC, ImageStore.shared.canPaint {
             // PC over Wi-Fi works without any GGUF loaded on the phone; the phone model is only
             // a fallback if it happens to be loaded in memory already.

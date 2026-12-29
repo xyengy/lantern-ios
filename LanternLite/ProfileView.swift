@@ -67,7 +67,7 @@ struct ProfileView: View {
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private let swatches = ["#ff7a9c", "#f0a75a", "#9fd67a", "#5fd4c4", "#6ea8ff", "#a99bff"]
-    private let avatars = ["\u{1F98A}", "\u{1F431}", "\u{1F9D1}\u{200D}\u{1F3A4}", "\u{1F409}", "\u{1F319}", "\u{2B50}", "\u{1F3EE}", "\u{1F525}", "\u{1F43A}", "\u{1F3AD}", "\u{1F989}", "\u{1F9D9}", "\u{1F989}", "\u{1F30A}", "\u{1F342}"]
+    private let avatars = ["\u{1F98A}", "\u{1F431}", "\u{1F9D1}\u{200D}\u{1F3A4}", "\u{1F409}", "\u{1F319}", "\u{2B50}", "\u{1F3EE}", "\u{1F525}", "\u{1F43A}", "\u{1F3AD}", "\u{1F989}", "\u{1F9D9}", "\u{1F30A}", "\u{1F342}"]
     private let pronounOptions = ["", "she/her", "he/him", "they/them", "it/its"]
     private let personaPronounOptions = ["", "she/her", "he/him", "they/them", "it/its"]
     private let moods: [(id: String, label: String, color: Color)] = [
@@ -811,8 +811,8 @@ struct ProfileView: View {
             if let err = store.error {
                 Text(err).font(.caption2).foregroundStyle(lanternRed)
             }
-            if store.busy {
-                if let p = store.progress { ProgressView(value: p).tint(accent) }
+            if store.busy, let p = store.progress { ProgressView(value: p).tint(accent) }
+            if !store.status.isEmpty {
                 Text(store.status).font(.caption2).foregroundStyle(.white.opacity(0.55))
             }
             HStack(spacing: 8) {
@@ -923,7 +923,9 @@ struct ProfileView: View {
             Button {
                 Task {
                     await store.downloadModel(model)
-                    if let url = store.modelURL {
+                    // Only reload the on-device model if the download actually succeeded; otherwise
+                    // modelURL still points at the old model and reloading it wastes 10-30 s.
+                    if store.error == nil, let url = store.modelURL {
                         runner.loaded = false
                         runner.load(path: url.path)
                     }
@@ -1291,7 +1293,7 @@ struct ProfileView: View {
                     }
                     .buttonStyle(.plain)
                     Button {
-                        UserDefaults.standard.removeObject(forKey: "lantern.token")
+                        library.signOut()
                         passMsg = "Signed out on this phone. Sync again to reconnect."
                     } label: {
                         Text("Sign out this device").font(.caption.weight(.semibold)).foregroundStyle(.white)
@@ -1379,16 +1381,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 4.31" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 4.32" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.31 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.32 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.31")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.32")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }

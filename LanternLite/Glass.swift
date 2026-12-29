@@ -252,6 +252,7 @@ struct AppearRiseModifier: ViewModifier {
     var distance: CGFloat
     var scale: CGFloat
     @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -260,6 +261,7 @@ struct AppearRiseModifier: ViewModifier {
             .scaleEffect(shown ? 1 : scale)
             .onAppear {
                 guard !shown else { return }
+                if reduceMotion { shown = true; return }
                 let fire = {
                     withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.3)) { shown = true }
                 }
@@ -343,6 +345,14 @@ struct DriftingImage: View {
             .frame(width: width, height: height)
             .clipped()
             .onAppear { if live { drift = true } }
+            .onChange(of: live) { _, on in
+                if on {
+                    drift = true
+                } else {
+                    var t = Transaction(); t.disablesAnimations = true
+                    withTransaction(t) { drift = false }
+                }
+            }
     }
 }
 
@@ -393,6 +403,16 @@ struct FloatingBlobs: View {
                     p1 = true
                     p2 = true
                     p3 = true
+                }
+            }
+            .onChange(of: live) { _, on in
+                if on {
+                    p1 = true
+                    p2 = true
+                    p3 = true
+                } else {
+                    var t = Transaction(); t.disablesAnimations = true
+                    withTransaction(t) { p1 = false; p2 = false; p3 = false }
                 }
             }
         }

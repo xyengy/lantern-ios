@@ -15,6 +15,9 @@ final class StoryPlayer: ObservableObject {
     @Published var lastStats: String = ""
     @Published var phoneBusy = false
     @Published var pendingActionText = ""
+    /// Bumped whenever a different snapshot becomes the live story (open / load save point), so
+    /// the screen resets its history cursor even if the last beat's timestamp happened to match.
+    @Published var beatSeq = 0
     @Published var inputAssist: Bool = UserDefaults.standard.bool(forKey: "lantern.inputAssist")
 
     private var currentURL: URL {
@@ -82,12 +85,23 @@ final class StoryPlayer: ObservableObject {
             StoryLogic.rebuildStoryPrompt(&story)
         }
         beat = turns.last
+        beatSeq += 1
         save(touch: false)
         return true
     }
 
     func save(touch: Bool = true) {
         guard !story.isEmpty else { return }
+        // A story deleted while its next beat was still writing must not be resurrected by a touch save.
+        if touch {
+            let sid = storyID
+            if !sid.isEmpty, let lib = library {
+                if lib.isStoryTombstoned(sid) { return }
+            } else {
+                let pend = Set(UserDefaults.standard.stringArray(forKey: "lantern.pendingDeletes") ?? [])
+                if pend.contains(sid) || pend.contains("__ALL__") { return }
+            }
+        }
         if touch { story["updated"] = Int(Date().timeIntervalSince1970) }
         if let data = try? JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: currentURL, options: .atomic)
@@ -171,7 +185,8 @@ final class StoryPlayer: ObservableObject {
             do {
                 var turn = try StoryLogic.parseTurn(text, prev: nil, story: storySnapshot)
                 turn["player_action"] = NSNull()
-                var updated = storySnapshot
+                // Start from the live story so a sprite/background saved while the opening was writing is kept.
+                var updated = self.story
                 updated["turns"] = [[String: Any]]()
                 StoryLogic.applyArrival(story: &updated, turn: &turn)
                 if let bg = updated["background_image"] as? String, !bg.isEmpty, (turn["bg_image"] as? String ?? "").isEmpty {
@@ -197,7 +212,7 @@ final class StoryPlayer: ObservableObject {
                         do {
                             var turn = try StoryLogic.parseTurn(text2, prev: nil, story: storySnapshot)
                             turn["player_action"] = NSNull()
-                            var updated = storySnapshot
+                            var updated = self.story
                             updated["turns"] = [[String: Any]]()
                             StoryLogic.applyArrival(story: &updated, turn: &turn)
                             if let bg = updated["background_image"] as? String, !bg.isEmpty, (turn["bg_image"] as? String ?? "").isEmpty {
@@ -220,7 +235,7 @@ final class StoryPlayer: ObservableObject {
                                 self.beat = backupBeat
                                 self.save(touch: false)
                             }
-                            self.error = "The model didn't return a usable story beat: \(error.localizedDescription)"
+                            self.error = self.beatErrorMessage(runner, text2, error)
                         }
                         self.busy = false
                     }
@@ -230,7 +245,7 @@ final class StoryPlayer: ObservableObject {
                         self.beat = backupBeat
                         self.save(touch: false)
                     }
-                    self.error = "The model didn't return a usable story beat: \(error.localizedDescription)"
+                    self.error = self.beatErrorMessage(runner, text, error)
                     self.busy = false
                 }
             }
@@ -259,6 +274,8 @@ final class StoryPlayer: ObservableObject {
             return
         }
         guard !action.isEmpty else { return }
+        // Profile may have changed "AI input assist" while a story is open: read the live value.
+        inputAssist = UserDefaults.standard.bool(forKey: "lantern.inputAssist")
         // Windows only forces typed free text verbatim when input assist is off; tapped choices
         // let the model write the player's spoken line.
         let verbatim = !inputAssist && !isChoice
@@ -338,7 +355,9 @@ final class StoryPlayer: ObservableObject {
                     turn["player_verbatim"] = true
                 }
                 if let llmAction { turn["player_action"] = action.isEmpty ? NSNull() : action } else { turn["player_action"] = action }
-                var updated = storySnapshot
+                // Merge into the LIVE story: saves, title/features and art saved while the beat was
+                // writing must survive the commit (only turns + beat-owned feature state change).
+                var updated = self.story
                 var ts = (updated["turns"] as? [[String: Any]]) ?? []
                 if ts.count != baseTurns { throw NSError(domain: "Lantern", code: 20, userInfo: [NSLocalizedDescriptionKey: "The story moved on while the model was writing."]) }
                 if let resolved, let lastTurn = ts.last, StoryLogic.pendingCheck(lastTurn) != nil {
@@ -363,10 +382,16 @@ final class StoryPlayer: ObservableObject {
                 self.error = nil
                 self.busy = false
             } catch {
-                self.error = "The model didn't return a usable story beat: \(error.localizedDescription)"
+                self.error = self.beatErrorMessage(runner, text, error)
                 self.busy = false
             }
         }
+    }
+
+    private func beatErrorMessage(_ runner: LlamaRunner, _ text: String, _ error: Error) -> String {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let re = runner.error, !re.isEmpty { return re }
+        return "The model didn't return a usable story beat: \(error.localizedDescription)"
     }
 
     // MARK: - Undo (server.py handle_undo)
@@ -426,6 +451,7 @@ final class StoryPlayer: ObservableObject {
         let removedLast = last
         trimmed["turns"] = remaining
         StoryLogic.rollbackTurnFeatures(story: &trimmed, removed: removedLast, remaining: remaining)
+        let tsCount = ts.count
         let llmAction = (prevAction != nil && prevAction != action) ? prevAction : nil
         let act = action ?? ""
         let msgs = StoryLogic.actionMessages(trimmed, action: act, llmAction: llmAction, verbatimInput: verbatim)
@@ -444,7 +470,14 @@ final class StoryPlayer: ObservableObject {
                     turn["player_verbatim"] = true
                 }
                 if turn["player_action"] == nil || turn["player_action"] is NSNull { turn["player_action"] = action ?? NSNull() }
-                var updated = trimmed
+                // Merge into the live story so saves / metadata edited while the beat was rewriting survive.
+                var updated = self.story
+                if ((updated["turns"] as? [[String: Any]])?.count ?? 0) != tsCount {
+                    throw NSError(domain: "Lantern", code: 20, userInfo: [NSLocalizedDescriptionKey: "The story moved on while the model was writing."])
+                }
+                for k in ["guests", "phone", "status", "calendar"] {
+                    if let v = trimmed[k] { updated[k] = v }
+                }
                 updated["turns"] = remaining
                 StoryLogic.applyArrival(story: &updated, turn: &turn)
                 if remaining.count >= 2, let prevTurn = remaining.dropLast().last, prevTurn["check_result"] is [String: Any] {
@@ -462,7 +495,7 @@ final class StoryPlayer: ObservableObject {
                 self.error = nil
                 self.busy = false
             } catch {
-                self.error = "The model didn't return a usable story beat: \(error.localizedDescription)"
+                self.error = self.beatErrorMessage(runner, text, error)
                 self.busy = false
             }
         }
@@ -543,6 +576,7 @@ final class StoryPlayer: ObservableObject {
         story = updated
         saves = (story["saves"] as? [[String: Any]]) ?? saves
         beat = ts.last
+        beatSeq += 1
         error = nil
         rawOutput = nil
         save()

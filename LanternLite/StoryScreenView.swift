@@ -18,6 +18,7 @@ struct StoryScreenView: View {
     @StateObject private var onDevice = OnDeviceImageEngine.shared
 
     @State private var actionText = ""
+    @State private var pendingTyped: String?
     @State private var histIndex: Int? = nil
     /// Page within the current beat's bubble when the text needs more than one bubble.
     @State private var bubblePage = 0
@@ -177,6 +178,12 @@ struct StoryScreenView: View {
         let b = player.beat
         return "\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(images.version)|\(StoryLogic.str(b?["speaker"]))|\(StoryLogic.str(b?["mood"]))|\(autoBackgrounds)|\(autoCharacters)"
     }
+    /// Sprite entrance key: beat/speaker/mood only — NOT images.version, so downloading or
+    /// repainting any image never replays the sprite rise-in while the reader is on the beat.
+    private var stageKey: String {
+        let b = player.beat
+        return "\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(StoryLogic.str(b?["speaker"]))|\(StoryLogic.str(b?["mood"]))|\(autoCharacters)"
+    }
     private var beatStamp: Int { StoryLogic.intVal(player.beat?["ts"]) ?? 0 }
     // MARK: Scene title card / phone unread (Windows announceScene + phone badge)
 
@@ -189,9 +196,11 @@ struct StoryScreenView: View {
         sceneCardKicker = arrName.isEmpty ? "Scene" : "A new face \u{00B7} \(arrName)"
         sceneCardSeq += 1
         let seq = sceneCardSeq
-        withoutAnimation { sceneCardVisible = true }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { sceneCardVisible = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-            if sceneCardSeq == seq { withoutAnimation { sceneCardVisible = false } }
+            if sceneCardSeq == seq {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { sceneCardVisible = false }
+            }
         }
     }
 
@@ -214,6 +223,10 @@ struct StoryScreenView: View {
 
     /// PC `char-in` / `char-pop` / `guest-in`: reset without animation, then let the sprite rise in.
     private func playStageIn() {
+        if reduceMotion {
+            withoutAnimation { stageIn = true; guestIn = true }
+            return
+        }
         withoutAnimation {
             stageIn = false
             guestIn = false
@@ -338,15 +351,26 @@ struct StoryScreenView: View {
             loadPhoneSeen()
             announceScene(beatStamp)
         }
-        .onChange(of: refreshKey) { _, _ in playStageIn() }
+        .onChange(of: stageKey) { _, _ in playStageIn() }
+        .onChange(of: player.beatSeq) { _, _ in
+            if histIndex != nil { histIndex = nil }
+            bubblePage = 0
+        }
         .onChange(of: beatStamp) { _, stamp in
             announceScene(stamp)
+            pendingTyped = nil
             // A new/undone live beat always returns the reader to "Latest" in normal mode.
             if histIndex != nil { histIndex = nil }
             bubblePage = 0
         }
-        .onChange(of: showPhone) { _, open in
-            if open { markPhoneSeen() }
+        .onChange(of: player.error) { _, err in
+            // A failed send restores the typed line so it doesn't have to be retyped.
+            if err != nil, let t = pendingTyped, actionText.isEmpty { actionText = t }
+            pendingTyped = nil
+        }
+        .onChange(of: showPhone) { _, _ in
+            // Mark seen on open AND close: a text that arrives while the sheet is open was already read.
+            markPhoneSeen()
         }
         .sheet(isPresented: $showBacklog) { BacklogView(player: player).noImplicitAnimations().glassSheet() }
         .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner).noImplicitAnimations().glassSheet() }
@@ -1044,7 +1068,8 @@ struct StoryScreenView: View {
 
     private var bottomBar: some View {
         let choices = (player.beat?["choices"] as? [String]) ?? []
-        let liveBeat = player.beat ?? [:]
+        // Must be the SAME quote-normalised beat the bubble paginates (viewedBeat), not raw player.beat.
+        let liveBeat = (histIndex == nil ? (viewedBeat ?? player.beat) : player.beat) ?? [:]
         let atLatestPage = histIndex == nil && bubblePage >= bubblePageCount(for: liveBeat) - 1
         let barHidden = viewingHistory || !atLatestPage
         return VStack(spacing: 8) {
@@ -1221,6 +1246,7 @@ struct StoryScreenView: View {
     private func sendTyped() {
         let a = trimmedInput
         guard !a.isEmpty, !busyNow, !hasPending else { return }
+        pendingTyped = a
         actionText = ""
         inputFocused = false
         player.sendAction(a, using: runner)
@@ -1277,7 +1303,7 @@ struct StoryScreenView: View {
 
     private var errorArea: some View {
         Group {
-            if let err = player.error {
+            if let err = player.error ?? runner.error {
                 Text(err).font(.caption).foregroundStyle(lanternRed)
                     .padding(.horizontal, 4)
             }
@@ -1312,12 +1338,14 @@ struct StoryScreenView: View {
                     menuRow("message.fill", "Phone", "Texts with \(storyString(player.story["character_name"]))", id: "menu-phone") { showMenu = false; showPhone = true }
                 }
                 menuRow("arrow.uturn.backward", "Undo last beat", "Remove the newest beat", id: "menu-undo") {
-                    guard !busyNow, player.turns.count > 1 else { return }
-                    showMenu = false; player.undo()
+                    showMenu = false
+                    if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
+                    else { player.undo() }
                 }
                 menuRow("arrow.clockwise", "Regenerate", "Rewrite the last beat", id: "menu-regen") {
-                    guard !busyNow, player.turns.count >= 2 else { return }
-                    showMenu = false; player.regenerate(using: runner)
+                    showMenu = false
+                    if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
+                    else { player.regenerate(using: runner) }
                 }
                 menuRow("bookmark.fill", "Save points", "\(player.saves.count) of \(StoryLogic.saveLimit) used", id: "menu-saves") { showMenu = false; showSaves = true }
                 menuRow("slider.horizontal.3", "Story settings", "Title, features, input assist, start over", id: "menu-settings") { showMenu = false; showSettings = true }
@@ -1878,7 +1906,7 @@ struct SavesView: View {
                         .background(Capsule().fill(Color.red.opacity(confirming ? 0.3 : 0.12)))
                         .foregroundStyle(lanternRed)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).disabled(player.busy)
             }
         }
         .padding(12)
@@ -1928,7 +1956,8 @@ struct StorySettingsView: View {
                         }
                         Button {
                             player.updateMeta(title: title, description: desc, features: ["dice": dice, "phone": phone, "status": status])
-                            dismiss()
+                            // Keep the sheet open when the title was rejected (e.g. empty) so edits aren't lost.
+                            if player.error == nil { dismiss() }
                         } label: {
                             Text("Save changes").fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 11)
                         }
@@ -2140,6 +2169,7 @@ struct SceneSettingsView: View {
         }
         busy = tier == "advanced" ? "Rendering high-detail background\u{2026} (~60\u{2013}100 s)" : "Redrawing the background\u{2026}"
         note = ""
+        let sid = player.storyID
         // Keep the pre-change story so a failed repaint (or ComfyUI offline) can roll the style back.
         let beforeStyle = (applyStyle && !styleID.isEmpty) ? player.story : nil
         Task {
@@ -2157,12 +2187,17 @@ struct SceneSettingsView: View {
                 StoryLogic.rebuildStoryPrompt(&updated)
                 player.applyStoryEdit(updated)
                 // Keep the PC copy in step when it has this story (phone-only stories just 404).
-                _ = try? await ImageStore.shared.pcPost("api/game/style",
-                                                        ["story_id": player.storyID, "art_style": styleID], timeout: 20)
+                if player.storyID == sid {
+                    _ = try? await ImageStore.shared.pcPost("api/game/style",
+                                                            ["story_id": sid, "art_style": styleID], timeout: 20)
+                }
             }
             let override = applyStyle ? styleID : storyString(player.story["art_style_id"])
-            if let res = await ImageStore.shared.repaintBackground(storyID: player.storyID, turnTS: ts, bgPrompt: prompt,
+            if let res = await ImageStore.shared.repaintBackground(storyID: sid, turnTS: ts, bgPrompt: prompt,
                                                                    sceneTag: storyString(beat["scene_tag"]), tier: tier, styleID: override) {
+                // The sheet may have been dismissed and another story opened while the paint ran:
+                // never apply story A's result to story B.
+                guard player.storyID == sid else { busy = ""; return }
                 player.setBackgroundImage(res.url, turnTS: ts, renderTier: res.tier)
                 player.setBackgroundPrompt(prompt, turnTS: ts)
                 if tier == "advanced" && res.tier != "advanced" {
@@ -2173,6 +2208,7 @@ struct SceneSettingsView: View {
                     note = "Background updated."
                 }
             } else {
+                guard player.storyID == sid else { busy = ""; return }
                 note = "The PC couldn't paint that \u{2014} check that ComfyUI is running."
                 if let beforeStyle {
                     var restored = player.story
@@ -2183,7 +2219,7 @@ struct SceneSettingsView: View {
                 }
             }
             if thenChar {
-                await paintCharacterNow()
+                await paintCharacterNow(sid: sid)
             }
             busy = ""
         }
@@ -2198,13 +2234,15 @@ struct SceneSettingsView: View {
         autoCharacters = true
         busy = "Painting the character\u{2026} (~60 s)"
         note = ""
+        let sid = player.storyID
         Task {
-            await paintCharacterNow()
+            await paintCharacterNow(sid: sid)
             busy = ""
         }
     }
 
-    private func paintCharacterNow() async {
+    private func paintCharacterNow(sid: String) async {
+        guard player.storyID == sid else { return }
         let st = player.story
         // PC storyBaseMood(): calm when painted, else the first painted mood.
         let imgs = (st["character_images"] as? [String: Any]) ?? [:]
@@ -2212,10 +2250,11 @@ struct SceneSettingsView: View {
         if imgs["calm"] != nil { baseMood = "calm" }
         else { baseMood = imgs.keys.sorted().first ?? "calm" }
         let res = await ImageStore.shared.paintCharacter(
-            storyID: player.storyID, mood: baseMood, guestID: nil, force: true,
+            storyID: sid, mood: baseMood, guestID: nil, force: true,
             draftName: storyString(st["character_name"]), draftRole: storyString(st["character_role"]),
             draftLook: storyString(st["character_look"]), draftStyleID: storyString(st["art_style_id"]),
             allowDraft: true)
+        guard player.storyID == sid else { return }
         if let res {
             if let serverStory = res.story {
                 player.applyCharacterImage(res.url, mood: baseMood, guestID: nil, serverStory: serverStory)

@@ -39,6 +39,7 @@ struct NewStoryView: View {
     @State private var bgItem: PhotosPickerItem?
     @State private var charItem: PhotosPickerItem?
     @State private var busyKind = ""
+    @State private var creating = false
     @State private var mediaMsg = ""
     @State private var warning = ""
 
@@ -470,7 +471,7 @@ struct NewStoryView: View {
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityIdentifier("newstory-begin")
-                .disabled(!busyKind.isEmpty)
+                .disabled(!busyKind.isEmpty || creating)
             }
         }
         .padding(.horizontal, 16)
@@ -480,6 +481,7 @@ struct NewStoryView: View {
     // MARK: Create
 
     private func create() {
+        guard !creating else { return }
         warning = ""
         let pn = playerName.trimmingCharacters(in: .whitespacesAndNewlines)
         let cn = charName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -505,6 +507,7 @@ struct NewStoryView: View {
             features: ["dice": dice, "phone": phone, "status": statusHUD],
             playerPronouns: playerPronouns,
             coverImage: coverRef, backgroundImage: bgRef, characterImage: charRef)
+        creating = true
         onCreated(story)
         onClose()
     }

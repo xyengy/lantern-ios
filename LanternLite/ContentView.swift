@@ -159,6 +159,7 @@ struct ContentView: View {
     @State private var showProfile = false
     @State private var detailTarget: StoryDetailTarget?
     @State private var pendingOpeningID: String?
+    @State private var busyNotice: String?
     @Environment(\.scenePhase) private var scenePhase
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
@@ -201,9 +202,14 @@ struct ContentView: View {
                     .zIndex(9)
                     .transition(.opacity)
                 StoryDetailView(library: library, target: target, onStart: { story in
+                    if player.busy, storyString(story["id"]) != player.storyID {
+                        showNotice("A beat is still being written \u{2014} finish it, then open this story.")
+                        return
+                    }
                     detailTarget = nil
                     openStory(story)
                 }, onClose: { closeDetail() })
+                .id(target.id)
                 .zIndex(10)
                 .transition(.asymmetric(insertion: .move(edge: .trailing),
                                         removal: .move(edge: .trailing)))
@@ -215,6 +221,12 @@ struct ContentView: View {
                     .zIndex(14)
                     .transition(.opacity)
                 NewStoryView(library: library, onClose: { closeNewStory() }) { story in
+                    library.storeStory(story)
+                    if player.busy, storyString(story["id"]) != player.storyID {
+                        closeNewStory()
+                        showNotice("Story saved \u{2014} finish the current beat, then open it from Saved stories.")
+                        return
+                    }
                     closeNewStory(then: { openStory(story) })
                 }
                 .zIndex(15)
@@ -226,6 +238,20 @@ struct ContentView: View {
                 // ProfileView (backdropOn + cardIn) so the blur can fade via UIKit.
                 ProfileView(library: library, store: store, runner: runner, onClose: { closeProfile() })
                     .zIndex(20)
+            }
+            if let msg = busyNotice {
+                Text(msg)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(Capsule().fill(Color.black.opacity(0.84)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                    .padding(.horizontal, 24)
+                    .padding(.top, 8)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .zIndex(30)
+                    .transition(.opacity)
             }
         }
         .preferredColorScheme(.dark)
@@ -251,8 +277,8 @@ struct ContentView: View {
             // Back on screen (or back from the background): resume any unfinished thumbnail backfill
             // and quietly refresh from the PC if we already have a remembered passcode.
             if phase == .active {
-                library.ensureCovers()
                 if !inStory, !player.busy {
+                    library.ensureCovers()
                     Task { await library.autoSyncOnLaunch(serverURL: serverURL) }
                 }
             }
@@ -312,6 +338,16 @@ struct ContentView: View {
         showProfile = true
     }
 
+    /// Small top notice for actions that cannot run while a beat is still being written.
+    private func showNotice(_ text: String) {
+        withAnimation(.easeOut(duration: 0.18)) { busyNotice = text }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) {
+            if busyNotice == text {
+                withAnimation(.easeOut(duration: 0.2)) { busyNotice = nil }
+            }
+        }
+    }
+
     private func closeDetail() {
         withAnimation(.easeInOut(duration: 0.26)) { detailTarget = nil }
     }
@@ -356,6 +392,8 @@ struct ContentView: View {
             let sid = storyString(story["id"])
             if !sid.isEmpty, sid == player.storyID {
                 withAnimation(.easeInOut(duration: 0.42)) { inStory = true }
+            } else {
+                showNotice("A beat is still being written \u{2014} finish it, then open this story.")
             }
             return
         }

@@ -32,6 +32,15 @@ enum SyncKeychain {
               let data = item as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
+
+    static func delete() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
 }
 
 struct StorySummary: Identifiable, Codable, Hashable {
@@ -66,15 +75,19 @@ final class LibraryStore: ObservableObject {
     @Published var busy = false
     @Published var status = ""
     @Published var error: String?
+    /// Set when auto-sync fails because of the passcode / PC address: the pairing card reappears
+    /// so the phone can be re-paired instead of failing silently every 20 s.
+    @Published var syncNeedsRepair = false
 
     private let defaults = UserDefaults.standard
     private var lastAutoSync = Date.distantPast
     private var pushTasks: [String: Task<Void, Never>] = [:]
+    private var pushGen: [String: Int] = [:]
 
     /// True once the phone has connected to the PC at least once (address + token + remembered passcode):
     /// the UI can then hide the manual pairing card and stay fully automatic.
     var hasSyncCredentials: Bool {
-        !savedBase.isEmpty && !savedToken.isEmpty && SyncKeychain.read() != nil
+        !syncNeedsRepair && !savedBase.isEmpty && !savedToken.isEmpty && SyncKeychain.read() != nil
     }
 
     static var docs: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
@@ -100,6 +113,34 @@ final class LibraryStore: ObservableObject {
 
     var savedBase: String { defaults.string(forKey: "lantern.base") ?? "" }
     var savedToken: String { defaults.string(forKey: "lantern.token") ?? "" }
+
+    /// Full sign-out: token, PC address, remembered passcode and sync bookkeeping are all removed
+    /// so the 20 s auto-sync cannot silently log back in.
+    func signOut() {
+        defaults.removeObject(forKey: "lantern.token")
+        defaults.removeObject(forKey: "lantern.base")
+        defaults.removeObject(forKey: "lantern.syncedStoryIDs")
+        defaults.removeObject(forKey: "lantern.pendingDeletes")
+        defaults.removeObject(forKey: "lantern.profileUpdated")
+        SyncKeychain.delete()
+        pushTasks.values.forEach { $0.cancel() }
+        pushTasks.removeAll()
+        pushGen.removeAll()
+        syncNeedsRepair = false
+        busy = false
+        status = ""
+        error = nil
+        lastAutoSync = .distantPast
+    }
+
+    /// True when the story was deleted on the phone (tombstone queued or its file is gone):
+    /// an in-flight beat / paint finishing afterwards must not resurrect it.
+    func isStoryTombstoned(_ id: String) -> Bool {
+        guard !id.isEmpty else { return false }
+        let pend = pendingDeletes
+        if pend.contains(id) || pend.contains("__ALL__") { return true }
+        return !FileManager.default.fileExists(atPath: Self.storiesDir.appendingPathComponent(id + ".json").path)
+    }
 
     init() {
         seedIfNeeded()
@@ -163,11 +204,18 @@ final class LibraryStore: ObservableObject {
                 // PC profile picture uploaded as a photo (data URL): store it as the phone's avatar.jpg.
                 let dir = Self.docs.appendingPathComponent("profile", isDirectory: true)
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
-                let fname = "avatar-" + tag + ".jpg"
-                if (try? data.write(to: dir.appendingPathComponent(fname), options: .atomic)) != nil {
+                let existing = d.string(forKey: "lantern.avatarFile") ?? ""
+                if !existing.isEmpty,
+                   let old = try? Data(contentsOf: dir.appendingPathComponent(existing)), old == data {
+                    // Same photo as last time: reuse the file instead of writing a duplicate.
                     d.set("photo", forKey: "lantern.avatar")
-                    d.set(fname, forKey: "lantern.avatarFile")
+                } else {
+                    let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
+                    let fname = "avatar-" + tag + ".jpg"
+                    if (try? data.write(to: dir.appendingPathComponent(fname), options: .atomic)) != nil {
+                        d.set("photo", forKey: "lantern.avatar")
+                        d.set(fname, forKey: "lantern.avatarFile")
+                    }
                 }
             } else {
                 d.set(av, forKey: "lantern.avatar")
@@ -194,8 +242,16 @@ final class LibraryStore: ObservableObject {
                     if let data = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), data.count > 200 {
                         let ext = raw.hasPrefix("data:image/png") ? "png" : (raw.hasPrefix("data:image/webp") ? "webp" : "jpg")
                         let safe = id.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "..", with: "_")
-                        let fname = safe + "." + ext
-                        if (try? data.write(to: dir.appendingPathComponent(fname), options: .atomic)) != nil { imgName = fname }
+                        let existingFiles = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+                        if let same = existingFiles.first(where: { $0 == safe + "." + ext || $0.hasPrefix(safe + "-") }),
+                           let old = try? Data(contentsOf: dir.appendingPathComponent(same)), old == data {
+                            imgName = same
+                        } else {
+                            // Content-unique name: a changed portrait gets a new path so the decoded-image cache can't serve the old face.
+                            let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
+                            let fname = safe + "-" + tag + "." + ext
+                            if (try? data.write(to: dir.appendingPathComponent(fname), options: .atomic)) != nil { imgName = fname }
+                        }
                     }
                 } else if !raw.isEmpty, FileManager.default.fileExists(atPath: dir.appendingPathComponent(raw).path) {
                     imgName = raw
@@ -307,12 +363,15 @@ final class LibraryStore: ObservableObject {
         guard let id = story["id"] as? String, !id.isEmpty, hasSyncCredentials else { return }
         pushTasks[id]?.cancel()
         let copy = story
+        let gen = (pushGen[id] ?? 0) + 1
+        pushGen[id] = gen
         pushTasks[id] = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 700_000_000)
             if Task.isCancelled { return }
             guard let self else { return }
             _ = await self.pushStoryNow(copy)
-            self.pushTasks[id] = nil
+            // Only clear the handle if no newer push replaced this one while it was in flight.
+            if self.pushGen[id] == gen { self.pushTasks[id] = nil }
         }
     }
 
@@ -686,8 +745,8 @@ final class LibraryStore: ObservableObject {
                       let id = d["id"] as? String else { continue }
                 let desc = (d["description"] as? String) ?? ""
                 let turns = (d["turns"] as? [[String: Any]])?.count ?? 0
-                let updated = d["updated"] as? Int ?? 0
-                let created = d["created"] as? Int ?? 0
+                let updated = StoryLogic.intVal(d["updated"]) ?? 0
+                let created = StoryLogic.intVal(d["created"]) ?? 0
                 let pid = d["preset_id"] as? String ?? ""
                 let summary = StorySummary(
                     id: id,
@@ -836,7 +895,15 @@ final class LibraryStore: ObservableObject {
         } catch {
             self.error = error.localizedDescription
             status = ""
+            self.syncNeedsRepair = true
             return
+        }
+        let previousBase = savedBase
+        if !previousBase.isEmpty, normalize(previousBase) != base {
+            // Pairing a different PC: old tombstones / "deleted on PC" bookkeeping belong to the old one.
+            pendingDeletes = []
+            defaults.removeObject(forKey: "lantern.syncedStoryIDs")
+            defaults.removeObject(forKey: "lantern.profileUpdated")
         }
         defaults.set(base, forKey: "lantern.base")
         defaults.set(token, forKey: "lantern.token")
@@ -974,6 +1041,8 @@ final class LibraryStore: ObservableObject {
                 }
                 _ = pid
             }
+            // Freshly downloaded cover files: drop the "missing" negative cache so cards show them now.
+            coverFileCache.removeAll(); coverFileMiss.removeAll()
             // Persist the merged cover map (incl. newly painted covers) into library.json so the
             // thumbnails survive the next app launch.
             j["covers"] = ["covers": coverURLs]
@@ -984,10 +1053,12 @@ final class LibraryStore: ObservableObject {
             let up = pushed > 0 ? ", sent \(pushed) to your PC" : ""
             let downDeleted = removedLocal > 0 ? ", removed \(removedLocal) deleted on PC" : ""
             status = "Synced \(imported) stor\(imported == 1 ? "y" : "ies")\(up)\(downDeleted), \(gotMedia) picture\(gotMedia == 1 ? "" : "s") + \(gotCovers) cover\(gotCovers == 1 ? "" : "s")."
+            syncNeedsRepair = false
             ensureCovers()
         } catch {
             self.error = error.localizedDescription
             status = ""
+            syncNeedsRepair = true
         }
     }
 

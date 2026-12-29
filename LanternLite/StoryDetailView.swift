@@ -33,6 +33,7 @@ struct StoryDetailView: View {
     @AppStorage("lantern.playerName") private var profileName = "Traveler"
     @AppStorage("lantern.pronouns") private var profilePronouns = ""
     @AppStorage("lantern.avatar") private var profileAvatar = "\u{1F98A}"
+    @AppStorage("lantern.avatarFile") private var profileAvatarFile = "avatar.jpg"
 
     @State private var story: [String: Any] = [:]
     @State private var loaded = false
@@ -515,7 +516,7 @@ struct StoryDetailView: View {
     @ViewBuilder
     private var youAvatar: some View {
         if profileAvatar == "photo",
-           let img = ImageStore.decodedImage(path: ImageStore.docs.appendingPathComponent("profile/avatar.jpg").path, maxPixel: 160) {
+           let img = ImageStore.decodedImage(path: ImageStore.docs.appendingPathComponent("profile/" + profileAvatarFile).path, maxPixel: 160) {
             Image(uiImage: img).resizable().scaledToFill()
                 .frame(width: 88, height: 112).clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 16))
@@ -740,7 +741,8 @@ struct StoryDetailView: View {
     private func saveEdits() {
         let t = String(StoryLogic.replace(editTitle, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
         guard !t.isEmpty else { return }
-        var updated = story
+        // Start from the newest copy on disk: auto-sync may have pulled newer turns while the sheet was open.
+        var updated = (target.storyID.flatMap { library.storyDict(id: $0) }) ?? story
         updated["title"] = t
         updated["description"] = String(StoryLogic.replace(editDesc, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(240))
         updated["updated"] = Int(Date().timeIntervalSince1970)

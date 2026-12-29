@@ -59,7 +59,10 @@ struct LibraryView: View {
             let ch = (p["character"] as? [String: Any]) ?? [:]
             var hay = [storyString(p["title"]), storyString(p["tagline"]), storyString(p["premise"]),
                        storyString(p["player_role"]), storyString(ch["name"]), storyString(ch["role"])].joined(separator: " ")
-            if let st = (library.artStyles.first { storyString($0["id"]) == storyString(p["art_style"]) }) {
+            // Presets store the art style PROMPT in "art_style" (not the style id): match either.
+            if let st = library.artStyles.first(where: {
+                storyString($0["prompt"]) == storyString(p["art_style"]) || storyString($0["id"]) == storyString(p["art_style"])
+            }) {
                 hay += " " + storyString(st["label"]) + " " + storyString(st["prompt"])
             }
             return matchesAll(hay, q)
@@ -76,7 +79,7 @@ struct LibraryView: View {
     var body: some View {
         libraryContent
             .confirmationDialog(
-            pendingDelete.map { "Delete \u{201C}\($0.title)\u{201D} from this phone? Its story file is removed from Documents/Stories." } ?? "",
+            pendingDelete.map { "Delete \u{201C}\($0.title)\u{201D} from this phone and your PC?" } ?? "",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
             titleVisibility: .visible
         ) {
@@ -90,7 +93,7 @@ struct LibraryView: View {
             importPicked(result)
         }
         .onAppear {
-            if library.savedToken.isEmpty { showSyncCard = true }
+            if library.savedToken.isEmpty || library.syncNeedsRepair { showSyncCard = true }
             if passcode.isEmpty, let stored = SyncKeychain.read(), !stored.isEmpty { passcode = stored }
             // Screenshot loop: jump straight to a section (collapsed panels above it).
             let anchor = uitestArg("lantern.uitest.anchor")
@@ -115,7 +118,7 @@ struct LibraryView: View {
             // Once paired, syncing is fully automatic in the background - no manual Sync card.
             if !library.hasSyncCredentials {
                 syncToggle.id("sec-sync")
-                if showSyncCard { syncCard }
+                if showSyncCard || library.syncNeedsRepair { syncCard }
             }
             importRow.id("sec-import")
             Text("Private by design \u{00B7} 100% local")
@@ -361,12 +364,12 @@ struct LibraryView: View {
                             .buttonStyle(PressableButtonStyle())
                             .accessibilityIdentifier("delete-all-stories")
                             .padding(.top, 4)
-                            .confirmationDialog("Delete all saved stories from this phone?",
+                            .confirmationDialog("Delete all saved stories from this phone and your PC?",
                                                 isPresented: $confirmDeleteAll, titleVisibility: .visible) {
                                 Button("Delete all", role: .destructive) { library.deleteAllStories() }
                                 Button("Cancel", role: .cancel) {}
                             } message: {
-                                Text("Every saved story file is removed from Documents/Stories. Starter stories are not affected.")
+                                Text("When sync is on, this also deletes every saved story on your PC. Starter stories are not affected.")
                             }
                         }
                     }

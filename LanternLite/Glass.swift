@@ -328,31 +328,56 @@ struct DriftingImage: View {
     let width: CGFloat
     let height: CGFloat
     var enabled: Bool = true
+    /// Filmic S-curve + highlight bloom (PC #lantern-tone parity) while Weather & time look is on.
+    var tone: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drift = false
 
     private var live: Bool { enabled && !reduceMotion && !lanternUITestMode }
 
     var body: some View {
-        Image(uiImage: image)
-            .resizable()
-            .scaledToFill()
-            .frame(width: width, height: height)
-            .scaleEffect(1.04 + 0.07 * (drift ? 1 : 0))
-            .offset(x: width * (-0.006 + 0.012 * (drift ? 1 : 0)),
-                    y: height * (-0.004 + 0.009 * (drift ? 1 : 0)))
-            .animation(live ? .easeInOut(duration: 24).repeatForever(autoreverses: true) : nil, value: drift)
-            .frame(width: width, height: height)
-            .clipped()
-            .onAppear { if live { drift = true } }
-            .onChange(of: live) { _, on in
-                if on {
-                    drift = true
-                } else {
-                    var t = Transaction(); t.disablesAnimations = true
-                    withTransaction(t) { drift = false }
-                }
+        ZStack {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: width, height: height)
+                // S-curve: crush the shadows, pull highlights up around the mid-point pivot.
+                .contrast(tone ? 1.14 : 1.0)
+                .brightness(tone ? -0.012 : 0)
+                .saturation(tone ? 1.06 : 1.0)
+            if tone {
+                // Bloom: isolate highlights (high contrast + negative brightness), blur them into a
+                // soft haze, then screen over the toned image so only bright areas glow.
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: width, height: height)
+                    .contrast(2.25)
+                    .brightness(-0.38)
+                    .saturation(1.15)
+                    .scaleEffect(1.06)
+                    .blur(radius: 22)
+                    .opacity(0.82)
+                    .blendMode(.screen)
             }
+        }
+        .compositingGroup()
+        .frame(width: width, height: height)
+        .scaleEffect(1.04 + 0.07 * (drift ? 1 : 0))
+        .offset(x: width * (-0.006 + 0.012 * (drift ? 1 : 0)),
+                y: height * (-0.004 + 0.009 * (drift ? 1 : 0)))
+        .animation(live ? .easeInOut(duration: 24).repeatForever(autoreverses: true) : nil, value: drift)
+        .frame(width: width, height: height)
+        .clipped()
+        .onAppear { if live { drift = true } }
+        .onChange(of: live) { _, on in
+            if on {
+                drift = true
+            } else {
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { drift = false }
+            }
+        }
     }
 }
 

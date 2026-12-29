@@ -47,6 +47,7 @@ struct StoryScreenView: View {
     @State private var outfitRequests: Set<String> = []
     @State private var cutInflight: Set<String> = []
     @State private var memoryBusy = false
+    @State private var bgRepaintBusy = false
     @State private var spokenToken = ""
     @State private var cutCheckedToken = ""
     @StateObject private var speaker = StorySpeaker()
@@ -813,6 +814,11 @@ struct StoryScreenView: View {
                         }
                     }
             }
+            circleButton("arrow.uturn.backward", id: "story-undo", action: {
+                if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
+                else { player.undo() }
+            })
+            circleButton("arrow.clockwise", id: "story-repaint", action: { redoBackground() }, disabled: bgRepaintBusy)
         }
         .padding(.horizontal, 10)
         .padding(.top, 6)
@@ -1687,73 +1693,146 @@ struct StoryScreenView: View {
         }
     }
 
+    /// Top-bar "Redo background image" (PC #btn-repaint): force-repaint the latest beat's background
+    /// with its existing prompt and art style; the Scene sheet still offers prompt edits / high-detail.
+    private func redoBackground() {
+        guard !bgRepaintBusy else { return }
+        if busyNow { player.error = "Let the story beat finish first."; return }
+        guard ImageStore.shared.canPaint else {
+            player.error = "Connect to your PC first (Sync from PC on the start screen) so Lantern can paint."
+            return
+        }
+        guard let beat = player.turns.last else {
+            player.error = "There's no scene yet \u{2014} write the opening beat first."
+            return
+        }
+        let ts = StoryLogic.intVal(beat["ts"]) ?? 0
+        let prompt = storyString(beat["bg_prompt"]).isEmpty ? storyString(beat["scene_name"]) : storyString(beat["bg_prompt"])
+        guard !prompt.isEmpty else {
+            player.error = "No background prompt yet \u{2014} open Scene, style & character to set one."
+            return
+        }
+        let sid = player.storyID
+        let tag = storyString(beat["scene_tag"])
+        let styleID = storyString(player.story["art_style_id"])
+        bgRepaintBusy = true
+        sceneCardKicker = "Background"
+        sceneCard = "Redrawing the background\u{2026}"
+        sceneCardSeq += 1
+        let seq = sceneCardSeq
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { sceneCardVisible = true }
+        Task { @MainActor in
+            defer { bgRepaintBusy = false }
+            // The PC paints onto its own copy of the story: flush the debounced push first.
+            guard await library.pushStoryNow(player.story) else {
+                guard player.storyID == sid else { return }
+                flashRepaintCard("Sync with PC first, then try again.", seq: seq)
+                return
+            }
+            let res = await ImageStore.shared.repaintBackground(storyID: sid, turnTS: ts, bgPrompt: prompt,
+                                                                 sceneTag: tag, tier: "auto", styleID: styleID)
+            guard player.storyID == sid else { return }
+            if let res {
+                player.setBackgroundImage(res.url, turnTS: ts, renderTier: res.tier)
+                player.setBackgroundPrompt(prompt, turnTS: ts)
+                flashRepaintCard(res.tier == "advanced" ? "High-detail background ready." : "Background updated.", seq: seq)
+            } else {
+                player.error = "The PC couldn't paint that \u{2014} check that ComfyUI is running."
+                flashRepaintCard("Background repaint failed.", seq: seq)
+            }
+        }
+    }
+
+    private func flashRepaintCard(_ text: String, seq: Int) {
+        guard sceneCardSeq == seq else { return }
+        sceneCard = text
+        let delay = 2.4
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            if sceneCardSeq == seq {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { sceneCardVisible = false }
+            }
+        }
+    }
+
     // MARK: Game menu (hamburger)
 
     private var gameMenu: some View {
         ZStack {
             GlassSheetBackdrop()
-            // Scrollable: with 10 rows the old plain VStack was taller than the medium detent and
-            // SwiftUI centred it, so the title/header and the first row were clipped off the top.
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        // Story title stays out of the in-story menu too.
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .center) {
+                        Text("Menu").font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
                         Spacer()
                         Button { showMenu = false } label: {
-                            Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                            Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.white.opacity(0.9))
                                 .glassCircle(size: 32, tintOpacity: 0.36)
                         }
                         .buttonStyle(PressableButtonStyle())
+                        .accessibilityIdentifier("menu-close")
                     }
-                    .padding(.bottom, 2)
-                menuRow("play.fill", "Resume", "Back to the story", id: "menu-resume") { showMenu = false }
-                menuRow("chevron.left", "Library", "Back to your stories", id: "menu-library") {
-                    showMenu = false; closeStory()
+                    .padding(.bottom, 14)
+                    VStack(spacing: 9) {
+                        menuButton("Resume story", primary: true, id: "menu-resume") { showMenu = false }
+                        menuButton("Undo last beat", icon: "arrow.uturn.backward", id: "menu-undo") {
+                            showMenu = false
+                            if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
+                            else { player.undo() }
+                        }
+                        menuButton("Regenerate last beat", icon: "arrow.clockwise", id: "menu-regen") {
+                            showMenu = false
+                            if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
+                            else { player.regenerate(using: runner) }
+                        }
+                        menuButton("Edit title & description", icon: "pencil", id: "menu-settings") { showMenu = false; showSettings = true }
+                        menuButton("Character, bonds & recap", icon: "sparkle", id: "menu-sheet") { showMenu = false; showSheet = true }
+                        menuButton("Event cuts & gallery", id: "menu-gallery") { showMenu = false; showGallery = true }
+                        menuButton("Story timeline & branches", id: "menu-timeline") { showMenu = false; showTimeline = true }
+                        menuButton("Scene, style & character", id: "menu-scene") { showMenu = false; showScene = true }
+                        menuButton("Open backlog", id: "menu-log") { showMenu = false; showBacklog = true }
+                        menuButton("Saves & autosave", id: "menu-saves") { showMenu = false; showSaves = true }
+                        menuButton("Back to start screen", id: "menu-new") { showMenu = false; closeStory() }
+                    }
+                    Text("Tap a choice \u{00B7} Use \u{2039} \u{203A} to step through who spoke \u{00B7} Undo removes the newest beat")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.42))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 12)
+                        .padding(.horizontal, 4)
                 }
-                menuRow("text.alignleft", "Story log", "Everything that happened so far", id: "menu-log") { showMenu = false; showBacklog = true }
-                if player.features["phone"] == true {
-                    menuRow("message.fill", "Phone", "Texts with \(storyString(player.story["character_name"]))", id: "menu-phone") { showMenu = false; showPhone = true }
-                }
-                menuRow("arrow.uturn.backward", "Undo last beat", "Remove the newest beat", id: "menu-undo") {
-                    showMenu = false
-                    if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
-                    else { player.undo() }
-                }
-                menuRow("arrow.clockwise", "Regenerate", "Rewrite the last beat", id: "menu-regen") {
-                    showMenu = false
-                    if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
-                    else { player.regenerate(using: runner) }
-                }
-                menuRow("bookmark.fill", "Save points", "\(player.saves.count) of \(StoryLogic.saveLimit) used", id: "menu-saves") { showMenu = false; showSaves = true }
-                menuRow("slider.horizontal.3", "Story settings", "Title, features, input assist, start over", id: "menu-settings") { showMenu = false; showSettings = true }
-                menuRow("photo.on.rectangle.angled", "Scene, style & character", "Redo background, high-detail, repaint character", id: "menu-scene") { showMenu = false; showScene = true }
-                menuRow("person.text.rectangle", "Character sheet", "Outfit, inventory, skills, bonds, recap", id: "menu-sheet") { showMenu = false; showSheet = true }
-                menuRow("photo.stack", "Gallery", "\(player.gallery.count) event cut\(player.gallery.count == 1 ? "" : "s") collected", id: "menu-gallery") { showMenu = false; showGallery = true }
-                menuRow("clock.arrow.circlepath", "Timeline", "Rewind & branch from any beat", id: "menu-timeline") { showMenu = false; showTimeline = true }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
-                .padding(.bottom, 28)
+                .padding(.horizontal, 22)
+                .padding(.top, 20)
+                .padding(.bottom, 26)
+                .frame(maxWidth: 380)
+                .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 
-    private func menuRow(_ icon: String, _ title: String, _ sub: String, id: String, action: @escaping () -> Void) -> some View {
+    /// Windows menu pill: centered semibold label, optional leading icon, accent primary or soft ghost.
+    private func menuButton(_ title: String, icon: String? = nil, primary: Bool = false, id: String,
+                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: icon).font(.footnote).foregroundStyle(accent).frame(width: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    Text(sub).font(.caption).foregroundStyle(.white.opacity(0.55))
+            HStack(spacing: 7) {
+                if let icon = icon {
+                    Image(systemName: icon).font(.system(size: 13, weight: .semibold))
                 }
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.white.opacity(0.4))
+                Text(title).font(.system(size: 15, weight: .semibold))
             }
-            .padding(12)
-            .innerCard(radius: 14)
+            .foregroundStyle(primary ? Color(red: 0.086, green: 0.067, blue: 0.039) : Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.92))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 11)
+            .background {
+                if primary {
+                    Capsule().fill(accent).shadow(color: accent.opacity(0.28), radius: 10, y: 5)
+                } else {
+                    Capsule().fill(Color.white.opacity(0.075))
+                }
+            }
+            .contentShape(Capsule())
         }
         .buttonStyle(PressableButtonStyle())
         .accessibilityIdentifier(id)

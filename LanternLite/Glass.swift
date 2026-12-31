@@ -212,6 +212,34 @@ struct BeatEntranceModifier: ViewModifier {
     }
 }
 
+/// Stage presence fade for the character sprite: slides/fades off stage while the player's own
+/// line is shown and glides back in afterwards. Driven by its own `withAnimation` (in a fresh
+/// transaction) so it still animates when the triggering state change runs inside
+/// `withoutAnimation` (bubble pages / history steps).
+struct StagePresenceModifier: ViewModifier {
+    var hidden: Bool
+    @State private var shown = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var curve: Animation {
+        .timingCurve(0.25, 0.1, 0.25, 1.0, duration: 0.35)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 10)
+            .scaleEffect(shown ? 1 : 0.985, anchor: .bottom)
+            .onAppear { shown = !hidden }
+            .onChange(of: hidden) { _, h in
+                if reduceMotion { shown = !h; return }
+                DispatchQueue.main.async {
+                    withAnimation(curve) { shown = !h }
+                }
+            }
+    }
+}
+
 /// Round glass fill for icon buttons; re-evaluates when the Liquid Glass option is toggled.
 struct GlassCircleFill: View {
     var liquidGlass: Bool = true

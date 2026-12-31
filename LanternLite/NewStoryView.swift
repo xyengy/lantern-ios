@@ -186,8 +186,8 @@ struct NewStoryView: View {
         Color.clear
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
             .overlay(tileContent(ref: ref, kind: kind, emptyTitle: emptyTitle, emptySub: emptySub))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.1), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
     }
 
     private func portraitTile(ref: String, kind: String) -> some View {
@@ -195,8 +195,8 @@ struct NewStoryView: View {
             tileContent(ref: ref, kind: kind, emptyTitle: "Character art", emptySub: "Upload or paint")
         }
         .frame(width: 96, height: 128)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.1), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
     }
 
     @ViewBuilder
@@ -224,7 +224,7 @@ struct NewStoryView: View {
         Button(action: action) {
             Text(label).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(disabled ? 0.4 : 0.92))
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.08)))
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -235,7 +235,7 @@ struct NewStoryView: View {
             PhotosPicker(selection: item, matching: .images) {
                 Text("Upload\u{2026}").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.92))
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.08)))
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.08)))
             }
             .buttonStyle(.plain)
             .disabled(!busyKind.isEmpty)
@@ -246,7 +246,7 @@ struct NewStoryView: View {
                 Button { ref.wrappedValue = "" } label: {
                     Text("Remove").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
                         .padding(.horizontal, 10).padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.05)))
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.05)))
                 }
                 .buttonStyle(.plain)
                 .disabled(!busyKind.isEmpty)

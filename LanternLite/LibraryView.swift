@@ -565,7 +565,7 @@ struct LibraryView: View {
         .padding(10)
         .innerCard(radius: 16)
         .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2).fill(tint)
+            RoundedRectangle(cornerRadius: 2, style: .continuous).fill(tint)
                 .frame(width: 3).padding(.vertical, 7)
         }
     }
@@ -596,9 +596,9 @@ struct LibraryView: View {
         if let img = storyImage(s) {
             Image(uiImage: img).resizable().scaledToFill()
                 .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: radius))
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         } else {
-            RoundedRectangle(cornerRadius: radius).fill(tint.opacity(0.25))
+            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(tint.opacity(0.25))
                 .frame(width: size, height: size)
                 .overlay(Image(systemName: "sparkles").foregroundStyle(tint))
         }

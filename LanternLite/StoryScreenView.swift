@@ -3154,7 +3154,7 @@ struct PhoneView: View {
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(mine ? 0.95 : 0.88))
                 .padding(10)
-                .background(RoundedRectangle(cornerRadius: 14).fill(mine ? lanternAccent.opacity(0.22) : Color.white.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(mine ? lanternAccent.opacity(0.22) : Color.white.opacity(0.08)))
             if !mine { Spacer(minLength: 40) }
         }
     }
@@ -3252,8 +3252,8 @@ struct SavesView: View {
             HStack(alignment: .top, spacing: 10) {
                 if !bgRef.isEmpty, let img = ImageStore.uiImage(ref: bgRef, maxPixel: 160) {
                     Image(uiImage: img).resizable().scaledToFill()
-                        .frame(width: 64, height: 40).clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.12), lineWidth: 1))
+                        .frame(width: 64, height: 40).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(.white.opacity(0.12), lineWidth: 1))
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(storyString(s["label"])).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
@@ -3410,7 +3410,7 @@ struct StorySettingsView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.05)))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.05)))
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {

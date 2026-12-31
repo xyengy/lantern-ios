@@ -254,7 +254,7 @@ struct ProfileView: View {
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 10).padding(.vertical, 9)
                         .glassField(radius: 10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.8), lineWidth: 1.2))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(accent.opacity(0.8), lineWidth: 1.2))
                         .foregroundStyle(.white)
                         .onChange(of: playerName) { _, _ in syncActivePersona() }
                 }
@@ -272,7 +272,7 @@ struct ProfileView: View {
                         }
                         .padding(.horizontal, 9).padding(.vertical, 9)
                         .glassField(radius: 10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
                     }
                 }
                 .frame(width: 104)
@@ -599,18 +599,18 @@ struct ProfileView: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(spacing: 8) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 12)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(LinearGradient(colors: [accent.opacity(0.35), Color(red: 0.19, green: 0.15, blue: 0.3)], startPoint: .topLeading, endPoint: .bottomTrailing))
                         if let p = personas.first(where: { $0["id"] == activeID }), let img = personaImage(p) {
                             Image(uiImage: img).resizable().scaledToFill()
-                                .frame(width: 96, height: 128).clipShape(RoundedRectangle(cornerRadius: 12))
+                                .frame(width: 96, height: 128).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         } else {
                             Text(charName.isEmpty ? "?" : String(charName.prefix(1)).uppercased())
                                 .font(.system(size: 40, weight: .bold)).foregroundStyle(accent)
                         }
                     }
                     .frame(width: 96, height: 128)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.14), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 1))
                     PhotosPicker(selection: $portraitItem, matching: .images) {
                         Text("Upload image\u{2026}").font(.caption2.weight(.semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 10).padding(.vertical, 7)
@@ -668,7 +668,7 @@ struct ProfileView: View {
                                 }
                                 .padding(.horizontal, 8).padding(.vertical, 9)
                                 .glassField(radius: 9)
-                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.1), lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
                             }
                         }
                         .frame(width: 92)
@@ -721,7 +721,7 @@ struct ProfileView: View {
                 .padding(.horizontal, 10).padding(.vertical, 9)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .glassField(radius: 10)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.1), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
                 .foregroundStyle(.white)
         }
     }
@@ -1062,8 +1062,8 @@ struct ProfileView: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.1, green: 0.06, blue: 0.24).opacity(0.9)))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.4), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(red: 0.1, green: 0.06, blue: 0.24).opacity(0.9)))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(accent.opacity(0.4), lineWidth: 1))
         }
     }
 
@@ -1155,7 +1155,7 @@ struct ProfileView: View {
                 }
                 .padding(.horizontal, 8).padding(.vertical, 9)
                 .glassField(radius: 9)
-                .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.1), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
             }
         }
     }
@@ -1355,7 +1355,7 @@ struct ProfileView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .innerCard(radius: 11)
-        .overlay(RoundedRectangle(cornerRadius: 11).stroke(.white.opacity(0.08), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
     }
 
     private func exportAll() {

@@ -425,7 +425,7 @@ struct StoryDetailView: View {
     private var themCard: some View {
         HStack(alignment: .top, spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(LinearGradient(colors: [accent.opacity(0.32), Color(red: 0.11, green: 0.10, blue: 0.2)],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                 if let img = ImageStore.uiImage(ref: currentFaceRef, maxPixel: 420) {
@@ -450,8 +450,8 @@ struct StoryDetailView: View {
                 }
             }
             .frame(width: 88, height: 112)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.12), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.white.opacity(0.12), lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(isPreset ? "You will meet" : "You talk to")
@@ -519,16 +519,16 @@ struct StoryDetailView: View {
            let img = ImageStore.decodedImage(path: ImageStore.docs.appendingPathComponent("profile/" + profileAvatarFile).path, maxPixel: 160) {
             Image(uiImage: img).resizable().scaledToFill()
                 .frame(width: 88, height: 112).clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.12), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.white.opacity(0.12), lineWidth: 1))
         } else {
             ZStack {
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(LinearGradient(colors: [accent.opacity(0.55), accent.opacity(0.22)], startPoint: .topLeading, endPoint: .bottomTrailing))
                 Text(youAvatarText).font(.system(size: 34, weight: .bold)).foregroundStyle(.white)
             }
             .frame(width: 88, height: 112)
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.12), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.white.opacity(0.12), lineWidth: 1))
         }
     }
 
@@ -570,8 +570,8 @@ struct StoryDetailView: View {
             Toggle("", isOn: isOn).labelsHidden().tint(Color(red: 0.2, green: 0.78, blue: 0.35))
         }
         .padding(.horizontal, 11).padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 13).fill(.white.opacity(0.045)))
-        .overlay(RoundedRectangle(cornerRadius: 13).stroke(.white.opacity(0.06), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(.white.opacity(0.045)))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(.white.opacity(0.06), lineWidth: 1))
     }
 
     // MARK: Description
@@ -586,8 +586,8 @@ struct StoryDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.04)))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.07), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.04)))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 1))
         }
     }
 
@@ -618,8 +618,8 @@ struct StoryDetailView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 11)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.08), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
     }
 
     // MARK: Footer

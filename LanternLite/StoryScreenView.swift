@@ -1084,15 +1084,17 @@ struct StoryScreenView: View {
         let label: String? = !pgSay.isEmpty
             ? "You"
             : ((!charSpeaker.isEmpty && (!pgNarr.isEmpty || !pgDialogue.isEmpty)) ? charSpeaker : nil)
-        return VStack(alignment: .leading, spacing: 6) {
-            // Name tab above the bubble (no profile picture), Zeta-style. Undo/redo live just
-            // above the text input under the story.
+        return VStack(alignment: .leading, spacing: 0) {
+            // Name tab straddles the bubble's top edge (half on, half off), Zeta-style; no profile
+            // picture. Undo/redo live just above the text input under the story.
             if let label = label {
                 speakerTab(label)
                     .accessibilityIdentifier(label == "You" ? "player-chip" : "speaker-chip")
                     .padding(.leading, 16)
+                    .padding(.bottom, -12)
                     .beatEntrance(token: "speaker|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(page)|\(label)",
                                   distance: 4, scale: 0.94, delay: 0.03, anchor: .leading)
+                    .zIndex(2)
             }
             VStack(alignment: .leading, spacing: 0) {
                 // One clamped bubble at a time. Tapping the bubble moves forward only; the small
@@ -1147,7 +1149,7 @@ struct StoryScreenView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 12)
+            .padding(.horizontal, 18).padding(.top, 24).padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(maxHeight: bubbleMaxHeight, alignment: .bottom)
             .clipped()

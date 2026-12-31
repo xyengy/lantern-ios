@@ -1083,15 +1083,16 @@ struct StoryScreenView: View {
         let pgNarr = storyString(pg.narration)
         let pgDialogue = storyString(pg.dialogue)
         let charSpeaker = storyString(beat["speaker"])
-        let label: String? = !pgSay.isEmpty
-            ? "You"
-            : ((!charSpeaker.isEmpty && (!pgNarr.isEmpty || !pgDialogue.isEmpty)) ? charSpeaker : nil)
+        // When the player speaks there is no name tag at all (no custom player image);
+        // a character name tag shows only when that character actually speaks/narrates.
+        let label: String? = (!pgSay.isEmpty || charSpeaker.isEmpty || (pgNarr.isEmpty && pgDialogue.isEmpty))
+            ? nil : charSpeaker
         return VStack(alignment: .leading, spacing: 0) {
             // Name tab straddles the bubble's top edge (half on, half off), Zeta-style; no profile
             // picture. Undo/redo live just above the text input under the story.
             if let label = label {
                 speakerTab(label)
-                    .accessibilityIdentifier(label == "You" ? "player-chip" : "speaker-chip")
+                    .accessibilityIdentifier("speaker-chip")
                     .padding(.leading, 16)
                     .padding(.bottom, -12)
                     .beatEntrance(token: "speaker|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(page)|\(label)",
@@ -1341,15 +1342,36 @@ struct StoryScreenView: View {
         }
     }
 
-    /// Name pill shown above the chat bubble (no profile picture), Zeta-style.
+    /// Zeta-style name-tag tints: pastel pill, dark ink. The chosen lead character always gets the
+    /// first (lavender) tint; every guest/other speaker gets a stable tint from their own name so
+    /// separate characters in one story stay visually distinct.
+    private static let speakerTints: [(bg: Color, fg: Color)] = [
+        (Color(red: 0.725, green: 0.659, blue: 0.961), Color(red: 0.141, green: 0.086, blue: 0.310)),
+        (Color(red: 0.663, green: 0.769, blue: 0.969), Color(red: 0.078, green: 0.145, blue: 0.302)),
+        (Color(red: 0.659, green: 0.875, blue: 0.776), Color(red: 0.059, green: 0.227, blue: 0.161)),
+        (Color(red: 0.957, green: 0.765, blue: 0.651), Color(red: 0.290, green: 0.141, blue: 0.063)),
+        (Color(red: 0.953, green: 0.698, blue: 0.780), Color(red: 0.290, green: 0.071, blue: 0.161)),
+        (Color(red: 0.655, green: 0.851, blue: 0.949), Color(red: 0.051, green: 0.200, blue: 0.278)),
+        (Color(red: 0.910, green: 0.843, blue: 0.624), Color(red: 0.235, green: 0.188, blue: 0.063))
+    ]
+    private func speakerTint(_ name: String) -> (bg: Color, fg: Color) {
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let lead = storyString(player.story["character_name"]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !lead.isEmpty && key == lead { return Self.speakerTints[0] }
+        var h: UInt32 = 0
+        for u in key.unicodeScalars { h = h &* 31 &+ u.value }
+        return Self.speakerTints[1 + Int(h % UInt32(Self.speakerTints.count - 1))]
+    }
+
+    /// Name pill shown above the chat bubble (no profile picture), Zeta-style: pastel per-speaker
+    /// fill with dark ink text and soft rounded corners.
     private func speakerTab(_ label: String) -> some View {
-        Text(label.uppercased()).font(.caption.weight(.bold)).tracking(0.5)
-            .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
-            .padding(.horizontal, 12).padding(.vertical, 5)
-            .background(Capsule().fill(
-                LinearGradient(colors: [accent, accent.opacity(0.8)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)))
-            .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
+        let tint = speakerTint(label)
+        return Text(label).font(.footnote.weight(.bold)).tracking(0.2)
+            .foregroundStyle(tint.fg)
+            .padding(.horizontal, 11).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.bg))
+            .shadow(color: .black.opacity(0.28), radius: 7, x: 0, y: 3)
     }
 
     /// Fixed height for the whole text bubble (including its arrows): about 207pt at the default

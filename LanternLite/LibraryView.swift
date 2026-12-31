@@ -292,9 +292,11 @@ struct LibraryView: View {
     }
 
     private func panelBg() -> some View {
-        // PC `.start-acc` / `.panel`: neutral dark Liquid Glass, blur 24, hairline border, soft lift.
-        StaticGlassSurface(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.085),
-                           shadowOpacity: 0.24, shadowRadius: 18, shadowY: 10, topHighlight: true)
+        // PC `.start-acc`: translucent dark glass over the purple backdrop (blur + saturate),
+        // so the accent-tinted scene bleeds through instead of reading as flat neutral grey.
+        StaticGlassSurface(radius: 20, tintOpacity: 0.30, border: accent.opacity(0.26),
+                           shadowOpacity: 0.24, shadowRadius: 18, shadowY: 10, topHighlight: true,
+                           accentTint: accent, accentOpacity: 0.24)
     }
 
     private var choosePanel: some View {

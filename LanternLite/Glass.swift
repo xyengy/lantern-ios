@@ -162,14 +162,14 @@ extension View {
     /// Replays a PC-style beat entrance (fade + slide + small scale) every time `token` changes.
     func beatEntrance(token: String, distance: CGFloat = 14, dx: CGFloat = 0,
                       scale: CGFloat = 0.97, delay: Double = 0,
-                      anchor: UnitPoint = .bottom) -> some View {
+                      anchor: UnitPoint = .bottom, fade: Bool = true) -> some View {
         modifier(BeatEntranceModifier(token: token, distance: distance, dx: dx, scale: scale,
-                                      delay: delay, anchor: anchor))
+                                      delay: delay, anchor: anchor, fade: fade))
     }
 }
 
-/// Same motion as `appearRise`, but triggered by a changing beat/page token instead of onAppear,
-/// so each new story beat/page slides and pops into the iOS dialogue box just like the PC.
+/// Soft glide for a new story beat/page on iOS. Keeps the curve gentle (no snappy pop) and can
+/// skip opacity on views that contain a live blur material, which would otherwise flash grey.
 struct BeatEntranceModifier: ViewModifier {
     var token: String
     var distance: CGFloat
@@ -177,12 +177,17 @@ struct BeatEntranceModifier: ViewModifier {
     var scale: CGFloat
     var delay: Double
     var anchor: UnitPoint
+    var fade: Bool
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var curve: Animation {
+        .timingCurve(0.25, 0.1, 0.25, 1.0, duration: 0.5).delay(delay)
+    }
+
     func body(content: Content) -> some View {
         content
-            .opacity(shown ? 1 : 0)
+            .opacity(fade ? (shown ? 1 : 0) : 1)
             .offset(x: shown ? 0 : dx, y: shown ? 0 : distance)
             .scaleEffect(shown ? 1 : scale, anchor: anchor)
             .onAppear { play() }
@@ -193,7 +198,7 @@ struct BeatEntranceModifier: ViewModifier {
         guard !shown else { return }
         if reduceMotion { shown = true; return }
         DispatchQueue.main.async {
-            withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34).delay(delay)) { shown = true }
+            withAnimation(curve) { shown = true }
         }
     }
 
@@ -202,7 +207,7 @@ struct BeatEntranceModifier: ViewModifier {
         var t = Transaction(); t.disablesAnimations = true
         withTransaction(t) { shown = false }
         DispatchQueue.main.async {
-            withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34).delay(delay)) { shown = true }
+            withAnimation(curve) { shown = true }
         }
     }
 }

@@ -1132,9 +1132,10 @@ struct StoryScreenView: View {
         .frame(maxHeight: bubbleMaxHeight, alignment: .bottom)
         .clipped()
         .background(DialogueGlassBackground(boxOpacity: boxOpacity))
-        // New beat or next bubble page: pop/rise in like the PC's dialogue cards.
+        // New beat or next bubble page: glide up softly. No opacity/scale pop here because fading
+        // a live Material makes the glass flash; a tiny lift keeps the backdrop stable and smooth.
         .beatEntrance(token: "box|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(page)",
-                      distance: 16, scale: 0.972, anchor: .bottom)
+                      distance: 12, scale: 0.992, anchor: .bottom, fade: false)
     }
 
     /// Page order matches the PC buildBeatPages flow: player spoken line first, then all narration
@@ -1337,14 +1338,14 @@ struct StoryScreenView: View {
                 .lineLimit(4)
                 .truncationMode(.tail)
                 .padding(11)
-                .glassSurface(radius: 12, tint: accent, tintOpacity: 0.22,
-                              border: accent.opacity(0.32), shadowOpacity: 0.14,
-                              shadowRadius: 8, shadowY: 4)
+                .staticGlass(radius: 12, tint: accent, tintOpacity: 0.0,
+                             border: accent.opacity(0.32), shadowOpacity: 0.14,
+                             shadowRadius: 8, shadowY: 4, topHighlight: false)
                 .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 36)
-        .beatEntrance(token: token, distance: 4, dx: 18, scale: 0.92, delay: 0.05, anchor: .trailing)
+        .beatEntrance(token: token, distance: 4, dx: 14, scale: 0.96, delay: 0.06, anchor: .trailing)
     }
 
     /// Speaker name chip with the character's (or guest's) face avatar when art exists.
@@ -1360,7 +1361,7 @@ struct StoryScreenView: View {
                     .overlay(Circle().strokeBorder(accent, lineWidth: 1.5))
                     .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 2)
                     .beatEntrance(token: "face|\(sp)|\(liveBeatToken)|\(histIndex ?? -1)",
-                                  distance: 3, scale: 0.86, delay: 0.02, anchor: .center)
+                                  distance: 3, scale: 0.94, delay: 0.03, anchor: .center)
                     .accessibilityIdentifier("speaker-face")
             }
             Text(sp.uppercased()).font(.caption.weight(.bold)).tracking(0.5)

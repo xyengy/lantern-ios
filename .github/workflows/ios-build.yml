@@ -7,7 +7,8 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    # Public repo: macos-15 is Apple Silicon and compiles the app noticeably faster than Intel.
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -15,7 +16,7 @@ jobs:
       - name: Parse golden tests (Swift StoryLogic vs server.py output)
         run: |
           set -euo pipefail
-          swiftc -O LanternLite/StoryLogic.swift tools/parse_golden_main.swift -o /tmp/parse_golden
+          swiftc -Onone LanternLite/StoryLogic.swift tools/parse_golden_main.swift -o /tmp/parse_golden
           /tmp/parse_golden tools/parse_golden_cases.json
 
       - name: Cache llama.cpp xcframework
@@ -36,15 +37,28 @@ jobs:
           cp -R ll/build-apple/llama.xcframework vendor/
           ls -la vendor/llama.xcframework
 
-      - name: Install XcodeGen
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
-          HOMEBREW_NO_ENV_HINTS: 1
-        run: brew install xcodegen
+      - name: Install XcodeGen (prebuilt, no Homebrew)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          bash /tmp/xcodegen/xcodegen/install.sh "$HOME/.local"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Generate Xcode project
         run: xcodegen generate
+
+      - name: Cache Xcode build (incremental)
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/Build/Intermediates.noindex
+            build/Build/Products
+            build/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm
+          key: xcode-release-arm64-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            xcode-release-arm64-
 
       - name: Build (unsigned)
         run: |
@@ -112,12 +126,13 @@ jobs:
           cp -R ll/build-apple/llama.xcframework vendor/
           ls -la vendor/llama.xcframework
 
-      - name: Install XcodeGen
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
-          HOMEBREW_NO_ENV_HINTS: 1
-        run: brew install xcodegen
+      - name: Install XcodeGen (prebuilt, no Homebrew)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          bash /tmp/xcodegen/xcodegen/install.sh "$HOME/.local"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Generate Xcode project
         run: xcodegen generate

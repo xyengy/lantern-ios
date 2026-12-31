@@ -7,8 +7,8 @@ on:
 
 jobs:
   build:
-    # Public repo: macos-15 is Apple Silicon and compiles the app noticeably faster than Intel.
-    runs-on: macos-15
+    # Intel runners start immediately; arm64 macos-15 runners queued ~10 min for a 3 min build.
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -56,9 +56,9 @@ jobs:
             build/Build/Products
             build/SourcePackages
             ~/Library/Caches/org.swift.swiftpm
-          key: xcode-release-arm64-${{ github.run_id }}-${{ github.run_attempt }}
+          key: xcode-release-intel-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            xcode-release-arm64-
+            xcode-release-intel-
 
       - name: Build (unsigned)
         run: |

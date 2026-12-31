@@ -281,8 +281,9 @@ struct LibraryView: View {
             }
             Spacer(minLength: 8)
             if let open {
-                Image(systemName: open ? "chevron.down" : "chevron.right")
+                Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
+                    .rotationEffect(.degrees(open ? 90 : 0))
             } else if let chevron {
                 Image(systemName: chevron).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
             }
@@ -306,10 +307,27 @@ struct LibraryView: View {
         .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 10)
     }
 
+    private func toggleStarters() {
+        let opening = !startersOpen
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+            startersOpen = opening
+            // Accordion like the PC: opening one hides the other (unless a search is showing matches in both).
+            if opening && q.isEmpty { savedOpen = false }
+        }
+    }
+
+    private func toggleSaved() {
+        let opening = !savedOpen
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+            savedOpen = opening
+            if opening && q.isEmpty { startersOpen = false }
+        }
+    }
+
     private var choosePanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withoutAnimation { startersOpen.toggle() }
+                toggleStarters()
             } label: {
                 panelHeader("Choose a story",
                             q.isEmpty ? "All \(library.presets.count) starter stories" : "\(filteredPresets.count) match \u{201C}\(search)\u{201D}",
@@ -318,20 +336,25 @@ struct LibraryView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("toggle-starters")
             if startersOpen {
-                if filteredPresets.isEmpty {
-                    Text(q.isEmpty ? "Sync from your PC to bring the 25 painted starter cards over."
-                                   : "No starter stories match \u{201C}\(search)\u{201D}.")
-                        .font(.footnote).foregroundStyle(.white.opacity(0.6))
-                        .padding(.horizontal, 16).padding(.bottom, 14)
-                } else {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                        ForEach(Array(filteredPresets.enumerated()), id: \.offset) { item in
-                            starterCard(item.element)
+                Group {
+                    if filteredPresets.isEmpty {
+                        Text(q.isEmpty ? "Sync from your PC to bring the 25 painted starter cards over."
+                                       : "No starter stories match \u{201C}\(search)\u{201D}.")
+                            .font(.footnote).foregroundStyle(.white.opacity(0.6))
+                            .padding(.horizontal, 16).padding(.bottom, 14)
+                    } else {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                            ForEach(Array(filteredPresets.enumerated()), id: \.offset) { item in
+                                starterCard(item.element)
+                            }
                         }
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 12)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 12)
                 }
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)),
+                    removal: .opacity))
             }
         }
         .background(panelBg())
@@ -351,7 +374,7 @@ struct LibraryView: View {
     private var savedPanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withoutAnimation { savedOpen.toggle() }
+                toggleSaved()
             } label: {
                 panelHeader("Saved stories",
                             "Continue or manage stories you\u{2019}ve started \u{2014} \(library.stories.count) saved",
@@ -360,48 +383,53 @@ struct LibraryView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("toggle-saved")
             if savedOpen {
-                if filteredStories.isEmpty {
-                    Text(q.isEmpty ? "No stories on this phone yet. Start one from the starter cards above."
-                                   : "No saved stories match \u{201C}\(search)\u{201D}.")
-                        .font(.footnote).foregroundStyle(.white.opacity(0.65))
-                        .padding(.horizontal, 16).padding(.bottom, 14)
-                } else {
-                    VStack(spacing: 8) {
-                        if q.isEmpty, let latest = library.stories.first {
-                            continueCard(latest)
-                        }
-                        ForEach(q.isEmpty ? Array(filteredStories.dropFirst()) : filteredStories) { s in
-                            storyRow(s)
-                        }
-                        if !exportMsg.isEmpty {
-                            Text(exportMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        if q.isEmpty && !library.stories.isEmpty {
-                            Button(role: .destructive) {
-                                confirmDeleteAll = true
-                            } label: {
-                                Text("Delete all saved stories").font(.caption.weight(.semibold))
-                                    .foregroundStyle(lanternRed.opacity(0.9))
-                                    .frame(maxWidth: .infinity).padding(.vertical, 9)
-                                    .background(Capsule().fill(Color.red.opacity(0.1)))
-                                    .overlay(Capsule().strokeBorder(lanternRed.opacity(0.25), lineWidth: 1))
+                Group {
+                    if filteredStories.isEmpty {
+                        Text(q.isEmpty ? "No stories on this phone yet. Start one from the starter cards above."
+                                       : "No saved stories match \u{201C}\(search)\u{201D}.")
+                            .font(.footnote).foregroundStyle(.white.opacity(0.65))
+                            .padding(.horizontal, 16).padding(.bottom, 14)
+                    } else {
+                        VStack(spacing: 8) {
+                            if q.isEmpty, let latest = library.stories.first {
+                                continueCard(latest)
                             }
-                            .buttonStyle(PressableButtonStyle())
-                            .accessibilityIdentifier("delete-all-stories")
-                            .padding(.top, 4)
-                            .confirmationDialog("Delete all saved stories from this phone and your PC?",
-                                                isPresented: $confirmDeleteAll, titleVisibility: .visible) {
-                                Button("Delete all", role: .destructive) { library.deleteAllStories() }
-                                Button("Cancel", role: .cancel) {}
-                            } message: {
-                                Text("When sync is on, this also deletes every saved story on your PC. Starter stories are not affected.")
+                            ForEach(q.isEmpty ? Array(filteredStories.dropFirst()) : filteredStories) { s in
+                                storyRow(s)
+                            }
+                            if !exportMsg.isEmpty {
+                                Text(exportMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            if q.isEmpty && !library.stories.isEmpty {
+                                Button(role: .destructive) {
+                                    confirmDeleteAll = true
+                                } label: {
+                                    Text("Delete all saved stories").font(.caption.weight(.semibold))
+                                        .foregroundStyle(lanternRed.opacity(0.9))
+                                        .frame(maxWidth: .infinity).padding(.vertical, 9)
+                                        .background(Capsule().fill(Color.red.opacity(0.1)))
+                                        .overlay(Capsule().strokeBorder(lanternRed.opacity(0.25), lineWidth: 1))
+                                }
+                                .buttonStyle(PressableButtonStyle())
+                                .accessibilityIdentifier("delete-all-stories")
+                                .padding(.top, 4)
+                                .confirmationDialog("Delete all saved stories from this phone and your PC?",
+                                                    isPresented: $confirmDeleteAll, titleVisibility: .visible) {
+                                    Button("Delete all", role: .destructive) { library.deleteAllStories() }
+                                    Button("Cancel", role: .cancel) {}
+                                } message: {
+                                    Text("When sync is on, this also deletes every saved story on your PC. Starter stories are not affected.")
+                                }
                             }
                         }
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 12)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 12)
                 }
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)),
+                    removal: .opacity))
             }
         }
         .background(panelBg())

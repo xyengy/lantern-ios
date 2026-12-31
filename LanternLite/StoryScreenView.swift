@@ -126,14 +126,19 @@ struct StoryScreenView: View {
         guard var beat = b else { return nil }
         // Quoted speech inside narration is moved to dialogue (duplicates of dialogue dropped), so
         // even older saved turns show one seamless Zeta-style paragraph without narrator quotes.
+        // While a beat is still streaming, keep the raw partial un-pulled so a half-arrived
+        // dialogue field can never duplicate a quote prefix; the final retarget does the fold.
+        let isStream = (beat["_streaming"] as? Bool) == true
         let rawNarr = storyString(beat["narration"])
         let rawDlg = storyString(beat["dialogue"])
-        let pulled = StoryLogic.pullNarrationQuotes(rawNarr, rawDlg)
-        if pulled.0 != rawNarr || pulled.1 != rawDlg {
-            beat["narration"] = pulled.0
-            beat["dialogue"] = pulled.1
-            if storyString(beat["speaker"]).isEmpty && !pulled.1.isEmpty {
-                beat["speaker"] = storyString(player.story["character_name"])
+        if !isStream {
+            let pulled = StoryLogic.pullNarrationQuotes(rawNarr, rawDlg)
+            if pulled.0 != rawNarr || pulled.1 != rawDlg {
+                beat["narration"] = pulled.0
+                beat["dialogue"] = pulled.1
+                if storyString(beat["speaker"]).isEmpty && !pulled.1.isEmpty {
+                    beat["speaker"] = storyString(player.story["character_name"])
+                }
             }
         }
         // Display parity with the PC beatSpeech: hide outer quote marks around model-written

@@ -2683,28 +2683,31 @@ func applyPaintedOutfit(_ player: StoryPlayer, url: String, mood: String, outfit
 enum AtmospherePhase: Equatable {
     case dawn, day, dusk, night
 
-    /// Normal time-of-day dimming overlay (plain blend, as before the S-curve attempt); the
-    /// highlight bloom in DriftingImage adds glow on top without altering the base tones.
-    var colors: [Color] {
+    /// Exact PC `#time-tint[data-phase]` gradients and opacity (static/style.css).
+    var stops: [Gradient.Stop] {
+        func c(_ r: Double, _ g: Double, _ b: Double, _ a: Double) -> Color {
+            Color(red: r / 255.0, green: g / 255.0, blue: b / 255.0).opacity(a)
+        }
         switch self {
         case .dawn:
-            return [Color(red: 1.0, green: 0.58, blue: 0.42).opacity(0.30),
-                    Color(red: 1.0, green: 0.80, blue: 0.58).opacity(0.10),
-                    Color.clear]
+            return [.init(color: c(255, 160, 120, 0.22), location: 0),
+                    .init(color: c(120, 140, 220, 0.12), location: 1)]
         case .day:
-            return [Color(red: 0.50, green: 0.76, blue: 1.0).opacity(0.13),
-                    Color(red: 1.0, green: 0.96, blue: 0.86).opacity(0.05),
-                    Color.clear]
+            return [.init(color: c(255, 244, 214, 0.12), location: 0),
+                    .init(color: c(255, 255, 255, 0.0), location: 0.62),
+                    .init(color: c(255, 255, 255, 0.0), location: 1)]
         case .dusk:
-            return [Color(red: 1.0, green: 0.42, blue: 0.28).opacity(0.26),
-                    Color(red: 0.62, green: 0.28, blue: 0.55).opacity(0.14),
-                    Color(red: 0.10, green: 0.08, blue: 0.30).opacity(0.10)]
+            return [.init(color: c(255, 120, 56, 0.24), location: 0),
+                    .init(color: c(48, 24, 90, 0.36), location: 0.55),
+                    .init(color: c(18, 12, 48, 0.48), location: 1)]
         case .night:
-            return [Color(red: 0.08, green: 0.14, blue: 0.42).opacity(0.40),
-                    Color(red: 0.04, green: 0.07, blue: 0.22).opacity(0.24),
-                    Color.black.opacity(0.16)]
+            return [.init(color: c(10, 20, 64, 0.44), location: 0),
+                    .init(color: c(4, 8, 28, 0.62), location: 0.60),
+                    .init(color: c(2, 4, 18, 0.70), location: 1)]
         }
     }
+
+    var opacity: Double { self == .day ? 0.6 : 1.0 }
 }
 
 /// Procedural weather kinds (PC `weatherKindOf`).
@@ -2738,8 +2741,9 @@ struct AtmosphereOverlay: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: phase.colors, startPoint: .top, endPoint: .bottom)
-                .animation(.easeInOut(duration: 0.9), value: phase)
+            LinearGradient(gradient: Gradient(stops: phase.stops), startPoint: .top, endPoint: .bottom)
+                .opacity(phase.opacity)
+                .animation(.easeInOut(duration: 1.6), value: phase)
             if weather != .none {
                 TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !animate)) { timeline in
                     Canvas { context, size in
@@ -2758,6 +2762,23 @@ struct AtmosphereOverlay: View {
         return v - floor(v)
     }
 
+    private func lerp(_ a: Double, _ b: Double, _ p: Double) -> Double { a + (b - a) * p }
+    private func easeInOut(_ p: Double) -> Double { 0.5 - 0.5 * cos(max(0, min(1, p)) * Double.pi) }
+
+    /// Piecewise-linear keyframe lookup for CSS opacity/transform tracks.
+    private func keyframes(_ p: Double, _ keys: [(Double, Double)]) -> Double {
+        if p <= keys[0].0 { return keys[0].1 }
+        for i in 1..<keys.count {
+            let (t0, v0) = keys[i - 1]
+            let (t1, v1) = keys[i]
+            if p <= t1 { return v0 + (v1 - v0) * ((p - t0) / max(1e-9, t1 - t0)) }
+        }
+        return keys[keys.count - 1].1
+    }
+
+    /// Port of the PC CSS weather particles (static/extras.js + style.css) so the iOS look matches:
+    /// long slanted rain streaks, drifting glowing snow, shuttling fog banks, rising embers,
+    /// pulsing fireflies and tumbling autumn leaves.
     private func draw(_ ctx: inout GraphicsContext, size: CGSize, time t: Double) {
         let w = Double(size.width), h = Double(size.height)
         guard w > 1, h > 1 else { return }
@@ -2765,80 +2786,131 @@ struct AtmosphereOverlay: View {
         case .none:
             break
         case .rain:
-            for i in 0..<70 {
-                let sx = rnd(i, 1) * (w + 40) - 20
-                let speed = 0.55 + rnd(i, 2) * 0.65
-                let prog = (t / speed + rnd(i, 3)).truncatingRemainder(dividingBy: 1)
-                let y = prog * (h + 60) - 30
-                let len = 14 + rnd(i, 4) * 14
+            // 78 drops (35% heavy); 16vh/22vh long, 8deg tilt, fall -20vh -> 120vh while sliding -12vw.
+            for i in 0..<78 {
+                let heavy = rnd(i, 6) < 0.35
+                let dur = 0.55 + rnd(i, 2) * 0.60
+                let prog = (t / dur + rnd(i, 3)).truncatingRemainder(dividingBy: 1)
+                let x0 = rnd(i, 1) * 1.23 * w - 0.15 * w
+                let x = x0 - 0.12 * w * prog
+                let y = -0.20 * h + prog * 1.40 * h
+                let len = max(46.0, (heavy ? 0.22 : 0.16) * h)
+                let dx = sin(8.0 * Double.pi / 180.0) * len / 2
+                let dy = cos(8.0 * Double.pi / 180.0) * len / 2
+                let top = CGPoint(x: x + dx, y: y - dy)
+                let bottom = CGPoint(x: x - dx, y: y + dy)
                 var p = Path()
-                p.move(to: CGPoint(x: sx, y: y))
-                p.addLine(to: CGPoint(x: sx - 4, y: y + len))
-                let alpha = 0.16 + rnd(i, 5) * 0.26
-                ctx.stroke(p, with: .color(Color(red: 0.78, green: 0.86, blue: 1.0).opacity(alpha)), lineWidth: 1.1)
+                p.move(to: top)
+                p.addLine(to: bottom)
+                let a = (0.35 + rnd(i, 5) * 0.50) * 0.62
+                let shade = Gradient(colors: [Color(red: 190 / 255.0, green: 220 / 255.0, blue: 1.0).opacity(0),
+                                              Color(red: 200 / 255.0, green: 225 / 255.0, blue: 1.0).opacity(a)])
+                ctx.stroke(p, with: .linearGradient(shade, startPoint: top, endPoint: bottom),
+                           style: StrokeStyle(lineWidth: heavy ? 2.0 : 1.5, lineCap: .round))
             }
         case .snow:
-            for i in 0..<48 {
+            // 54 flakes, 4-9px, 8-17s drift: -12vh -> 55vh (+drift) -> 122vh (-0.6*drift).
+            for i in 0..<54 {
                 let dur = 8.0 + rnd(i, 2) * 9.0
                 let prog = (t / dur + rnd(i, 3)).truncatingRemainder(dividingBy: 1)
-                let baseX = rnd(i, 1) * w
-                let x = baseX + sin(t * 0.6 + Double(i) * 1.7) * 18
-                let y = prog * (h + 20) - 10
-                let r = 1.4 + rnd(i, 4) * 2.2
+                let left = (rnd(i, 1) * 1.23 - 0.15) * w
+                let drift = (rnd(i, 6) * 18.0 - 9.0) / 100.0 * w
+                let ox: Double
+                if prog <= 0.5 { ox = drift * (prog / 0.5) }
+                else { ox = drift * (1.0 - 3.2 * (prog - 0.5)) }
+                let x = left + ox
+                let y = -0.12 * h + prog * 1.34 * h
+                let r = (4.0 + rnd(i, 4) * 5.0) / 2.0
+                let glow = CGRect(x: x - r - 3, y: y - r - 3, width: (r + 3) * 2, height: (r + 3) * 2)
+                ctx.fill(Path(ellipseIn: glow), with: .color(Color.white.opacity(0.16)))
                 let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
-                ctx.fill(Path(ellipseIn: rect), with: .color(Color.white.opacity(0.35 + rnd(i, 5) * 0.45)))
+                ctx.fill(Path(ellipseIn: rect), with: .color(Color.white.opacity(0.82)))
+                let core = CGRect(x: x - r * 0.45, y: y - r * 0.45, width: r * 0.9, height: r * 0.9)
+                ctx.fill(Path(ellipseIn: core), with: .color(Color.white.opacity(0.95)))
             }
         case .fog:
+            // 5 banks, 70vw x 36vh, alternate shuttling -28vw -> +28vw, rising -4vh and scaling to 1.2.
             for i in 0..<5 {
-                let dur = 22.0 + rnd(i, 2) * 14.0
-                let prog = (t / dur + Double(i) * 0.21 + rnd(i, 3) * 0.1).truncatingRemainder(dividingBy: 1)
-                let cx = prog * (w + 520) - 260
-                let cy = h * (0.24 + rnd(i, 1) * 0.46)
-                let rx = 170 + rnd(i, 4) * 110
-                let ry = 44 + rnd(i, 5) * 34
-                let rect = CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2)
-                ctx.fill(Path(ellipseIn: rect), with: .color(Color.white.opacity(0.045 + rnd(i, 6) * 0.035)))
+                let dur = 18.0 + rnd(i, 2) * 16.0
+                let cycle = (t / dur + rnd(i, 3)).truncatingRemainder(dividingBy: 2)
+                let p = cycle <= 1 ? cycle : 2 - cycle
+                let ep = easeInOut(p)
+                let leftVw = -25.0 + Double(i) * 24.0 + (rnd(i, 1) * 10.0 - 5.0)
+                let topPct = 18.0 + rnd(i, 4) * 44.0
+                let tx = lerp(-28.0, 28.0, ep) / 100.0 * w
+                let ty = lerp(0.0, -4.0, ep) / 100.0 * h
+                let cx = (leftVw + 35.0) / 100.0 * w + tx
+                let cy = topPct / 100.0 * h + 0.18 * h + ty
+                let rx = 0.35 * w * lerp(1.0, 1.2, ep)
+                let ry = 0.18 * h
+                let alpha = 0.35 + rnd(i, 5) * 0.37
+                let fogC = Color(red: 220 / 255.0, green: 226 / 255.0, blue: 238 / 255.0)
+                let shade = Gradient(stops: [.init(color: fogC.opacity(0.34 * alpha), location: 0),
+                                             .init(color: fogC.opacity(0.0), location: 0.70),
+                                             .init(color: fogC.opacity(0.0), location: 1)])
+                var g = ctx
+                g.translateBy(x: cx, y: cy)
+                g.scaleBy(x: 1, y: ry / max(1, rx))
+                let circle = Path(ellipseIn: CGRect(x: -rx, y: -rx, width: rx * 2, height: rx * 2))
+                g.fill(circle, with: .radialGradient(shade, center: .zero, startRadius: 0, endRadius: rx))
             }
         case .ember:
+            // 30 embers, 5px, ease-in rise 0 -> -115vh, drift +/-8vw, fade in by 15% then out.
             for i in 0..<30 {
                 let dur = 6.0 + rnd(i, 2) * 7.0
                 let prog = (t / dur + rnd(i, 3)).truncatingRemainder(dividingBy: 1)
-                let baseX = rnd(i, 1) * w
-                let x = baseX + sin(t * 0.9 + Double(i) * 2.1) * 20
-                let y = (1.0 - prog) * (h + 30) - 15
-                let r = 1.0 + rnd(i, 4) * 1.6
-                let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
-                let alpha = (0.30 + rnd(i, 5) * 0.5) * min(1.0, sin(prog * Double.pi) * 2.2)
-                ctx.fill(Path(ellipseIn: rect), with: .color(Color(red: 1.0, green: 0.55, blue: 0.20).opacity(max(0, alpha))))
+                let ep = pow(prog, 2.2)
+                let x = (rnd(i, 1) * 1.23 - 0.15) * w + (rnd(i, 6) * 16.0 - 8.0) / 100.0 * w * ep
+                let y = 1.05 * h - ep * 1.15 * h
+                let r = 2.5 * (0.7 + 0.4 * prog)
+                let env = prog < 0.15 ? (prog / 0.15) * 0.9 : 0.9 * (1.0 - (prog - 0.15) / 0.85)
+                let a = max(0, env)
+                let glow = CGRect(x: x - r * 3.2, y: y - r * 3.2, width: r * 6.4, height: r * 6.4)
+                ctx.fill(Path(ellipseIn: glow), with: .color(Color(red: 1.0, green: 160 / 255.0, blue: 70 / 255.0).opacity(a * 0.30)))
+                let core = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
+                let emberC = Color(red: 1.0, green: 210 / 255.0, blue: 130 / 255.0)
+                ctx.fill(Path(ellipseIn: core), with: .color(emberC.opacity(a * 0.90)))
+                let hot = CGRect(x: x - r * 0.45, y: y - r * 0.45, width: r * 0.9, height: r * 0.9)
+                ctx.fill(Path(ellipseIn: hot), with: .color(Color(red: 1.0, green: 140 / 255.0, blue: 60 / 255.0).opacity(a * 0.5)))
             }
         case .firefly:
-            for i in 0..<18 {
-                let bx = rnd(i, 1) * w
-                let by = h * (0.25 + rnd(i, 2) * 0.62)
-                let x = bx + sin(t * 0.33 + Double(i) * 1.7) * (w * 0.05) + sin(t * 0.9 + Double(i)) * 6
-                let y = by + cos(t * 0.28 + Double(i) * 1.3) * 20
-                let pulse = 0.35 + 0.35 * (0.5 + 0.5 * sin(t * 1.4 + Double(i) * 2.3))
-                let r = 1.6 + rnd(i, 3) * 1.0
-                let glow = CGRect(x: x - r * 3.2, y: y - r * 3.2, width: r * 6.4, height: r * 6.4)
-                ctx.fill(Path(ellipseIn: glow), with: .color(Color(red: 0.85, green: 1.0, blue: 0.45).opacity(pulse * 0.16)))
+            // 20 fireflies, 6px, bottom 10%, drift +/-12vw up -12vh at 45%, pulsing opacity track.
+            let opKeys: [(Double, Double)] = [(0.0, 0.0), (0.15, 0.85), (0.45, 0.35), (0.70, 0.90), (0.85, 0.30), (1.0, 0.0)]
+            for i in 0..<20 {
+                let dur = 9.0 + rnd(i, 2) * 9.0
+                let prog = (t / dur + rnd(i, 3)).truncatingRemainder(dividingBy: 1)
+                let bx = (rnd(i, 1) * 1.23 - 0.15) * w
+                let by = 0.90 * h - 3.0
+                let drift = (rnd(i, 4) * 24.0 - 12.0) / 100.0 * w
+                let q: Double
+                if prog <= 0.45 { q = easeInOut(prog / 0.45) }
+                else { q = easeInOut((1.0 - prog) / 0.55) }
+                let x = bx + drift * q
+                let y = by - 0.12 * h * q
+                let pulse = keyframes(prog, opKeys)
+                let r = 3.0
+                let glow = CGRect(x: x - r * 2.8, y: y - r * 2.8, width: r * 5.6, height: r * 5.6)
+                ctx.fill(Path(ellipseIn: glow), with: .color(Color(red: 200 / 255.0, green: 1.0, blue: 130 / 255.0).opacity(pulse * 0.22)))
                 let core = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
-                ctx.fill(Path(ellipseIn: core), with: .color(Color(red: 0.92, green: 1.0, blue: 0.55).opacity(pulse * 0.85)))
+                ctx.fill(Path(ellipseIn: core), with: .color(Color(red: 244 / 255.0, green: 1.0, blue: 176 / 255.0).opacity(pulse * 0.90)))
             }
         case .leaf:
-            for i in 0..<20 {
-                let dur = 7.0 + rnd(i, 2) * 6.0
+            // 22 leaves, 10x6px, left -4% blown -8vw -> 112vw, falling 5-30vh, 540deg spin.
+            let opKeys: [(Double, Double)] = [(0.0, 0.0), (0.12, 0.85), (1.0, 0.10)]
+            for i in 0..<22 {
+                let dur = 6.0 + rnd(i, 2) * 7.0
                 let prog = (t / dur + rnd(i, 3)).truncatingRemainder(dividingBy: 1)
-                let x = prog * (w + 80) - 40
-                let y = rnd(i, 1) * h * 0.72 + sin(prog * 6.28318 * 2 + Double(i)) * 26 + prog * h * 0.16
-                let sz = 3.5 + rnd(i, 4) * 3.0
-                let angle = prog * 6.28318 * 2.5 + Double(i)
+                let x = (-0.12 + 1.20 * prog) * w
+                let topPct = 8.0 + rnd(i, 4) * 62.0
+                let fall = (5.0 + rnd(i, 5) * 25.0) / 100.0 * h
+                let y = topPct / 100.0 * h + prog * fall
+                let alpha = keyframes(prog, opKeys)
+                let angle = prog * 540.0 * Double.pi / 180.0
                 var leaf = ctx
                 leaf.translateBy(x: x, y: y)
                 leaf.rotate(by: .radians(angle))
-                let rect = CGRect(x: -sz * 1.5, y: -sz * 0.7, width: sz * 3, height: sz * 1.4)
-                let warm = rnd(i, 5)
-                let color = Color(red: 0.86 - warm * 0.18, green: 0.52 + warm * 0.20, blue: 0.22 + warm * 0.08)
-                leaf.fill(Path(ellipseIn: rect), with: .color(color.opacity(0.42)))
+                let rect = CGRect(x: -5, y: -3, width: 10, height: 6)
+                leaf.fill(Path(ellipseIn: rect), with: .color(Color(red: 230 / 255.0, green: 160 / 255.0, blue: 80 / 255.0).opacity(alpha * 0.75)))
             }
         }
     }

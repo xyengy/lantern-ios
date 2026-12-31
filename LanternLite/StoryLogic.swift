@@ -1071,16 +1071,35 @@ enum StoryLogic {
             let t0 = replace(tagSrc.lowercased(), pattern: "[^a-z0-9]+", with: "-")
                 .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
             let tag = String(t0.prefix(48))
-            outTag = tag.isEmpty ? "scene" : tag
-            outSceneName = sceneName.isEmpty ? outTag.replacingOccurrences(of: "-", with: " ").capitalized : sceneName
+            let proposedTag = tag.isEmpty ? "scene" : tag
+            outTag = proposedTag
+            outSceneName = sceneName.isEmpty ? proposedTag.replacingOccurrences(of: "-", with: " ").capitalized : sceneName
             outBgPrompt = newBgPrompt.isEmpty ? sceneName : newBgPrompt
             outBgTier = bgTier
-            if let prev, sameScene(prev, tag: outTag, name: rawScene) {
+            var same = false
+            if let prev {
+                same = sameScene(prev, tag: proposedTag, name: rawScene)
+                // Phantom scene drift (server.py `_real_scene_recipe`): a renamed place with no
+                // real background description (empty or just a title echo) must not repaint.
+                if !same && !realSceneRecipe(sceneName: rawScene, bgPrompt: newBgPrompt) { same = true }
+            }
+            if let prev, same {
                 if !str(prev["scene_tag"]).isEmpty { outTag = str(prev["scene_tag"]) }
                 if !str(prev["scene_name"]).isEmpty { outSceneName = str(prev["scene_name"]) }
                 if !str(prev["bg_prompt"]).isEmpty { outBgPrompt = str(prev["bg_prompt"]) }
                 if !str(prev["bg_tier"]).isEmpty { outBgTier = str(prev["bg_tier"]) }
                 outBgImage = str(prev["bg_image"])
+            } else if let prev,
+                      let prior = ((story["turns"] as? [[String: Any]]) ?? []).reversed().first(where: { t in
+                          !str(t["bg_image"]).isEmpty && sameScene(t, tag: proposedTag, name: rawScene)
+                      }) {
+                // Returning to a place painted earlier in this story: reuse its background.
+                _ = prev
+                if !str(prior["scene_tag"]).isEmpty { outTag = str(prior["scene_tag"]) }
+                if !str(prior["scene_name"]).isEmpty { outSceneName = str(prior["scene_name"]) }
+                if !str(prior["bg_prompt"]).isEmpty { outBgPrompt = str(prior["bg_prompt"]) }
+                if !str(prior["bg_tier"]).isEmpty { outBgTier = str(prior["bg_tier"]) }
+                outBgImage = str(prior["bg_image"])
             }
         }
 
@@ -1697,6 +1716,15 @@ enum StoryLogic {
             }
         }
         return (times, sides)
+    }
+
+    private static func realSceneRecipe(sceneName: String, bgPrompt: String) -> Bool {
+        let p = replace(bgPrompt, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = p.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        if words.count < 8 { return false }
+        let pn = sceneNorm(p), sn = sceneNorm(sceneName)
+        if !pn.isEmpty && !sn.isEmpty && (pn == sn || pn.contains(sn) || sn.contains(pn)) { return false }
+        return true
     }
 
     private static func sameScene(_ prev: [String: Any], tag: String, name: String) -> Bool {

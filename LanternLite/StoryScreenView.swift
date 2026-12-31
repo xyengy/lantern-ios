@@ -1101,7 +1101,7 @@ struct StoryScreenView: View {
                     .contentShape(Rectangle())
                     .highPriorityGesture(TapGesture().onEnded {
                         // Tap = forward only (never backwards); the arrows handle both ways.
-                        handleBubbleTap(page: page, pageCount: pageCount, live: live)
+                        handleBubbleTap(page: page, pageCount: pageCount, live: histIndex == nil)
                     })
                 if pageCount > 1 || player.turns.count > 1 {
                     Spacer(minLength: 0)
@@ -1154,7 +1154,7 @@ struct StoryScreenView: View {
             .clipped()
             // Empty area of the fixed-height bubble is tappable too (text has its own gesture).
             .background(Color.clear.contentShape(Rectangle()).onTapGesture {
-                handleBubbleTap(page: page, pageCount: pageCount, live: live)
+                handleBubbleTap(page: page, pageCount: pageCount, live: histIndex == nil)
             })
             .background(DialogueGlassBackground(boxOpacity: boxOpacity))
             // New beat or next bubble page: glide up softly. No opacity/scale pop here because fading

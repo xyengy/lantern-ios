@@ -1,4 +1,4 @@
-﻿import SwiftUI
+import SwiftUI
 import UIKit
 
 // MARK: - Liquid Glass kit
@@ -189,18 +189,11 @@ struct StaticGlassSurface: View {
     var shadowRadius: CGFloat = 18
     var shadowY: CGFloat = 8
     var topHighlight: Bool = true
-    var accentTint: Color = .clear
-    var accentOpacity: Double = 0
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack {
             shape.fill(tint.opacity(min(1, tintOpacity + 0.22)))
-            if accentOpacity > 0 {
-                shape.fill(LinearGradient(colors: [accentTint.opacity(accentOpacity * 0.55),
-                                                   accentTint.opacity(accentOpacity)],
-                                          startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
             if topHighlight {
                 shape.fill(LinearGradient(colors: [Color.white.opacity(0.075), Color.clear],
                                           startPoint: .top, endPoint: .center))
@@ -215,11 +208,10 @@ struct StaticGlassSurface: View {
 extension View {
     func staticGlass(radius: CGFloat = 20, tint: Color = glassTint, tintOpacity: Double = 0.44,
                      border: Color = Color.white.opacity(0.10), shadowOpacity: Double = 0.24,
-                     shadowRadius: CGFloat = 18, shadowY: CGFloat = 8, topHighlight: Bool = true,
-                     accentTint: Color = .clear, accentOpacity: Double = 0) -> some View {
+                     shadowRadius: CGFloat = 18, shadowY: CGFloat = 8, topHighlight: Bool = true) -> some View {
         background(StaticGlassSurface(radius: radius, tint: tint, tintOpacity: tintOpacity, border: border,
                                       shadowOpacity: shadowOpacity, shadowRadius: shadowRadius, shadowY: shadowY,
-                                      topHighlight: topHighlight, accentTint: accentTint, accentOpacity: accentOpacity))
+                                      topHighlight: topHighlight))
     }
 
     func staticGlassCapsule(tint: Color = glassTint, tintOpacity: Double = 0.42,

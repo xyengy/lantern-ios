@@ -420,18 +420,17 @@ struct DriftingImage: View {
                 .scaledToFill()
                 .frame(width: width, height: height)
             if bloom {
-                // Bloom: isolate highlights (high contrast + negative brightness), blur them into a
-                // soft haze, then screen over the untouched image so only bright areas glow.
+                // Exact PC #lantern-bloom parity: SVG feFunc table (0 until ~0.5, then rising to 1)
+                // isolates only real highlights; stdDeviation 16 px on a 1920-wide viewport = 0.83%
+                // of viewport width (a tiny halo, not a huge 22 pt wash).
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
                     .frame(width: width, height: height)
-                    .contrast(2.25)
-                    .brightness(-0.38)
-                    .saturation(1.15)
-                    .scaleEffect(1.06)
-                    .blur(radius: 22)
-                    .opacity(0.82)
+                    .contrast(2.2)
+                    .brightness(-0.54)
+                    .scaleEffect(1.02)
+                    .blur(radius: max(1.5, width * 16.0 / 1920.0))
                     .blendMode(.screen)
             }
         }

@@ -756,8 +756,20 @@ struct StoryScreenView: View {
                                   enabled: bgMotion && !reduceMotion, bloom: weatherFx)
                 }
                 .ignoresSafeArea()
-                LinearGradient(colors: [Color.black.opacity(0.42), Color.black.opacity(0.05), Color.black.opacity(0.12), Color.black.opacity(0.62)],
-                               startPoint: .top, endPoint: .bottom)
+                // PC `.bg-vignette` parity: radial edge falloff + linear top/bottom shade.
+                ZStack {
+                    EllipticalGradient(stops: [
+                        .init(color: Color.clear, location: 0.42),
+                        .init(color: Color(red: 4 / 255.0, green: 4 / 255.0, blue: 10 / 255.0).opacity(0.55), location: 1.0)
+                    ], center: UnitPoint(x: 0.5, y: 0.4), startRadiusFraction: 0, endRadiusFraction: 1.0)
+                    LinearGradient(stops: [
+                        .init(color: Color(red: 5 / 255.0, green: 5 / 255.0, blue: 12 / 255.0).opacity(0.55), location: 0.0),
+                        .init(color: Color.clear, location: 0.18),
+                        .init(color: Color.clear, location: 0.52),
+                        .init(color: Color(red: 5 / 255.0, green: 5 / 255.0, blue: 12 / 255.0).opacity(0.86), location: 1.0)
+                    ], startPoint: .top, endPoint: .bottom)
+                }
+                .ignoresSafeArea()
             }
             // Zeta-style atmosphere: time-of-day tint + procedural weather (profile `weatherFx`).
             if weatherFx {
@@ -959,7 +971,7 @@ struct StoryScreenView: View {
         let h12 = h24 % 12 == 0 ? 12 : h24 % 12
         let ampm = h24 < 12 ? "AM" : "PM"
         let time = "\(h12):\(String(format: "%02d", c.minute ?? 0)) \(ampm)"
-        let phase = StoryLogic.partOfDay(h24).replacingOccurrences(of: "early ", with: "").uppercased()
+        let phase = StoryLogic.partOfDay(h24).uppercased()
         return ("\(mo) \(c.day ?? 1)", time, phase)
     }
 

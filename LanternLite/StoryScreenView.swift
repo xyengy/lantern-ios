@@ -1083,16 +1083,17 @@ struct StoryScreenView: View {
         let pgNarr = storyString(pg.narration)
         let pgDialogue = storyString(pg.dialogue)
         let charSpeaker = storyString(beat["speaker"])
-        // When the player speaks there is no name tag at all (no custom player image);
-        // a character name tag shows only when that character actually speaks/narrates.
-        let label: String? = (!pgSay.isEmpty || charSpeaker.isEmpty || (pgNarr.isEmpty && pgDialogue.isEmpty))
-            ? nil : charSpeaker
+        // Player keeps a name tag ("You") but no character image (there is no custom player
+        // image); a character name tag shows only when that character speaks/narrates.
+        let label: String? = !pgSay.isEmpty
+            ? "You"
+            : ((!charSpeaker.isEmpty && (!pgNarr.isEmpty || !pgDialogue.isEmpty)) ? charSpeaker : nil)
         return VStack(alignment: .leading, spacing: 0) {
             // Name tab straddles the bubble's top edge (half on, half off), Zeta-style; no profile
             // picture. Undo/redo live just above the text input under the story.
             if let label = label {
                 speakerTab(label)
-                    .accessibilityIdentifier("speaker-chip")
+                    .accessibilityIdentifier(label == "You" ? "player-chip" : "speaker-chip")
                     .padding(.leading, 16)
                     .padding(.bottom, -12)
                     .beatEntrance(token: "speaker|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(page)|\(label)",
@@ -1356,6 +1357,10 @@ struct StoryScreenView: View {
     ]
     private func speakerTint(_ name: String) -> (bg: Color, fg: Color) {
         let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Player's own tag is a darker neutral pill; characters get pastel tints.
+        if key == "you" || key == "you \u{00b7} " + (UserDefaults.standard.string(forKey: "lantern.playerName") ?? "").trimmingCharacters(in: .whitespaces).lowercased() {
+            return (Color(red: 0.122, green: 0.114, blue: 0.161), Color(red: 0.902, green: 0.886, blue: 0.949))
+        }
         let lead = storyString(player.story["character_name"]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !lead.isEmpty && key == lead { return Self.speakerTints[0] }
         var h: UInt32 = 0

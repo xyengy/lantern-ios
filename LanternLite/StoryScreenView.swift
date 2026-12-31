@@ -800,15 +800,20 @@ struct StoryScreenView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(-1)
             }
-            HStack(spacing: 4) {
-                Text(avatarText).font(.caption2)
-                Text("Profile").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+            Button {
+                onOpenProfile()
+            } label: {
+                HStack(spacing: 5) {
+                    Text(avatarText).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(LinearGradient(colors: [accent, accent.opacity(0.72)],
+                                                                 startPoint: .topLeading, endPoint: .bottomTrailing)))
+                    Text("Profile").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                }
+                .padding(.leading, 5).padding(.trailing, 9).padding(.vertical, 5)
+                .glassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
             }
-            .padding(.leading, 5).padding(.trailing, 9).padding(.vertical, 6)
-            .glassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
-            .onTapGesture { onOpenProfile() }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
+            .buttonStyle(PressableButtonStyle())
             .accessibilityIdentifier("story-profile")
             .fixedSize()
             if player.features["phone"] == true {

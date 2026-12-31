@@ -43,7 +43,6 @@ struct ProfileView: View {
     @AppStorage("lantern.selectedVae") private var selVae = ""
 
     @State private var openTile = ""
-    @State private var openSubs: Set<String> = []
     @State private var showResetConfirm = false
     @State private var engineMsg = ""
     @State private var showClearConfirm = false
@@ -378,7 +377,7 @@ struct ProfileView: View {
 
     private func tileButton(_ t: (id: String, title: String, sub: String)) -> some View {
         Button {
-            withoutAnimation { openTile = t.id; openSubs = [] }
+            withoutAnimation { openTile = t.id }
         } label: {
             HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -402,7 +401,7 @@ struct ProfileView: View {
         let meta = tiles.first { $0.id == openTile } ?? tiles[0]
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withoutAnimation { openTile = ""; openSubs = [] }
+                withoutAnimation { openTile = "" }
             } label: {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -750,111 +749,60 @@ struct ProfileView: View {
         }
     }
 
-    // MARK: Sub-folders inside a main settings folder
-
-    @ViewBuilder
-    private func subFolder<Content: View>(_ id: String, _ title: String, hint: String = "",
-                                          tag: String? = nil, @ViewBuilder content: () -> Content) -> some View {
-        let open = openSubs.contains(id)
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withoutAnimation {
-                    if open { openSubs.remove(id) } else { openSubs.insert(id) }
-                }
-            } label: {
-                HStack(spacing: 7) {
-                    Text(title).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(open ? 0.95 : 0.72))
-                    if let tag {
-                        Text(tag.uppercased()).font(.system(size: 9, weight: .semibold)).tracking(0.5)
-                            .foregroundStyle(.white.opacity(0.45))
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 1))
-                    }
-                    if !hint.isEmpty {
-                        Text(hint).font(.caption2).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
-                        .foregroundStyle(open ? accent : .white.opacity(0.4))
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                }
-                .padding(.horizontal, 11).padding(.vertical, 9)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("sub-" + id)
-            if open {
-                Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
-                VStack(alignment: .leading, spacing: 10) { content() }
-                    .padding(.horizontal, 11).padding(.top, 10).padding(.bottom, 11)
-            }
-        }
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(open ? 0.065 : 0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(open ? 0.12 : 0.07), lineWidth: 1))
-    }
-
     private var aiPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            subFolder("ai-models", "Models", hint: "Chat model & installed models") {
-                selectBox("Chat model Auto = default model, upgraded to your strongest model for complex beats") {
-                    HStack {
-                        Menu {
-                            Button("Auto \u{2014} this phone (downloaded model)") { textEngine = "phone" }
-                            Button("PC over Wi-Fi \u{2014} qwen35rp:q4 on your PC") { textEngine = "pc" }
-                        } label: {
-                            HStack {
-                                Text(chatModelLabel).font(.footnote.weight(.semibold)).lineLimit(1)
-                                Spacer()
-                                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
-                            }
-                        }
-                    }
-                }
-                HStack(spacing: 8) {
-                    Button {
-                        Task { await store.fetchModels() }
+            selectBox("Chat model Auto = default model, upgraded to your strongest model for complex beats") {
+                HStack {
+                    Menu {
+                        Button("Auto \u{2014} this phone (downloaded model)") { textEngine = "phone" }
+                        Button("PC over Wi-Fi \u{2014} qwen35rp:q4 on your PC") { textEngine = "pc" }
                     } label: {
-                        Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold)).foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
-                            .background(Circle().fill(.white.opacity(0.08)))
-                    }
-                    .buttonStyle(.plain)
-                    Text(textEngine == "pc" ? "PC mode: beats are written by your PC's model; falls back to the phone if the PC is off." : "Phone mode: beats run on this phone. Pick PC over Wi-Fi for speed while at home.")
-                        .font(.caption2).foregroundStyle(.white.opacity(0.5))
-                }
-                modelManager
-            }
-            subFolder("ai-story", "Story & choices", hint: "Suggested actions & input assist") {
-                toggleRow("Multiple-choice buttons", "Show 2-4 suggested actions after each beat. Off = simply type what you do (default)", isOn: $showChoices)
-                toggleRow("Quick! two-button choices", "Show just two big choices per beat, with the rest one tap away (needs multiple-choice buttons)", isOn: $quickChoices)
-                toggleRow("AI input assist", "Let the AI turn what you type into a natural spoken line. Off = your words are used exactly as you wrote them (default)", isOn: $inputAssist)
-            }
-            subFolder("ai-scenes", "Scenes & atmosphere", hint: "Backgrounds, character sprite & visual effects") {
-                toggleRow("Paint scene backgrounds", "ComfyUI paints a backdrop whenever the scene changes", isOn: $autoBackgrounds)
-                toggleRow("Auto high-detail backgrounds", "Complex scenes get an extra 1.5\u{00D7} hi-res refine pass (slower, sharper)", isOn: $autoAdvancedBg)
-                toggleRow("Show full-body character", "Generate and display the character sprite over the scene", isOn: $autoCharacters)
-                toggleRow("Weather & time-of-day look", "Scene light shifts with the story clock; rain, snow, fog and fireflies drift over the backdrop", isOn: $weatherFx)
-                toggleRow("Subtle background motion", "Slowly drift the painted scene behind the dialogue", isOn: $bgMotion)
-            }
-            subFolder("ai-reading", "Reading & sound", hint: "Text speed, ambient audio & read-aloud") {
-                Text("Text speed").font(.caption2).foregroundStyle(.white.opacity(0.55))
-                Picker("Text speed", selection: $textSpeed) {
-                    Text("Slow").tag("slow")
-                    Text("Normal").tag("normal")
-                    Text("Fast").tag("fast")
-                    Text("Instant").tag("instant")
-                }
-                .pickerStyle(.segmented)
-                toggleRow("Ambient soundscape", "Auto-matches the scene \u{2014} train, plane, car, ocean, creek, campfire, tavern, forest, city, rain, snow, wind\u{2026} Synthesised live on your phone, no audio files", isOn: $ambientAudio)
-                    .onChange(of: ambientAudio) { _, on in
-                        // Never start ambient playback from the profile/start screen; turning it off
-                        // always silences any lingering sound. StoryScreen starts it with story context.
-                        if !on {
-                            AmbientSoundscape.shared.setStoryAmbient(false, weather: "", scene: "", location: "")
+                        HStack {
+                            Text(chatModelLabel).font(.footnote.weight(.semibold)).lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
                         }
                     }
-                toggleRow("Read aloud", "Your device\u{2019}s local voice reads new dialogue and narration (fully offline)", isOn: $readAloud)
+                }
             }
+            HStack(spacing: 8) {
+                Button {
+                    Task { await store.fetchModels() }
+                } label: {
+                    Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                Text(textEngine == "pc" ? "PC mode: beats are written by your PC's model; falls back to the phone if the PC is off." : "Phone mode: beats run on this phone. Pick PC over Wi-Fi for speed while at home.")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.5))
+            }
+            modelManager
+            toggleRow("Multiple-choice buttons", "Show 2-4 suggested actions after each beat. Off = simply type what you do (default)", isOn: $showChoices)
+            toggleRow("Quick! two-button choices", "Show just two big choices per beat, with the rest one tap away (needs multiple-choice buttons)", isOn: $quickChoices)
+            toggleRow("AI input assist", "Let the AI turn what you type into a natural spoken line. Off = your words are used exactly as you wrote them (default)", isOn: $inputAssist)
+            toggleRow("Paint scene backgrounds", "ComfyUI paints a backdrop whenever the scene changes", isOn: $autoBackgrounds)
+            toggleRow("Auto high-detail backgrounds", "Complex scenes get an extra 1.5\u{00D7} hi-res refine pass (slower, sharper)", isOn: $autoAdvancedBg)
+            toggleRow("Show full-body character", "Generate and display the character sprite over the scene", isOn: $autoCharacters)
+            toggleRow("Weather & time-of-day look", "Scene light shifts with the story clock; rain, snow, fog and fireflies drift over the backdrop", isOn: $weatherFx)
+            toggleRow("Subtle background motion", "Slowly drift the painted scene behind the dialogue", isOn: $bgMotion)
+            Text("Text speed").font(.caption2).foregroundStyle(.white.opacity(0.55))
+            Picker("Text speed", selection: $textSpeed) {
+                Text("Slow").tag("slow")
+                Text("Normal").tag("normal")
+                Text("Fast").tag("fast")
+                Text("Instant").tag("instant")
+            }
+            .pickerStyle(.segmented)
+            toggleRow("Ambient soundscape", "Auto-matches the scene \u{2014} train, plane, car, ocean, creek, campfire, tavern, forest, city, rain, snow, wind\u{2026} Synthesised live on your phone, no audio files", isOn: $ambientAudio)
+                .onChange(of: ambientAudio) { _, on in
+                    // Never start ambient playback from the profile/start screen; turning it off
+                    // always silences any lingering sound. StoryScreen starts it with story context.
+                    if !on {
+                        AmbientSoundscape.shared.setStoryAmbient(false, weather: "", scene: "", location: "")
+                    }
+                }
+            toggleRow("Read aloud", "Your device\u{2019}s local voice reads new dialogue and narration (fully offline)", isOn: $readAloud)
         }
     }
 
@@ -1030,88 +978,82 @@ struct ProfileView: View {
     private var interfacePanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             previewCard
-            subFolder("ui-theme", "Theme & colour", hint: "Accent, backdrop mood, glass & story recolouring") {
-                Text("Accent colour").font(.caption2).foregroundStyle(.white.opacity(0.55))
-                HStack(spacing: 10) {
-                    ForEach(swatches, id: \.self) { hex in
+            Text("Accent colour").font(.caption2).foregroundStyle(.white.opacity(0.55))
+            HStack(spacing: 10) {
+                ForEach(swatches, id: \.self) { hex in
+                    Button {
+                        accentHex = hex
+                    } label: {
+                        Circle().fill(Color(hex: hex))
+                            .frame(width: 26, height: 26)
+                            .overlay(Circle().stroke(.white.opacity(accentHex.lowercased() == hex ? 0.95 : 0.25), lineWidth: accentHex.lowercased() == hex ? 2 : 1.5))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            HStack {
+                Text("Custom colour").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                Spacer()
+                Circle().fill(accent).frame(width: 11, height: 11)
+                Text(accentHex.lowercased()).font(.caption2.monospaced()).foregroundStyle(.white.opacity(0.6))
+            }
+            RainbowSlider(hex: $accentHex)
+            Text("Backdrop mood").font(.caption2).foregroundStyle(.white.opacity(0.55))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(Array(moods.enumerated()), id: \.offset) { item in
+                        let m = item.element
+                        let active = mood == m.id
                         Button {
-                            accentHex = hex
+                            mood = m.id
+                            theme = (m.id == "gray" || m.id == "black") ? m.id : "glass"
                         } label: {
-                            Circle().fill(Color(hex: hex))
-                                .frame(width: 26, height: 26)
-                                .overlay(Circle().stroke(.white.opacity(accentHex.lowercased() == hex ? 0.95 : 0.25), lineWidth: accentHex.lowercased() == hex ? 2 : 1.5))
+                            Text(m.label).font(.caption.weight(.semibold)).foregroundStyle(active ? .white : .white.opacity(0.75))
+                                .padding(.horizontal, 11).padding(.vertical, 6)
+                                .background(Capsule().fill(active ? m.color.opacity(0.85) : m.color.opacity(0.35)))
+                                .overlay(Capsule().stroke(active ? .white.opacity(0.9) : .white.opacity(0.1), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                     }
                 }
+            }
+            toggleRow("Stories recolour the interface", "Each story sets its own accent & mood. Off = keep your theme", isOn: $storyColors)
+            toggleRow("Liquid Glass", "Live frosted blur behind the dialogue box, pills, buttons and dialogs. Off = flat tinted glass, the smoothest and lightest option", isOn: $liquidGlass)
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Text size").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    Picker("Text size", selection: Binding(get: { textSize }, set: { v in
+                        textSize = v
+                        fontSize = v == "small" ? 14 : (v == "large" ? 19 : 16)
+                    })) {
+                        Text("Small").tag("small")
+                        Text("Medium").tag("medium")
+                        Text("Large").tag("large")
+                    }
+                    .pickerStyle(.segmented)
+                    .font(.footnote.weight(.semibold))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Reading font").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    Picker("Reading font", selection: $fontDesign) {
+                        Text("Bold").tag("bold")
+                        Text("Sans").tag("sans")
+                        Text("Serif").tag("serif")
+                        Text("Mono").tag("mono")
+                    }
+                    .pickerStyle(.segmented)
+                    .font(.footnote.weight(.semibold))
+                }
+            }
+            VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text("Custom colour").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    Text("Dialogue box opacity").font(.caption2).foregroundStyle(.white.opacity(0.55))
                     Spacer()
-                    Circle().fill(accent).frame(width: 11, height: 11)
-                    Text(accentHex.lowercased()).font(.caption2.monospaced()).foregroundStyle(.white.opacity(0.6))
+                    Text("\(Int(boxOpacity * 100))%").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
                 }
-                RainbowSlider(hex: $accentHex)
-                Text("Backdrop mood").font(.caption2).foregroundStyle(.white.opacity(0.55))
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 7) {
-                        ForEach(Array(moods.enumerated()), id: \.offset) { item in
-                            let m = item.element
-                            let active = mood == m.id
-                            Button {
-                                mood = m.id
-                                theme = (m.id == "gray" || m.id == "black") ? m.id : "glass"
-                            } label: {
-                                Text(m.label).font(.caption.weight(.semibold)).foregroundStyle(active ? .white : .white.opacity(0.75))
-                                    .padding(.horizontal, 11).padding(.vertical, 6)
-                                    .background(Capsule().fill(active ? m.color.opacity(0.85) : m.color.opacity(0.35)))
-                                    .overlay(Capsule().stroke(active ? .white.opacity(0.9) : .white.opacity(0.1), lineWidth: 1))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                toggleRow("Stories recolour the interface", "Each story sets its own accent & mood. Off = keep your theme", isOn: $storyColors)
-                toggleRow("Liquid Glass", "Live frosted blur behind the dialogue box, pills, buttons and dialogs. Off = flat tinted glass, the smoothest and lightest option", isOn: $liquidGlass)
+                Slider(value: $boxOpacity, in: 0.35...0.96).tint(accent)
             }
-            subFolder("ui-text", "Text & layout", hint: "Text size, reading font & dialogue box opacity") {
-                HStack(alignment: .top, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Text size").font(.caption2).foregroundStyle(.white.opacity(0.55))
-                        Picker("Text size", selection: Binding(get: { textSize }, set: { v in
-                            textSize = v
-                            fontSize = v == "small" ? 14 : (v == "large" ? 19 : 16)
-                        })) {
-                            Text("Small").tag("small")
-                            Text("Medium").tag("medium")
-                            Text("Large").tag("large")
-                        }
-                        .pickerStyle(.segmented)
-                        .font(.footnote.weight(.semibold))
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Reading font").font(.caption2).foregroundStyle(.white.opacity(0.55))
-                        Picker("Reading font", selection: $fontDesign) {
-                            Text("Bold").tag("bold")
-                            Text("Sans").tag("sans")
-                            Text("Serif").tag("serif")
-                            Text("Mono").tag("mono")
-                        }
-                        .pickerStyle(.segmented)
-                        .font(.footnote.weight(.semibold))
-                    }
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text("Dialogue box opacity").font(.caption2).foregroundStyle(.white.opacity(0.55))
-                        Spacer()
-                        Text("\(Int(boxOpacity * 100))%").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
-                    }
-                    Slider(value: $boxOpacity, in: 0.35...0.96).tint(accent)
-                }
-            }
-            subFolder("ui-window", "Window", hint: "Desktop app behaviour when closing") {
-                toggleRow("Keep running when the window closes", "Desktop app only: closing the Lantern window hides it to the tray and the server keeps running (phone stays connected). Off = closing quits Lantern", isOn: .constant(true), disabled: true)
-            }
+            toggleRow("Keep running when the window closes", "Desktop app only: closing the Lantern window hides it to the tray and the server keeps running (phone stays connected). Off = closing quits Lantern", isOn: .constant(true), disabled: true)
         }
     }
 
@@ -1258,132 +1200,126 @@ struct ProfileView: View {
         let beats = library.stories.reduce(0) { $0 + ($1.turns ?? 0) }
         let urlStr = images.base.isEmpty ? "http://192.168.1.186:7777" : images.base
         return VStack(alignment: .leading, spacing: 10) {
-            subFolder("data-storage", "Storage & export", hint: "Usage stats, backup & image cache") {
-                HStack(spacing: 8) {
-                    statTile("\(library.stories.count)", "STORIES")
-                    statTile("\(beats)", "BEATS PLAYED")
-                    statTile("\(st.bg)", "BACKGROUNDS")
-                    statTile("\(st.sprites)", "SPRITES")
+            HStack(spacing: 8) {
+                statTile("\(library.stories.count)", "STORIES")
+                statTile("\(beats)", "BEATS PLAYED")
+                statTile("\(st.bg)", "BACKGROUNDS")
+                statTile("\(st.sprites)", "SPRITES")
+            }
+            HStack(spacing: 8) {
+                Button {
+                    exportAll()
+                } label: {
+                    Text("Export all stories (JSON)").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Capsule().fill(.white.opacity(0.1)))
                 }
+                .buttonStyle(.plain)
+                if let url = exportURL {
+                    ShareLink(item: url) {
+                        Text("Share export").font(.caption.weight(.semibold)).foregroundStyle(accent)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Capsule().fill(accent.opacity(0.2)))
+                    }
+                }
+                Button {
+                    showClearConfirm = true
+                } label: {
+                    Text(String(format: "Clean up unused images (%.1f MB)", Double(st.bytes) / 1_048_576.0))
+                        .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Capsule().fill(.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+                .confirmationDialog("Remove unused cached images from the phone?", isPresented: $showClearConfirm) {
+                    Button("Clean up", role: .destructive) { clearMediaCache() }
+                    Button("Cancel", role: .cancel) {}
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Open Lantern on your PC").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                Text("Same Wi-Fi as this phone. Start Lantern on your PC to paint art and write beats over Wi-Fi.")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                HStack(spacing: 8) {
+                    Text(urlStr).font(.caption.monospaced()).foregroundStyle(.white).lineLimit(1)
+                        .padding(.horizontal, 10).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .glassField(radius: 9)
+                    Button {
+                        UIPasteboard.general.string = urlStr
+                        copiedMsg = "Copied"
+                    } label: {
+                        Text("Copy").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(Capsule().fill(.white.opacity(0.1)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(10)
+            .innerCard(radius: 12)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Sign-in passcode").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                Text("Passcode protects your PC's Lantern on Wi-Fi. Change it here (saved on the PC).")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                SecureField("Current passcode", text: $passCurrent)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .glassField(radius: 9)
+                    .foregroundStyle(.white)
+                SecureField("New passcode (4+ characters)", text: $passNew)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .glassField(radius: 9)
+                    .foregroundStyle(.white)
                 HStack(spacing: 8) {
                     Button {
-                        exportAll()
+                        Task {
+                            do {
+                                _ = try await images.pcPost("api/auth/password", ["action": "change", "current": passCurrent, "new_password": passNew], timeout: 20)
+                                passMsg = "Passcode changed on your PC."
+                                passCurrent = ""; passNew = ""
+                            } catch {
+                                passMsg = "Couldn't change passcode: check the current one."
+                            }
+                        }
                     } label: {
-                        Text("Export all stories (JSON)").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        Text("Change passcode").font(.caption.weight(.semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .background(Capsule().fill(.white.opacity(0.1)))
                     }
                     .buttonStyle(.plain)
-                    if let url = exportURL {
-                        ShareLink(item: url) {
-                            Text("Share export").font(.caption.weight(.semibold)).foregroundStyle(accent)
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(Capsule().fill(accent.opacity(0.2)))
-                        }
-                    }
                     Button {
-                        showClearConfirm = true
+                        Task {
+                            do {
+                                _ = try await images.pcPost("api/auth/password", ["action": "disable", "current": passCurrent], timeout: 20)
+                                passMsg = "Passcode turned off on your PC."
+                                passCurrent = ""
+                            } catch {
+                                passMsg = "Couldn't turn off the passcode: check the current one."
+                            }
+                        }
                     } label: {
-                        Text(String(format: "Clean up unused images (%.1f MB)", Double(st.bytes) / 1_048_576.0))
-                            .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        Text("Turn off").font(.caption.weight(.semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .background(Capsule().fill(.white.opacity(0.1)))
                     }
                     .buttonStyle(.plain)
-                    .confirmationDialog("Remove unused cached images from the phone?", isPresented: $showClearConfirm) {
-                        Button("Clean up", role: .destructive) { clearMediaCache() }
-                        Button("Cancel", role: .cancel) {}
+                    Button {
+                        library.signOut()
+                        passMsg = "Signed out on this phone. Sync again to reconnect."
+                    } label: {
+                        Text("Sign out this device").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Capsule().fill(.white.opacity(0.1)))
                     }
+                    .buttonStyle(.plain)
                 }
+                if !passMsg.isEmpty { Text(passMsg).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
+                if !copiedMsg.isEmpty { Text(copiedMsg).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
             }
-            subFolder("data-server", "PC & LAN access", hint: "Connect this phone to your PC") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Open Lantern on your PC").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
-                    Text("Same Wi-Fi as this phone. Start Lantern on your PC to paint art and write beats over Wi-Fi.")
-                        .font(.caption2).foregroundStyle(.white.opacity(0.55))
-                    HStack(spacing: 8) {
-                        Text(urlStr).font(.caption.monospaced()).foregroundStyle(.white).lineLimit(1)
-                            .padding(.horizontal, 10).padding(.vertical, 8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .glassField(radius: 9)
-                        Button {
-                            UIPasteboard.general.string = urlStr
-                            copiedMsg = "Copied"
-                        } label: {
-                            Text("Copy").font(.caption.weight(.semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(Capsule().fill(.white.opacity(0.1)))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(10)
-                .innerCard(radius: 12)
-            }
-            subFolder("data-security", "Passcode & sign-in", hint: "Protect your PC's Lantern on Wi-Fi") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Sign-in passcode").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
-                    Text("Passcode protects your PC's Lantern on Wi-Fi. Change it here (saved on the PC).")
-                        .font(.caption2).foregroundStyle(.white.opacity(0.55))
-                    SecureField("Current passcode", text: $passCurrent)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .padding(.horizontal, 10).padding(.vertical, 8)
-                        .glassField(radius: 9)
-                        .foregroundStyle(.white)
-                    SecureField("New passcode (4+ characters)", text: $passNew)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .padding(.horizontal, 10).padding(.vertical, 8)
-                        .glassField(radius: 9)
-                        .foregroundStyle(.white)
-                    HStack(spacing: 8) {
-                        Button {
-                            Task {
-                                do {
-                                    _ = try await images.pcPost("api/auth/password", ["action": "change", "current": passCurrent, "new_password": passNew], timeout: 20)
-                                    passMsg = "Passcode changed on your PC."
-                                    passCurrent = ""; passNew = ""
-                                } catch {
-                                    passMsg = "Couldn't change passcode: check the current one."
-                                }
-                            }
-                        } label: {
-                            Text("Change passcode").font(.caption.weight(.semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(Capsule().fill(.white.opacity(0.1)))
-                        }
-                        .buttonStyle(.plain)
-                        Button {
-                            Task {
-                                do {
-                                    _ = try await images.pcPost("api/auth/password", ["action": "disable", "current": passCurrent], timeout: 20)
-                                    passMsg = "Passcode turned off on your PC."
-                                    passCurrent = ""
-                                } catch {
-                                    passMsg = "Couldn't turn off the passcode: check the current one."
-                                }
-                            }
-                        } label: {
-                            Text("Turn off").font(.caption.weight(.semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(Capsule().fill(.white.opacity(0.1)))
-                        }
-                        .buttonStyle(.plain)
-                        Button {
-                            library.signOut()
-                            passMsg = "Signed out on this phone. Sync again to reconnect."
-                        } label: {
-                            Text("Sign out this device").font(.caption.weight(.semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(Capsule().fill(.white.opacity(0.1)))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    if !passMsg.isEmpty { Text(passMsg).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
-                    if !copiedMsg.isEmpty { Text(copiedMsg).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
-                }
-                .padding(10)
-                .innerCard(radius: 12)
-            }
+            .padding(10)
+            .innerCard(radius: 12)
         }
     }
 
@@ -1465,16 +1401,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 4.42" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 4.43" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.42 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.43 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.42")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.43")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }

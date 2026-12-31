@@ -1396,16 +1396,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 4.45" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 4.46" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.45 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.46 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.45")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.46")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1597,7 +1597,7 @@ struct RainbowSlider: View {
                                          startPoint: .leading, endPoint: .trailing))
                     .frame(height: 10)
                 let hue = currentHue()
-                Circle().fill(Color(hue: hue, saturation: 0.75, brightness: 0.95))
+                Circle().fill(Color(hex: hslToHex(hue)))
                     .frame(width: 22, height: 22)
                     .overlay(Circle().stroke(.white, lineWidth: 2))
                     .offset(x: max(0, min(w - 22, CGFloat(hue) * w - 11)))
@@ -1606,7 +1606,7 @@ struct RainbowSlider: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { v in
                 let p = max(0, min(1, v.location.x / w))
-                hex = String(format: "#%02x%02x%02x", Int(hueToRGB(p * 0.95).0 * 255), Int(hueToRGB(p * 0.95).1 * 255), Int(hueToRGB(p * 0.95).2 * 255))
+                hex = hslToHex(p * 0.95)
             })
         }
         .frame(height: 24)
@@ -1616,23 +1616,29 @@ struct RainbowSlider: View {
         let c = UIColor(Color(hex: hex))
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         c.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
-        return Double(h) / 0.95
+        return Double(h)
     }
 
-    private func hueToRGB(_ h: Double) -> (Double, Double, Double) {
-        let hh = (h.truncatingRemainder(dividingBy: 1) + 1).truncatingRemainder(dividingBy: 1) * 6
-        let i = Int(hh)
-        let f = hh - Double(i)
-        let q = 0.95 * (1 - f)
-        let t = 0.95 * f
-        switch i % 6 {
-        case 0: return (0.95, t, 0)
-        case 1: return (q, 0.95, 0)
-        case 2: return (0, 0.95, t)
-        case 3: return (0, q, 0.95)
-        case 4: return (t, 0, 0.95)
-        default: return (0.95, 0, q)
+    /// Same custom-colour formula as the PC: HSL saturation 84%, lightness 65%
+    /// (`hslToHex(hue, 84, 65)` in static/app.js), so custom accents stay pastel.
+    private func hslToHex(_ h: Double) -> String {
+        let hue = ((h.truncatingRemainder(dividingBy: 1)) + 1).truncatingRemainder(dividingBy: 1)
+        let s = 0.84, l = 0.65
+        let c = (1 - abs(2 * l - 1)) * s
+        let hh = hue * 6
+        let x = c * (1 - abs(hh.truncatingRemainder(dividingBy: 2) - 1))
+        let m = l - c / 2
+        let rgb: (Double, Double, Double)
+        switch Int(hh) % 6 {
+        case 0: rgb = (c, x, 0)
+        case 1: rgb = (x, c, 0)
+        case 2: rgb = (0, c, x)
+        case 3: rgb = (0, x, c)
+        case 4: rgb = (x, 0, c)
+        default: rgb = (c, 0, x)
         }
+        func ch(_ v: Double) -> Int { max(0, min(255, Int((v + m) * 255 + 0.5))) }
+        return String(format: "#%02x%02x%02x", ch(rgb.0), ch(rgb.1), ch(rgb.2))
     }
 }
 

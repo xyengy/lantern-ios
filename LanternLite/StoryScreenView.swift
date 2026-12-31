@@ -1543,15 +1543,19 @@ struct StoryScreenView: View {
                         inputFocused = false
                         player.sendAction("", using: runner, isContinue: true)
                     } label: {
-                        Text("Continue").font(.caption.weight(.bold))
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
-                            .padding(.horizontal, 16).padding(.vertical, 9)
-                            .background(Capsule().fill(accent))
-                            .shadow(color: accent.opacity(0.3), radius: 10, x: 0, y: 5)
+                            .offset(x: 1)
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(accent))
+                            .shadow(color: accent.opacity(0.3), radius: 8, x: 0, y: 4)
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(PressableButtonStyle())
+                    .buttonStyle(PressableButtonStyle(scale: 0.94))
                     .disabled(busyNow || player.beat == nil || hasPending)
                     .opacity((busyNow || player.beat == nil || hasPending) ? 0.45 : 1)
+                    .accessibilityLabel("Continue")
                     .accessibilityIdentifier("story-continue")
                 } else {
                     Button {

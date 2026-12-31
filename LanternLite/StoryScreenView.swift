@@ -826,11 +826,6 @@ struct StoryScreenView: View {
                         }
                     }
             }
-            circleButton("arrow.uturn.backward", id: "story-undo", action: {
-                if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
-                else { player.undo() }
-            })
-            circleButton("arrow.clockwise", id: "story-repaint", action: { redoBackground() }, disabled: bgRepaintBusy)
         }
         .padding(.horizontal, 10)
         .padding(.top, 6)
@@ -955,6 +950,7 @@ struct StoryScreenView: View {
                     choicesView(choices)
                 }
             }
+            beatActionsRow
             boxView(beat, instant: !live)
             if live && hasPending && !player.busy {
                 dicePanel
@@ -1074,68 +1070,87 @@ struct StoryScreenView: View {
         let curBeat = min(liveIdx, max(0, histIndex ?? liveIdx))
         let canPrev = page > 0 || curBeat > 0
         let canNext = page < pageCount - 1 || curBeat < liveIdx
-        return VStack(alignment: .leading, spacing: 0) {
-            // One clamped bubble at a time. Tapping the bubble moves forward only; the small
-            // arrows in its bottom-right corner go back / forward through the rest of the text.
-            bubblePageView(page, pages: pages, beat: beat, speed: speed)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .highPriorityGesture(TapGesture().onEnded {
-                    // Tap = forward only (never backwards); the bubble arrows handle both ways.
-                    if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
-                    else if viewingHistory { stepHistory(1) }
-                })
-            if pageCount > 1 || player.turns.count > 1 {
-                // Compact 38x32 capsule arrows with a visible pill fill: bigger/easier to hit than
-                // the old bare 28x26 caption2 chevrons, but not the oversized 48x42 pills. Pressing
-                // only brightens the button instantly (no scale/fade animation) and the page swap
-                // itself runs withoutAnimation so nothing glides between positions.
-                HStack(spacing: 0) {
-                    Button {
-                        if page > 0 { withoutAnimation { bubblePage = page - 1 } }
-                        else { stepHistory(-1, landingLastPage: true) }
-                    } label: {
-                        Image(systemName: "chevron.left").font(.footnote.weight(.bold))
-                            .foregroundStyle(.white.opacity(canPrev ? 0.95 : 0.28))
-                            .frame(width: 38, height: 32)
-                            .background(Capsule().fill(Color.white.opacity(canPrev ? 0.11 : 0.035)))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(canPrev ? 0.14 : 0.05), lineWidth: 1))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(BrightPressButtonStyle())
-                    .disabled(!canPrev)
-                    .accessibilityLabel(page > 0 ? "Previous bubble" : "Previous beat")
-                    .accessibilityIdentifier("bubble-prev")
-                    Spacer(minLength: 0)
-                    Button {
-                        if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
-                        else { stepHistory(1) }
-                    } label: {
-                        Image(systemName: "chevron.right").font(.footnote.weight(.bold))
-                            .foregroundStyle(.white.opacity(canNext ? 0.95 : 0.28))
-                            .frame(width: 38, height: 32)
-                            .background(Capsule().fill(Color.white.opacity(canNext ? 0.11 : 0.035)))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(canNext ? 0.14 : 0.05), lineWidth: 1))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(BrightPressButtonStyle())
-                    .disabled(!canNext)
-                    .accessibilityLabel("Next bubble")
-                    .accessibilityIdentifier("bubble-next")
-                }
-                .padding(.top, 6)
-                .frame(maxWidth: .infinity)
+        let pg = pages[page]
+        let pgSay = storyString(pg.say)
+        let pgNarr = storyString(pg.narration)
+        let pgDialogue = storyString(pg.dialogue)
+        let charSpeaker = storyString(beat["speaker"])
+        let label: String? = !pgSay.isEmpty
+            ? "You"
+            : ((!charSpeaker.isEmpty && (!pgNarr.isEmpty || !pgDialogue.isEmpty)) ? charSpeaker : nil)
+        return VStack(alignment: .leading, spacing: 6) {
+            // Name tab above the bubble (no profile picture), Zeta-style.
+            if let label = label {
+                speakerTab(label)
+                    .accessibilityIdentifier(label == "You" ? "player-chip" : "speaker-chip")
+                    .padding(.leading, 16)
+                    .beatEntrance(token: "speaker|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(page)|\(label)",
+                                  distance: 4, scale: 0.94, delay: 0.03, anchor: .leading)
             }
+            VStack(alignment: .leading, spacing: 0) {
+                // One clamped bubble at a time. Tapping the bubble moves forward only; the small
+                // arrows in its bottom-right corner go back / forward through the rest of the text.
+                bubblePageView(page, pages: pages, beat: beat, speed: speed)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .highPriorityGesture(TapGesture().onEnded {
+                        // Tap = forward only (never backwards); the bubble arrows handle both ways.
+                        if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
+                        else if viewingHistory { stepHistory(1) }
+                    })
+                if pageCount > 1 || player.turns.count > 1 {
+                    // Compact 38x32 capsule arrows with a visible pill fill: bigger/easier to hit than
+                    // the old bare 28x26 caption2 chevrons, but not the oversized 48x42 pills. Pressing
+                    // only brightens the button instantly (no scale/fade animation) and the page swap
+                    // itself runs withoutAnimation so nothing glides between positions.
+                    HStack(spacing: 0) {
+                        Button {
+                            if page > 0 { withoutAnimation { bubblePage = page - 1 } }
+                            else { stepHistory(-1, landingLastPage: true) }
+                        } label: {
+                            Image(systemName: "chevron.left").font(.footnote.weight(.bold))
+                                .foregroundStyle(.white.opacity(canPrev ? 0.95 : 0.28))
+                                .frame(width: 38, height: 32)
+                                .background(Capsule().fill(Color.white.opacity(canPrev ? 0.11 : 0.035)))
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(canPrev ? 0.14 : 0.05), lineWidth: 1))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(BrightPressButtonStyle())
+                        .disabled(!canPrev)
+                        .accessibilityLabel(page > 0 ? "Previous bubble" : "Previous beat")
+                        .accessibilityIdentifier("bubble-prev")
+                        Spacer(minLength: 0)
+                        Button {
+                            if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
+                            else { stepHistory(1) }
+                        } label: {
+                            Image(systemName: "chevron.right").font(.footnote.weight(.bold))
+                                .foregroundStyle(.white.opacity(canNext ? 0.95 : 0.28))
+                                .frame(width: 38, height: 32)
+                                .background(Capsule().fill(Color.white.opacity(canNext ? 0.11 : 0.035)))
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(canNext ? 0.14 : 0.05), lineWidth: 1))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(BrightPressButtonStyle())
+                        .disabled(!canNext)
+                        .accessibilityLabel("Next bubble")
+                        .accessibilityIdentifier("bubble-next")
+                    }
+                    .padding(.top, 6)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxHeight: bubbleMaxHeight, alignment: .bottom)
+            .clipped()
+            .background(DialogueGlassBackground(boxOpacity: boxOpacity))
+            // New beat or next bubble page: glide up softly. No opacity/scale pop here because fading
+            // a live Material makes the glass flash; a tiny lift keeps the backdrop stable and smooth.
+            .beatEntrance(token: "box|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(page)",
+                          distance: 12, scale: 0.992, anchor: .bottom, fade: false)
         }
-        .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(maxHeight: bubbleMaxHeight, alignment: .bottom)
-        .clipped()
-        .background(DialogueGlassBackground(boxOpacity: boxOpacity))
-        // New beat or next bubble page: glide up softly. No opacity/scale pop here because fading
-        // a live Material makes the glass flash; a tiny lift keeps the backdrop stable and smooth.
-        .beatEntrance(token: "box|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(page)",
-                      distance: 12, scale: 0.992, anchor: .bottom, fade: false)
     }
 
     /// Page order matches the PC buildBeatPages flow: player spoken line first, then all narration
@@ -1180,14 +1195,10 @@ struct StoryScreenView: View {
                 playerSayBubble(say[i], speed: speed,
                                 token: "say|\(liveBeatToken)|\(histIndex ?? -1)|\(say[i])")
             }
-            let sp = beat["speaker"] as? String ?? ""
             let hasNarration = !(narration ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let hasDialogue = !(dialogue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            // Zeta-style bubble: speaker tag on top, then ONE flowing text block where the dim italic
-            // action/narration and the bold white spoken dialogue live together.
-            if !sp.isEmpty, hasNarration || hasDialogue {
-                speakerHeader(sp, beat: beat)
-            }
+            // Zeta-style bubble: name tab sits above this bubble; inside is one flowing text block
+            // where the dim italic action/narration and the bold white spoken dialogue live together.
             if hasNarration || hasDialogue {
                 RevealAttributedText(text: beatSpeechAttributed(narration: narration, dialogue: dialogue), speed: speed)
                     .font(dialogueFont)
@@ -1229,11 +1240,10 @@ struct StoryScreenView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A narration-only continuation page keeps the speaker tag at the top of the bubble and uses
-    /// the same dim italic text style as the narration that shares a bubble with dialogue.
+    /// A narration-only continuation page uses the same dim italic text style as the narration
+    /// that shares a bubble with dialogue; the speaker tab is rendered above the bubble by boxView.
     private func narrationPage(_ text: String, speaker sp: String, beat: [String: Any], speed: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !sp.isEmpty { speakerHeader(sp, beat: beat) }
             RevealAttributedText(text: narrationAttributed(text), speed: speed)
                 .font(dialogueFont)
                 .lineSpacing(4)
@@ -1244,10 +1254,9 @@ struct StoryScreenView: View {
         }
     }
 
-    /// Spoken/action dialogue with speaker chip (6-line clamp).
+    /// Spoken/action dialogue (6-line clamp); the speaker tab is rendered above the bubble by boxView.
     private func dialogueContent(_ text: String, speaker sp: String, beat: [String: Any], speed: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !sp.isEmpty { speakerHeader(sp, beat: beat) }
             dialogueSpeech(text, speed: speed)
         }
     }
@@ -1261,6 +1270,47 @@ struct StoryScreenView: View {
             .truncationMode(.tail)
             .textSelection(.enabled)
             .accessibilityIdentifier("story-dialogue")
+    }
+
+    /// Undo last beat + redo background sit just above the chat bubble (Zeta-style), not in the top bar.
+    private var beatActionsRow: some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            Button {
+                if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
+                else { player.undo() }
+            } label: {
+                Image(systemName: "arrow.uturn.backward").font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.86))
+                    .glassCircle(size: 36, border: Color.white.opacity(0.10))
+            }
+            .buttonStyle(PressableButtonStyle())
+            .accessibilityLabel("Undo last beat")
+            .accessibilityIdentifier("story-undo")
+            Button {
+                redoBackground()
+            } label: {
+                Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white.opacity(bgRepaintBusy ? 0.38 : 0.86))
+                    .glassCircle(size: 36, border: Color.white.opacity(bgRepaintBusy ? 0.06 : 0.10))
+            }
+            .buttonStyle(PressableButtonStyle())
+            .disabled(bgRepaintBusy)
+            .accessibilityLabel("Redo background image")
+            .accessibilityIdentifier("story-repaint")
+        }
+        .padding(.horizontal, 2)
+    }
+
+    /// Name pill shown above the chat bubble (no profile picture), Zeta-style.
+    private func speakerTab(_ label: String) -> some View {
+        Text(label.uppercased()).font(.caption.weight(.bold)).tracking(0.5)
+            .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            .background(Capsule().fill(
+                LinearGradient(colors: [accent, accent.opacity(0.8)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
     }
 
     /// Hard ceiling for the whole text bubble (including its arrows): scales with the reader font
@@ -1318,19 +1368,9 @@ struct StoryScreenView: View {
         return idx
     }
 
-    /// Player's own line: right-aligned accent glass bubble with the avatar + "YOU" chip (PC `player_say`).
+    /// Player's own line: right-aligned accent glass bubble; the "You" tab sits above the chat bubble.
     private func playerSayBubble(_ say: String, speed: String, token: String) -> some View {
-        VStack(alignment: .trailing, spacing: 5) {
-            HStack(spacing: 4) {
-                Text(avatarText).font(.caption2)
-                Text("YOU").font(.caption2.weight(.bold)).tracking(0.6)
-            }
-            .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .background(Capsule().fill(LinearGradient(colors: [accent, accent.opacity(0.8)],
-                                                      startPoint: .topLeading, endPoint: .bottomTrailing)))
-            .shadow(color: .black.opacity(0.25), radius: 6, x: 0, y: 3)
-            .accessibilityIdentifier("player-chip")
+        VStack(alignment: .trailing, spacing: 0) {
             RevealText(text: say, speed: speed, markdown: true)
                 .font(readerFont)
                 .foregroundStyle(.white.opacity(0.95))
@@ -1346,53 +1386,6 @@ struct StoryScreenView: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 36)
         .beatEntrance(token: token, distance: 4, dx: 14, scale: 0.96, delay: 0.06, anchor: .trailing)
-    }
-
-    /// Speaker name chip with the character's (or guest's) face avatar when art exists.
-    @ViewBuilder
-    private func speakerHeader(_ sp: String, beat: [String: Any]) -> some View {
-        HStack(spacing: 8) {
-            if let face = speakerFace(sp, beat: beat) {
-                Image(uiImage: face)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 30, height: 30)
-                    .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(accent, lineWidth: 1.5))
-                    .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 2)
-                    .beatEntrance(token: "face|\(sp)|\(liveBeatToken)|\(histIndex ?? -1)",
-                                  distance: 3, scale: 0.94, delay: 0.03, anchor: .center)
-                    .accessibilityIdentifier("speaker-face")
-            }
-            Text(sp.uppercased()).font(.caption.weight(.bold)).tracking(0.5)
-                .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
-                .padding(.horizontal, 12).padding(.vertical, 5)
-                .background(Capsule().fill(
-                    LinearGradient(colors: [accent, accent.opacity(0.8)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)))
-                .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
-        }
-    }
-
-    /// Round face for the speaking character: lead sprite when the speaker is the lead, guest sprite
-    /// for a guest speaker; nil when no art is painted yet (chip shows text only).
-    private func speakerFace(_ speaker: String, beat: [String: Any]) -> UIImage? {
-        let sp = speaker.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !sp.isEmpty else { return nil }
-        _ = images.version
-        let mood = storyString(beat["mood"]).isEmpty ? "calm" : storyString(beat["mood"])
-        let leadName = storyString(player.story["character_name"]).lowercased()
-        if sp == leadName {
-            let imgs = leadMoodImages()
-            let ref = stageRef(imgs, base: storyString(player.story["character_image"]), mood: mood)
-            return ImageStore.uiImage(ref: ref, maxPixel: 140)
-        }
-        if let g = player.guests.first(where: { storyString($0["name"]).lowercased() == sp }) {
-            let imgs = (g["images"] as? [String: Any]) ?? [:]
-            let ref = stageRef(imgs, base: storyString(g["image"]), mood: mood)
-            return ImageStore.uiImage(ref: ref, maxPixel: 140)
-        }
-        return nil
     }
 
     // MARK: Dice panel

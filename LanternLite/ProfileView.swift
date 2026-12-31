@@ -42,7 +42,6 @@ struct ProfileView: View {
     @AppStorage("lantern.selectedVae") private var selVae = ""
 
     @State private var openTile = ""
-    @State private var profileContentHeight: CGFloat = 420
     @State private var showResetConfirm = false
     @State private var engineMsg = ""
     @State private var showClearConfirm = false
@@ -183,18 +182,12 @@ struct ProfileView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.bottom, 12)
-                    .background(GeometryReader { proxy in
-                        Color.clear.preference(key: ProfileContentHeightKey.self, value: proxy.size.height)
-                    })
                     .dismissKeyboardOnTap()
                     .noImplicitAnimations()
                 }
-                .frame(height: min(max(profileContentHeight, 120), maxScrollHeight))
+                .frame(height: openTile.isEmpty ? 380 : maxScrollHeight)
                 .scrollDismissesKeyboard(.immediately)
                 .noImplicitAnimations()
-                .onPreferenceChange(ProfileContentHeightKey.self) { h in
-                    if abs(h - profileContentHeight) > 0.5 { profileContentHeight = h }
-                }
                 .onAppear { uitestOpenProfileTile(proxy) }
             }
 
@@ -1648,11 +1641,6 @@ struct RainbowSlider: View {
         func ch(_ v: Double) -> Int { max(0, min(255, Int((v + m) * 255 + 0.5))) }
         return String(format: "#%02x%02x%02x", ch(rgb.0), ch(rgb.1), ch(rgb.2))
     }
-}
-
-private struct ProfileContentHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 /// PC `.modal-backdrop`: the page behind the profile dialog stays visible through a heavy blur +

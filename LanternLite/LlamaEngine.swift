@@ -210,9 +210,11 @@ final class LlamaRunner: ObservableObject {
     @Published var streamSpeaker = ""
     @Published var streamingActive = false
     @Published var didStreamTokens = false
+    @Published var streamId = 0
 
     private var engine: LlamaEngine?
     private var pendingPath: String?
+    private var pcStreamError: String?
 
     private func resetStreamState() {
         streamNarration = ""
@@ -220,6 +222,19 @@ final class LlamaRunner: ObservableObject {
         streamSpeaker = ""
         didStreamTokens = false
         streamingActive = true
+        streamId += 1
+        pcStreamError = nil
+    }
+
+    /// Drop the displayed stream without touching a running generation (story switch, undo,
+    /// regenerate, save-point load while a finished reveal is still settling).
+    func cancelStream() {
+        streamingActive = false
+        didStreamTokens = false
+        streamNarration = ""
+        streamDialogue = ""
+        streamSpeaker = ""
+        streamId += 1
     }
 
     /// Best-effort value of a JSON string field while the beat JSON is still streaming.
@@ -245,6 +260,31 @@ final class LlamaRunner: ObservableObject {
                 case "\"": out.append("\"")
                 case "\\": out.append("\\")
                 case "/": out.append("/")
+                case "u":
+                    // Decode \uXXXX (and a surrogate pair, e.g. an emoji) so the streaming text
+                    // matches the final JSON-decoded beat instead of showing raw escape codes.
+                    let h0 = raw.index(after: i)
+                    guard let h1 = raw.index(h0, offsetBy: 4, limitedBy: raw.endIndex),
+                          let code = UInt32(raw[h0..<h1], radix: 16) else {
+                        out.append("u")
+                        break
+                    }
+                    i = raw.index(before: h1)
+                    if (0xD800...0xDBFF).contains(code), h1 < raw.endIndex, raw[h1] == "\\" {
+                        let uIdx = raw.index(after: h1)
+                        if uIdx < raw.endIndex, raw[uIdx] == "u" {
+                            let l0 = raw.index(after: uIdx)
+                            if let l1 = raw.index(l0, offsetBy: 4, limitedBy: raw.endIndex),
+                               let low = UInt32(raw[l0..<l1], radix: 16),
+                               (0xDC00...0xDFFF).contains(low) {
+                                i = raw.index(before: l1)
+                                let combined = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
+                                if let sc = Unicode.Scalar(combined) { out.unicodeScalars.append(sc) }
+                                break
+                            }
+                        }
+                    }
+                    if let sc = Unicode.Scalar(code) { out.unicodeScalars.append(sc) }
                 default: out.append(ch)
                 }
                 esc = false
@@ -330,7 +370,20 @@ final class LlamaRunner: ObservableObject {
         req.timeoutInterval = 150
         do {
             let (bytes, resp) = try await URLSession.shared.bytes(for: req)
-            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return nil }
+            guard let http = resp as? HTTPURLResponse else { return nil }
+            if http.statusCode != 200 {
+                // A real server error (auth, model failure, timeout) is not "PC unreachable":
+                // surface its message instead of silently switching to the phone model.
+                var errData = Data()
+                for try await b in bytes { errData.append(b) }
+                if let j = try? JSONSerialization.jsonObject(with: errData) as? [String: Any],
+                   let msg = j["error"] as? String, !msg.isEmpty {
+                    self.pcStreamError = msg
+                } else {
+                    self.pcStreamError = "Your PC answered with an error (HTTP \(http.statusCode))."
+                }
+                return nil
+            }
             let ct = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
             if ct.contains("ndjson") {
                 var final: [String: Any]?
@@ -352,10 +405,15 @@ final class LlamaRunner: ObservableObject {
                     } else if type == "done" {
                         final = ev
                     } else if type == "error" {
+                        let msg = ev["message"] as? String ?? ""
+                        self.pcStreamError = msg.isEmpty ? "Your PC could not write this beat." : msg
                         return nil
                     }
                 }
-                guard let j = final, (j["ok"] as? Bool) == true, let text = j["text"] as? String, !text.isEmpty else { return nil }
+                guard let j = final, (j["ok"] as? Bool) == true, let text = j["text"] as? String, !text.isEmpty else {
+                    if let j = final, let msg = j["error"] as? String, !msg.isEmpty { self.pcStreamError = msg }
+                    return nil
+                }
                 let toks = (j["tokens"] as? NSNumber)?.intValue ?? 0
                 let secs = (j["seconds"] as? NSNumber)?.doubleValue ?? 0
                 let model = (j["model"] as? String) ?? "PC"
@@ -363,8 +421,11 @@ final class LlamaRunner: ObservableObject {
             }
             var data = Data()
             for try await b in bytes { data.append(b) }
-            guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  (j["ok"] as? Bool) == true, let text = j["text"] as? String, !text.isEmpty else { return nil }
+            let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            guard let j, (j["ok"] as? Bool) == true, let text = j["text"] as? String, !text.isEmpty else {
+                if let j, let msg = j["error"] as? String, !msg.isEmpty { self.pcStreamError = msg }
+                return nil
+            }
             let toks = (j["tokens"] as? NSNumber)?.intValue ?? 0
             let secs = (j["seconds"] as? NSNumber)?.doubleValue ?? 0
             let model = (j["model"] as? String) ?? "PC"
@@ -404,6 +465,14 @@ final class LlamaRunner: ObservableObject {
                     let wall = Date().timeIntervalSince(started)
                     self.stats = String(format: "via PC (%@) \u{00B7} %d tok \u{00B7} %.1f s", r.model, r.tokens, r.seconds > 0 ? r.seconds : wall)
                     completion?(r.text, r.tokens, r.seconds > 0 ? r.seconds : wall)
+                    return
+                }
+                if let perr = self.pcStreamError, !perr.isEmpty {
+                    self.generating = false
+                    self.streamingActive = false
+                    self.progress = 1.0
+                    self.error = perr
+                    completion?("", 0, Date().timeIntervalSince(started))
                     return
                 }
                 if let engine = self.engine, self.loaded {

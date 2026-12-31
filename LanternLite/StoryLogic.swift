@@ -935,12 +935,20 @@ enum StoryLogic {
             x.lowercased().replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression)
                 .trimmingCharacters(in: .whitespaces)
         }
+        func phraseIn(_ hay: String, _ needle: String) -> Bool {
+            let hw = hay.split(separator: " ").map(String.init)
+            let nw = needle.split(separator: " ").map(String.init)
+            if nw.isEmpty || nw.count > hw.count { return false }
+            for i in 0...(hw.count - nw.count) where Array(hw[i..<(i + nw.count)]) == nw { return true }
+            return false
+        }
         let dlgNorm = norm(dialogue)
         var extra: [String] = []
         for q in quoted {
             let qn = norm(q)
-            if qn.isEmpty { continue }
-            if !dlgNorm.isEmpty && dlgNorm.contains(qn) { continue }
+            // Whole-word phrase match only (short quotes like "No." must not vanish inside
+            // "Nobody"), and keep quotes with no ASCII words instead of dropping them.
+            if !qn.isEmpty && phraseIn(dlgNorm, qn) { continue }
             extra.append(q.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines))
         }
@@ -950,6 +958,22 @@ enum StoryLogic {
             dlg = dlg.isEmpty ? add : add + " " + dlg
         }
         return (rest, dlg)
+    }
+
+    /// Mirrors the PC `stripOuterQuotes`: hides surrounding quote marks on model-written player
+    /// speech (shown white in the bubble), keeping the words themselves untouched.
+    static func stripOuterQuotes(_ text: String) -> String {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for _ in 0..<2 {
+            let chars = Array(t)
+            guard chars.count >= 2 else { break }
+            let a = chars.first!, b = chars.last!
+            let paired = (a == "\"" && b == "\"") || (a == "\u{201c}" && b == "\u{201d}") ||
+                (a == "\u{00ab}" && b == "\u{00bb}")
+            if !paired { break }
+            t = String(chars[1..<(chars.count - 1)]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return t
     }
 
     static func normalizeTurnSpeech(_ turn: inout [String: Any], playerName: String, characterName: String) {

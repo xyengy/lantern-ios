@@ -49,6 +49,8 @@ struct StoryScreenView: View {
     @State private var bgRepaintBusy = false
     @State private var cutCheckedToken = ""
     @StateObject private var streamReveal = StreamRevealModel()
+    @State private var streamedStamp = 0
+    @State private var streamBaseStory: [String: Any]?
 
     @AppStorage("lantern.theme") private var theme = "glass"
     @AppStorage("lantern.mood") private var backdropMood = "dusk"
@@ -76,7 +78,9 @@ struct StoryScreenView: View {
         }
         return accentHex.isEmpty ? lanternAccent : Color(hex: accentHex)
     }
-    private var busyNow: Bool { player.busy || runner.generating || runner.loading }
+    private var busyNow: Bool {
+        player.busy || runner.generating || runner.loading || (runner.streamingActive && !streamReveal.caughtUp)
+    }
     private var hasPending: Bool { player.pendingCheck != nil }
     /// True while the bubble is showing the player's own spoken line (no custom player image):
     /// the character sprite steps off stage and returns on the character's page.
@@ -84,24 +88,34 @@ struct StoryScreenView: View {
         guard let beat = viewedBeat else { return false }
         let pages = bubblePages(for: beat)
         guard !pages.isEmpty else { return false }
-        let p = pages[min(max(0, bubblePage), pages.count - 1)]
+        let streamPage = (histIndex == nil && runner.streamingActive) ? pages.count - 1 : bubblePage
+        let p = pages[min(max(0, streamPage), pages.count - 1)]
         let say = storyString(p.say)
         let narr = storyString(p.narration)
         let dlg = storyString(p.dialogue)
         return !say.isEmpty && narr.isEmpty && dlg.isEmpty
     }
+    private var streamFinalReady: Bool {
+        runner.streamingActive && !runner.generating && !player.busy &&
+            streamedStamp != 0 && streamedStamp == beatStamp
+    }
     /// Partial beat while the model/PC is still writing: only the revealed prefix is shown so the
     /// text types smoothly with no blinking cursor, matching the PC stream reveal.
     private var liveStreamBeat: [String: Any]? {
         guard histIndex == nil, runner.streamingActive else { return nil }
-        let targetN = runner.streamNarration
-        let targetD = runner.streamDialogue
+        let finalReady = streamFinalReady
+        let targetN = finalReady ? storyString(player.beat?["narration"]) : runner.streamNarration
+        let targetD = finalReady ? storyString(player.beat?["dialogue"]) : runner.streamDialogue
         guard !targetN.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
               !targetD.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let n = streamReveal.prefixNarr(targetN)
         let d = streamReveal.prefixDial(targetD)
-        let sp = runner.streamSpeaker.isEmpty ? storyString(player.story["character_name"]) : runner.streamSpeaker
-        return ["narration": n, "speaker": sp, "dialogue": d, "choices": [String](), "_streaming": true]
+        let sp = finalReady
+            ? storyString(player.beat?["speaker"])
+            : (runner.streamSpeaker.isEmpty ? storyString(player.story["character_name"]) : runner.streamSpeaker)
+        let ps = finalReady ? storyString(player.beat?["player_say"]) : ""
+        return ["narration": n, "speaker": sp, "dialogue": d, "player_say": ps,
+                "choices": [String](), "_streaming": true]
     }
     /// Beat on screen: the streaming partial, the live beat, or the earlier turn picked with ‹ ›.
     private var viewedBeat: [String: Any]? {
@@ -121,6 +135,13 @@ struct StoryScreenView: View {
             if storyString(beat["speaker"]).isEmpty && !pulled.1.isEmpty {
                 beat["speaker"] = storyString(player.story["character_name"])
             }
+        }
+        // Display parity with the PC beatSpeech: hide outer quote marks around model-written
+        // player speech unless the player's line is verbatim.
+        let rawSay = storyString(beat["player_say"])
+        if !rawSay.isEmpty && (beat["player_verbatim"] as? Bool) != true {
+            let stripped = StoryLogic.stripOuterQuotes(rawSay)
+            if stripped != rawSay { beat["player_say"] = stripped }
         }
         return beat
     }
@@ -161,14 +182,34 @@ struct StoryScreenView: View {
         }
     }
 
+    /// Previous snapshot while a streamed beat is still typing: the new beat's stage/HUD/backdrop
+    /// changes only when the reveal settles, so nothing hard-cuts mid-sentence.
+    private var streamBaseActive: Bool { histIndex == nil && runner.streamingActive && streamBaseStory != nil }
+    private var uiStory: [String: Any] { streamBaseActive ? (streamBaseStory ?? player.story) : player.story }
+    private var uiBeat: [String: Any]? {
+        let turns = (uiStory["turns"] as? [[String: Any]]) ?? []
+        if streamBaseActive { return turns.last }
+        return turns.last ?? player.beat
+    }
+    private var uiCalendar: [String: Any]? {
+        streamBaseActive ? (uiStory["calendar"] as? [String: Any]) : player.calendar
+    }
+    private var uiStatus: [String: String] {
+        if streamBaseActive {
+            let raw = (uiStory["status"] as? [String: Any]) ?? [:]
+            return raw.reduce(into: [:]) { $0[$1.key] = StoryLogic.str($1.value) }
+        }
+        return player.status
+    }
+
     private var bgRef: String {
-        let b = player.beat
+        let b = uiBeat
         let direct = storyString(b?["bg_image"])
         if !direct.isEmpty { return direct }
         // PC bgUrlForTurn parity: a beat without its own bg_image inherits the previous painted
         // background for the SAME scene tag (walking back over consecutive same-scene beats) before
         // falling back to the story's latest background_image (which can lag behind a newer paint).
-        let turns = (player.story["turns"] as? [[String: Any]]) ?? player.turns
+        let turns = (uiStory["turns"] as? [[String: Any]]) ?? player.turns
         if let b, let bts = StoryLogic.intVal(b["ts"]),
            let idx = turns.firstIndex(where: { StoryLogic.intVal($0["ts"]) == bts }) {
             func sceneKey(_ t: [String: Any]) -> String {
@@ -187,7 +228,7 @@ struct StoryScreenView: View {
                 }
             }
         }
-        return storyString(player.story["background_image"])
+        return storyString(uiStory["background_image"])
     }
     private var bgImage: UIImage? {
         _ = images.version
@@ -212,13 +253,12 @@ struct StoryScreenView: View {
     }
     /// Current outfit of the lead character (Zeta-style outfits): the player's live value, else the story field.
     private var currentOutfit: String {
-        let live = player.currentOutfit.trimmingCharacters(in: .whitespacesAndNewlines)
-        return live.isEmpty ? storyString(player.story["current_outfit"]).trimmingCharacters(in: .whitespacesAndNewlines) : live
+        StoryLogic.str(uiStory["current_outfit"]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
     /// Painted slot for an outfit: story["character_outfits"][outfit] (case-insensitive key fallback).
     private func outfitSlot(_ outfit: String) -> [String: Any]? {
         let key = outfit.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty, let slots = player.story["character_outfits"] as? [String: Any] else { return nil }
+        guard !key.isEmpty, let slots = uiStory["character_outfits"] as? [String: Any] else { return nil }
         if let slot = slots[key] as? [String: Any] { return slot }
         let low = key.lowercased()
         if let hit = slots.keys.first(where: { $0.lowercased() == low }), let slot = slots[hit] as? [String: Any] { return slot }
@@ -231,25 +271,26 @@ struct StoryScreenView: View {
     /// Lead sprites for a mood: the current outfit's painted slot when present, else character_images.
     private func leadMoodImages() -> [String: Any] {
         if let o = outfitImages(currentOutfit) { return o }
-        return (player.story["character_images"] as? [String: Any]) ?? [:]
+        return (uiStory["character_images"] as? [String: Any]) ?? [:]
     }
     private var stageArt: StageArt {
-        guard autoCharacters, let beat = player.beat else { return StageArt() }
+        guard autoCharacters, let beat = uiBeat else { return StageArt() }
         _ = images.version
         let mood = storyString(beat["mood"]).isEmpty ? "calm" : storyString(beat["mood"])
         // The lead's character sprite is locked to the story's original base image. Mood and
         // story outfit changes must never silently swap it for another painted picture.
-        let baseRef = storyString(player.story["character_image"])
+        let baseRef = storyString(uiStory["character_image"])
         let leadRef = baseRef.isEmpty
             ? stageRef(leadMoodImages(), base: "", mood: mood)
             : baseRef
         let lead = ImageStore.uiImage(ref: leadRef, maxPixel: 900)
         // PC `syncGuestStage`: the guest speaking, or whoever just walked in on this beat.
         let speaker = storyString(beat["speaker"]).lowercased()
-        let leadName = storyString(player.story["character_name"]).lowercased()
+        let leadName = storyString(uiStory["character_name"]).lowercased()
+        let uiGuests = (uiStory["guests"] as? [[String: Any]]) ?? player.guests
         var guest: [String: Any]?
         if !speaker.isEmpty && speaker != leadName {
-            guest = player.guests.first(where: { storyString($0["name"]).lowercased() == speaker })
+            guest = uiGuests.first(where: { storyString($0["name"]).lowercased() == speaker })
         }
         if guest == nil, let arr = beat["arrive"] as? [String: Any] {
             let gid = storyString(arr["id"])
@@ -268,7 +309,7 @@ struct StoryScreenView: View {
 
     private var refreshKey: String {
         let b = player.beat
-        return "\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(images.version)|\(StoryLogic.str(b?["speaker"]))|\(StoryLogic.str(b?["mood"]))|\(autoBackgrounds)|\(autoCharacters)|\(currentOutfit)"
+        return "\(StoryLogic.intVal(b?["ts"]) ?? 0)|\(images.version)|\(StoryLogic.str(b?["speaker"]))|\(StoryLogic.str(b?["mood"]))|\(autoBackgrounds)|\(autoCharacters)|\(currentOutfit)|\(runner.streamingActive)"
     }
     /// Sprite entrance key: beat/speaker/mood only — NOT images.version, so downloading or
     /// repainting any image never replays the sprite rise-in while the reader is on the beat.
@@ -363,7 +404,7 @@ struct StoryScreenView: View {
         }
         return raw
     }
-    private var sceneName: String { sceneLabel(for: player.beat) }
+    private var sceneName: String { sceneLabel(for: uiBeat) }
     private var avatarText: String {
         // Initial only: emoji avatars were removed; photos show the initial in pills.
         let n = (UserDefaults.standard.string(forKey: "lantern.playerName") ?? "Traveler").trimmingCharacters(in: .whitespaces)
@@ -380,7 +421,7 @@ struct StoryScreenView: View {
             let c = Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: dt)
             return Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60.0
         }
-        if let dt = StoryLogic.calendarDate(player.calendar) {
+        if let dt = StoryLogic.calendarDate(uiCalendar) {
             let c = Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: dt)
             return Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60.0
         }
@@ -401,7 +442,7 @@ struct StoryScreenView: View {
             if text.isEmpty { text = storyString(st["forecast"]) }
         }
         if text.isEmpty {
-            let st = player.status
+            let st = uiStatus
             let w = st["weather"] ?? ""
             text = w.isEmpty ? (st["forecast"] ?? "") : w
         }
@@ -422,7 +463,7 @@ struct StoryScreenView: View {
         if !live, let i = histIndex, i >= 0, i < player.turns.count {
             last = player.turns[i]
         } else {
-            last = player.turns.last ?? player.beat ?? [:]
+            last = uiBeat ?? player.turns.last ?? player.beat ?? [:]
         }
         var location = ""
         var weather = ""
@@ -431,14 +472,14 @@ struct StoryScreenView: View {
             let w = storyString(st["weather"])
             weather = w.isEmpty ? storyString(st["forecast"]) : w
         } else {
-            let st = player.status
+            let st = uiStatus
             location = st["location"] ?? ""
             let w = st["weather"] ?? ""
             weather = w.isEmpty ? (st["forecast"] ?? "") : w
         }
         let narration = String(storyString(last["narration"]).prefix(260))
         let parts: [String] = [
-            storyString(player.story["current_scene"]),
+            storyString(uiStory["current_scene"]),
             storyString(last["scene_name"]),
             storyString(last["bg_prompt"]),
             narration,
@@ -494,7 +535,12 @@ struct StoryScreenView: View {
         return (ref, cap)
     }
     /// Identifies the live beat for once-per-beat side effects (new turn, undo, open, load save).
-    private var liveBeatToken: String { "\(player.beatSeq)|\(beatStamp)" }
+    private var liveBeatToken: String {
+        if runner.streamingActive || (runner.didStreamTokens && streamedStamp != 0 && streamedStamp == beatStamp) {
+            return "s|\(player.storyID)|\(runner.streamId)"
+        }
+        return "\(player.beatSeq)|\(beatStamp)"
+    }
     /// After a new beat with an event-cut description, ask the PC to paint it (once per beat).
     /// Event cuts are independent of the background setting (mirrors the PC). The checked token is
     /// only burned when there is nothing to paint or after the cut lands, so a failed sync/request
@@ -644,6 +690,7 @@ struct StoryScreenView: View {
             .dismissKeyboardOnTap()
         }
         .task(id: refreshKey) {
+            guard !runner.streamingActive else { return }
             director.refresh(player: player, beat: player.beat,
                              allowBackground: autoBackgrounds, allowCharacter: autoCharacters)
         }
@@ -655,17 +702,22 @@ struct StoryScreenView: View {
             announceScene(beatStamp)
             if runner.streamingActive {
                 if runner.generating {
+                    if streamBaseStory == nil { streamBaseStory = player.story }
                     streamReveal.reset()
                     streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
                 } else {
-                    runner.streamingActive = false
+                    runner.cancelStream()
+                    streamedStamp = 0
+                    streamReveal.reset()
                 }
             }
             ambientUpdate()
             maybePaintEventCut()
             maybeAutoMemory()
         }
-        .onChange(of: stageKey) { _, _ in playStageIn() }
+        .onChange(of: stageKey) { _, _ in
+            if !runner.streamingActive { playStageIn() }
+        }
         .onChange(of: player.storyID) { oldID, newID in
             // Branching keeps the same StoryScreenView alive: drop transient UI from the old story.
             guard !newID.isEmpty, newID != oldID else { return }
@@ -675,7 +727,11 @@ struct StoryScreenView: View {
             bubblePage = 0
             quickExpanded = false
             cutCheckedToken = ""
+            runner.cancelStream()
+            streamedStamp = 0
+            streamBaseStory = nil
             streamReveal.reset()
+            bubblePage = 0
             loadPhoneSeen()
         }
         .onChange(of: runner.streamNarration) { _, _ in
@@ -686,17 +742,32 @@ struct StoryScreenView: View {
         }
         .onChange(of: runner.streamingActive) { _, active in
             if active {
+                streamBaseStory = player.story
                 streamReveal.reset()
                 streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
+            } else {
+                streamBaseStory = nil
             }
         }
         .onChange(of: streamDrainKey) { _, _ in
             if runner.streamingActive && streamReveal.caughtUp && !runner.generating {
                 runner.streamingActive = false
+                streamBaseStory = nil
+                if streamedStamp != 0 {
+                    playStageIn()
+                    announceScene(streamedStamp)
+                    ambientUpdate()
+                    maybePaintEventCut()
+                    maybeAutoMemory()
+                }
             }
         }
         .onChange(of: player.beatSeq) { _, _ in
             if histIndex != nil { histIndex = nil }
+            runner.cancelStream()
+            streamedStamp = 0
+            streamBaseStory = nil
+            streamReveal.reset()
             bubblePage = 0
             quickExpanded = false
             maybePaintEventCut()
@@ -719,13 +790,24 @@ struct StoryScreenView: View {
             ambientUpdate(forceOff: true)
         }
         .onChange(of: beatStamp) { _, stamp in
-            announceScene(stamp)
-            ambientUpdate()
             pendingTyped = nil
             // A new/undone live beat always returns the reader to "Latest" in normal mode.
             if histIndex != nil { histIndex = nil }
-            bubblePage = 0
             quickExpanded = false
+            if runner.streamingActive {
+                // The streamed beat is already on screen: retarget the reveal to the final
+                // normalised text (continuity from the already-shown count), stay on its last
+                // page, and defer new-beat side effects until typing settles.
+                streamedStamp = stamp
+                bubblePage = 999
+                streamReveal.update(narr: storyString(player.beat?["narration"]),
+                                    dial: storyString(player.beat?["dialogue"]))
+                return
+            }
+            streamedStamp = 0
+            bubblePage = 0
+            announceScene(stamp)
+            ambientUpdate()
             maybePaintEventCut()
             maybeAutoMemory()
         }
@@ -908,10 +990,10 @@ struct StoryScreenView: View {
     // MARK: Calendar card + status chips
 
     private var calendarAndStatus: some View {
-        let cal = player.calendar
+        let cal = uiCalendar
         let chipDate = calendarCard(cal)
-        let st = player.status
-        let chips = player.features["status"] == true ? StoryLogic.statusKeys.compactMap { k -> (String, String)? in
+        let st = uiStatus
+        let chips = StoryLogic.storyFeatures(uiStory)["status"] == true ? StoryLogic.statusKeys.compactMap { k -> (String, String)? in
             let v = st[k] ?? ""
             return v.isEmpty ? nil : (k, v)
         } : []
@@ -1131,15 +1213,19 @@ struct StoryScreenView: View {
         let isStreaming = (beat["_streaming"] as? Bool) == true
         let bts = StoryLogic.intVal(beat["ts"]) ?? -1
         let pts = StoryLogic.intVal(player.beat?["ts"]) ?? -2
-        let alreadyStreamed = histIndex == nil && runner.didStreamTokens && bts > 0 && bts == pts
+        let alreadyStreamed = histIndex == nil && runner.didStreamTokens && streamedStamp > 0 &&
+            bts > 0 && bts == pts && bts == streamedStamp
         let speed = (instant || isStreaming || alreadyStreamed) ? "instant" : textSpeed
         let pages = bubblePages(for: beat)
         let pageCount = pages.count
-        let page = min(max(0, bubblePage), pageCount - 1)
+        let streamingLive = histIndex == nil && runner.streamingActive
+        let page = streamingLive ? pageCount - 1 : min(max(0, bubblePage), pageCount - 1)
+        let streamedBeat = runner.didStreamTokens && streamedStamp != 0 && streamedStamp == beatStamp
+        let animPage = (streamingLive || streamedBeat) ? -1 : page
         let liveIdx = max(0, player.turns.count - 1)
         let curBeat = min(liveIdx, max(0, histIndex ?? liveIdx))
-        let canPrev = page > 0 || curBeat > 0
-        let canNext = page < pageCount - 1 || curBeat < liveIdx
+        let canPrev = !streamingLive && (page > 0 || curBeat > 0)
+        let canNext = !streamingLive && (page < pageCount - 1 || curBeat < liveIdx)
         let pg = pages[page]
         let pgSay = storyString(pg.say)
         let pgNarr = storyString(pg.narration)
@@ -1159,7 +1245,7 @@ struct StoryScreenView: View {
                     .accessibilityIdentifier(label == playerSpeakerName ? "player-chip" : "speaker-chip")
                     .padding(.leading, 16)
                     .padding(.bottom, -12)
-                    .beatEntrance(token: "speaker|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(page)|\(label)",
+                    .beatEntrance(token: "speaker|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(animPage)|\(label)",
                                   distance: 4, scale: 0.94, delay: 0.03, anchor: .leading)
                     .zIndex(2)
             }
@@ -1229,7 +1315,7 @@ struct StoryScreenView: View {
             .background(DialogueGlassBackground(boxOpacity: boxOpacity))
             // New beat or next bubble page: glide up softly. No opacity/scale pop here because fading
             // a live Material makes the glass flash; a tiny lift keeps the backdrop stable and smooth.
-            .beatEntrance(token: "box|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(page)",
+            .beatEntrance(token: "box|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(animPage)",
                           distance: 12, scale: 0.992, anchor: .bottom, fade: false)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1609,7 +1695,8 @@ struct StoryScreenView: View {
         let choices = (player.beat?["choices"] as? [String]) ?? []
         // Must be the SAME quote-normalised beat the bubble paginates (viewedBeat), not raw player.beat.
         let liveBeat = (histIndex == nil ? (viewedBeat ?? player.beat) : player.beat) ?? [:]
-        let atLatestPage = histIndex == nil && bubblePage >= bubblePageCount(for: liveBeat) - 1
+        let streamingLive = histIndex == nil && runner.streamingActive
+        let atLatestPage = histIndex == nil && (streamingLive || bubblePage >= bubblePageCount(for: liveBeat) - 1)
         let barHidden = viewingHistory || !atLatestPage
         if barHidden {
             // Reading earlier beats / earlier bubble pages of the latest beat: no composer, and
@@ -2697,10 +2784,12 @@ final class StreamRevealModel: ObservableObject {
     private var targetNarr = ""
     private var targetDial = ""
     private var task: Task<Void, Never>?
+    private var taskGen = 0
     private var acc = 0.0
     private var speed = 55.0
 
     func reset() {
+        taskGen += 1
         task?.cancel()
         task = nil
         targetNarr = ""
@@ -2744,12 +2833,14 @@ final class StreamRevealModel: ObservableObject {
 
     private func start() {
         task?.cancel()
+        taskGen += 1
+        let myGen = taskGen
         speed = baseCPS()
         task = Task { @MainActor [weak self] in
             var last = Date()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 16_666_667)
-                guard let self, !Task.isCancelled else { return }
+                guard let self, !Task.isCancelled, self.taskGen == myGen else { return }
                 let now = Date()
                 let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
                 last = now
@@ -2758,10 +2849,12 @@ final class StreamRevealModel: ObservableObject {
                 let rem = remN + remD
                 if rem <= 0 {
                     self.acc = 0
-                    self.task = nil
-                    if !self.targetNarr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                        !self.targetDial.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        self.caughtUp = true
+                    if self.taskGen == myGen {
+                        self.task = nil
+                        if !self.targetNarr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                            !self.targetDial.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            self.caughtUp = true
+                        }
                     }
                     return
                 }

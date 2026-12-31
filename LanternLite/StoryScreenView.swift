@@ -1654,7 +1654,7 @@ struct StoryScreenView: View {
                 .accessibilityLabel("Wrap in asterisks")
                 .accessibilityIdentifier("story-italic")
                 // One send/continue button that never changes shape when you type: the same
-                // arrow-up circle sends typed text, or continues the story when the field is empty.
+                // big play circle sends typed text, or continues the story when the field is empty.
                 let empty = trimmedInput.isEmpty
                 let disabled = busyNow || hasPending || (empty && player.beat == nil)
                 Button {
@@ -1665,7 +1665,16 @@ struct StoryScreenView: View {
                         sendTyped()
                     }
                 } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(accent)
+                    ZStack {
+                        Circle()
+                            .fill(accent)
+                            .frame(width: 46, height: 46)
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundStyle(Color(red: 0.06, green: 0.05, blue: 0.12))
+                            .offset(x: 1.5)
+                    }
+                    .contentShape(Circle())
                 }
                 .buttonStyle(PressableButtonStyle())
                 .disabled(disabled)
@@ -2690,9 +2699,9 @@ final class StreamRevealModel: ObservableObject {
 
     private func baseCPS() -> Double {
         let sp = UserDefaults.standard.string(forKey: "lantern.textSpeed") ?? "normal"
-        if sp == "slow" { return 34 }
-        if sp == "fast" { return 75 }
-        return 55
+        if sp == "slow" { return 22 }
+        if sp == "fast" { return 46 }
+        return 32
     }
 
     func update(narr: String, dial: String) {
@@ -2732,8 +2741,8 @@ final class StreamRevealModel: ObservableObject {
                     self.task = nil
                     return
                 }
-                let wanted = self.baseCPS() + min(100.0, Double(rem) * 1.2)
-                self.speed += (wanted - self.speed) * (1 - exp(-dt / 0.14))
+                let wanted = self.baseCPS() + min(32.0, Double(rem) * 0.55)
+                self.speed += (wanted - self.speed) * (1 - exp(-dt / 0.18))
                 self.acc += dt * self.speed
                 let take = Int(self.acc)
                 if take >= 1 {
@@ -3067,9 +3076,9 @@ struct RevealText: View {
     }
     private var charsPerSecond: Double {
         switch speed {
-        case "slow": return 26
-        case "normal": return 55
-        case "fast": return 120
+        case "slow": return 18
+        case "normal": return 34
+        case "fast": return 65
         default: return 0
         }
     }
@@ -3207,9 +3216,9 @@ struct RevealAttributedText: View {
 
     private var charsPerSecond: Double {
         switch speed {
-        case "slow": return 26
-        case "normal": return 55
-        case "fast": return 120
+        case "slow": return 18
+        case "normal": return 34
+        case "fast": return 65
         default: return 0
         }
     }

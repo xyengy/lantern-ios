@@ -553,7 +553,9 @@ struct StoryScreenView: View {
                 backdrop(geo)
                 characterStage
                     .opacity(playerLineOnScreen ? 0 : 1)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: playerLineOnScreen)
+                    .offset(y: playerLineOnScreen ? 10 : 0)
+                    .scaleEffect(playerLineOnScreen ? 0.985 : 1, anchor: .bottom)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: playerLineOnScreen)
                 VStack(alignment: .leading, spacing: 0) {
                     topBar
                     // Windows keeps the calendar/status HUD visible while the player types.

@@ -557,6 +557,10 @@ struct StoryScreenView: View {
         }
     }
 
+    private var streamDrainKey: String {
+        "\(runner.streamingActive)|\(runner.generating)|\(streamReveal.caughtUp)"
+    }
+
     var body: some View {
         GeometryReader { geo in
             ZStack {
@@ -686,13 +690,8 @@ struct StoryScreenView: View {
                 streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
             }
         }
-        .onChange(of: streamReveal.caughtUp) { _, done in
-            if done && runner.streamingActive && !runner.generating {
-                runner.streamingActive = false
-            }
-        }
-        .onChange(of: runner.generating) { _, gen in
-            if !gen && runner.streamingActive && streamReveal.caughtUp {
+        .onChange(of: streamDrainKey) { _, _ in
+            if runner.streamingActive && streamReveal.caughtUp && !runner.generating {
                 runner.streamingActive = false
             }
         }

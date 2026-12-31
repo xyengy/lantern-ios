@@ -604,6 +604,13 @@ struct StoryScreenView: View {
                         .onChange(of: player.busy) { _, _ in pinBottom(proxy) }
                         .onChange(of: hasPending) { _, _ in pinBottom(proxy) }
                     }
+                    if viewedBeat != nil {
+                        HStack(spacing: 8) {
+                            Spacer(minLength: 0)
+                            beatActionButtons
+                        }
+                        .padding(.horizontal, 16)
+                    }
                     bottomBar
                 }
             }
@@ -1078,19 +1085,15 @@ struct StoryScreenView: View {
             ? "You"
             : ((!charSpeaker.isEmpty && (!pgNarr.isEmpty || !pgDialogue.isEmpty)) ? charSpeaker : nil)
         return VStack(alignment: .leading, spacing: 6) {
-            // Zeta-style row right above the bubble: name tab on the left (no profile picture),
-            // undo + redo on the right.
-            HStack(alignment: .center, spacing: 8) {
-                if let label = label {
-                    speakerTab(label)
-                        .accessibilityIdentifier(label == "You" ? "player-chip" : "speaker-chip")
-                        .beatEntrance(token: "speaker|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(page)|\(label)",
-                                      distance: 4, scale: 0.94, delay: 0.03, anchor: .leading)
-                }
-                Spacer(minLength: 0)
-                beatActionButtons
+            // Name tab above the bubble (no profile picture), Zeta-style. Undo/redo live just
+            // above the text input under the story.
+            if let label = label {
+                speakerTab(label)
+                    .accessibilityIdentifier(label == "You" ? "player-chip" : "speaker-chip")
+                    .padding(.leading, 16)
+                    .beatEntrance(token: "speaker|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(page)|\(label)",
+                                  distance: 4, scale: 0.94, delay: 0.03, anchor: .leading)
             }
-            .padding(.leading, 16).padding(.trailing, 2)
             VStack(alignment: .leading, spacing: 0) {
                 // One clamped bubble at a time. Tapping the bubble moves forward only; the small
                 // arrows in its bottom-right corner go back / forward through the rest of the text.
@@ -1276,7 +1279,7 @@ struct StoryScreenView: View {
             .accessibilityIdentifier("story-dialogue")
     }
 
-    /// Undo last beat + redo background, right-aligned in the row directly above the chat bubble.
+    /// Undo last beat + redo background, right-aligned directly above the text input.
     private var beatActionButtons: some View {
         HStack(spacing: 8) {
             Button {

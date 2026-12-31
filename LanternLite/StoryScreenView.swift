@@ -604,13 +604,6 @@ struct StoryScreenView: View {
                         .onChange(of: player.busy) { _, _ in pinBottom(proxy) }
                         .onChange(of: hasPending) { _, _ in pinBottom(proxy) }
                     }
-                    if viewedBeat != nil {
-                        HStack(spacing: 8) {
-                            Spacer(minLength: 0)
-                            beatActionButtons
-                        }
-                        .padding(.horizontal, 16)
-                    }
                     bottomBar
                 }
             }
@@ -957,6 +950,7 @@ struct StoryScreenView: View {
                     choicesView(choices)
                 }
             }
+            beatActionsRow
             boxView(beat, instant: !live)
             if live && hasPending && !player.busy {
                 dicePanel
@@ -1281,7 +1275,17 @@ struct StoryScreenView: View {
             .accessibilityIdentifier("story-dialogue")
     }
 
-    /// Undo last beat + redo background, right-aligned directly above the text input.
+    /// Undo last beat + redo background, right-aligned directly above the chat bubble (iOS layout;
+    /// the composer sits below the story, unlike Windows where it sits above).
+    private var beatActionsRow: some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            beatActionButtons
+        }
+        .padding(.horizontal, 2)
+    }
+
+    /// Undo/redo buttons shared by the bubble action row.
     private var beatActionButtons: some View {
         HStack(spacing: 8) {
             Button {

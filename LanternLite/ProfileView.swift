@@ -742,7 +742,7 @@ struct ProfileView: View {
 
     private var chatModelLabel: String {
         switch textEngine {
-        case "pc": return "PC over Wi-Fi \u{2014} qwen35rp:q4 on your PC"
+        case "pc": return "PC over Wi-Fi \u{2014} your PC's cloud pool"
         case "phone": return "Auto \u{2014} this phone (\(store.currentFile ?? "model"))"
         default: return "Auto \u{2014} default model, strongest for complex beats"
         }
@@ -754,7 +754,7 @@ struct ProfileView: View {
                 HStack {
                     Menu {
                         Button("Auto \u{2014} this phone (downloaded model)") { textEngine = "phone" }
-                        Button("PC over Wi-Fi \u{2014} qwen35rp:q4 on your PC") { textEngine = "pc" }
+                        Button("PC over Wi-Fi \u{2014} your PC's cloud pool") { textEngine = "pc" }
                     } label: {
                         HStack {
                             Text(chatModelLabel).font(.footnote.weight(.semibold)).lineLimit(1)
@@ -773,7 +773,7 @@ struct ProfileView: View {
                         .background(Circle().fill(.white.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
-                Text(textEngine == "pc" ? "PC mode: beats are written by your PC's model; falls back to the phone if the PC is off." : "Phone mode: beats run on this phone. Pick PC over Wi-Fi for speed while at home.")
+                Text(textEngine == "pc" ? "PC mode: beats follow your PC's text engine (cloud pool: Groq, Gemini, NVIDIA, Cohere); falls back to the phone if the PC is off." : "Phone mode: beats run on this phone. Pick PC over Wi-Fi for speed while at home.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.5))
             }
             modelManager

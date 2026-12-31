@@ -308,7 +308,7 @@ struct StoryScreenView: View {
     /// Copy for the "writing" pills: the PC engine writes on the desktop, the phone engine on-device.
     private var engineLine: String {
         let onPC = (UserDefaults.standard.string(forKey: "lantern.textEngine") ?? "phone") == "pc"
-        if onPC { return "Writing on your PC over Wi-Fi \u{00B7} usually 8\u{2013}25 s" }
+        if onPC { return "Writing via your PC's cloud pool \u{00B7} usually 1\u{2013}5 s" }
         let file = UserDefaults.standard.string(forKey: "lantern.modelFile") ?? ""
         let name = file.isEmpty ? "on-device model" : file.replacingOccurrences(of: ".gguf", with: "")
         return "On this phone (\(name)) \u{00B7} usually 20\u{2013}40 s"

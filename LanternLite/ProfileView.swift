@@ -183,11 +183,9 @@ struct ProfileView: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, 12)
                     .dismissKeyboardOnTap()
-                    .noImplicitAnimations()
                 }
                 .frame(height: openTile.isEmpty ? 380 : maxScrollHeight)
                 .scrollDismissesKeyboard(.immediately)
-                .noImplicitAnimations()
                 .onAppear { uitestOpenProfileTile(proxy) }
             }
 
@@ -364,9 +362,17 @@ struct ProfileView: View {
         .noImplicitAnimations()
     }
 
+    private func toggleTile(_ id: String) {
+        let opening = openTile != id
+        // Accordion spring: the expanded panel slides open and the card height eases with it.
+        withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
+            openTile = opening ? id : ""
+        }
+    }
+
     private func tileButton(_ t: (id: String, title: String, sub: String)) -> some View {
         Button {
-            withoutAnimation { openTile = t.id }
+            toggleTile(t.id)
         } label: {
             HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -390,7 +396,7 @@ struct ProfileView: View {
         let meta = tiles.first { $0.id == openTile } ?? tiles[0]
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withoutAnimation { openTile = "" }
+                toggleTile(openTile)
             } label: {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -420,7 +426,10 @@ struct ProfileView: View {
             .padding(12)
         }
         .background(panelBg)
-        .noImplicitAnimations()
+        .transition(.asymmetric(
+            insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.04))
+                .combined(with: .scale(scale: 0.97, anchor: .top)),
+            removal: .opacity.animation(.easeIn(duration: 0.12))))
     }
 
     // MARK: My character (screenshot 1)

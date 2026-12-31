@@ -419,20 +419,10 @@ struct DriftingImage: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: width, height: height)
-            if bloom {
-                // Exact PC #lantern-bloom parity: SVG feFunc table (0 until ~0.5, then rising to 1)
-                // isolates only real highlights; stdDeviation 16 px on a 1920-wide viewport = 0.83%
-                // of viewport width (a tiny halo, not a huge 22 pt wash).
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: width, height: height)
-                    .contrast(2.2)
-                    .brightness(-0.54)
-                    .scaleEffect(1.02)
-                    .blur(radius: max(1.5, width * 16.0 / 1920.0))
-                    .blendMode(.screen)
-            }
+            // No custom highlight layer here: SwiftUI's `.blendMode(.screen)` composites in linear
+            // extended colour, which made the thresholded copy far stronger and warmer than the PC's
+            // sRGB SVG #lantern-bloom (looked over-saturated / high contrast). The untouched base
+            // image + PC `.bg-vignette` + PC time tint are what Windows effectively shows.
         }
         .compositingGroup()
         .frame(width: width, height: height)

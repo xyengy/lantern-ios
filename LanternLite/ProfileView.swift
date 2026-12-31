@@ -587,7 +587,8 @@ struct ProfileView: View {
                             }
                             .padding(.trailing, active && personas.count > 1 ? 4 : 9)
                             .background(Capsule().fill(active ? accent.opacity(0.18) : .white.opacity(0.06)))
-                            .overlay(Capsule().stroke(active ? accent : .white.opacity(0.12), lineWidth: active ? 1.5 : 1))
+                            .overlay(Capsule().strokeBorder(active ? accent.opacity(0.85) : .white.opacity(0.12), lineWidth: 1))
+                            .clipShape(Capsule())
                         }
                     }
                 }
@@ -1000,7 +1001,8 @@ struct ProfileView: View {
                             Text(m.label).font(.caption.weight(.semibold)).foregroundStyle(active ? .white : .white.opacity(0.75))
                                 .padding(.horizontal, 11).padding(.vertical, 6)
                                 .background(Capsule().fill(active ? m.color.opacity(0.85) : m.color.opacity(0.35)))
-                                .overlay(Capsule().stroke(active ? .white.opacity(0.9) : .white.opacity(0.1), lineWidth: 1))
+                                .overlay(Capsule().strokeBorder(active ? .white.opacity(0.32) : .white.opacity(0.10), lineWidth: 1))
+                                .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
                     }

@@ -220,11 +220,14 @@ struct LibraryView: View {
             await library.fetchProfile(force: forceProfile)
             guard images.canPaint else {
                 comfyReady = false
+                ollamaModels = []
                 return
             }
             if let r = try? await images.pcGet("api/ollama/models", timeout: 8),
                let list = r["models"] as? [[String: Any]] {
                 ollamaModels = list.compactMap { $0["name"] as? String }
+            } else {
+                ollamaModels = []
             }
             await images.fetchImageOptions()
             comfyReady = StoryLogic.boolVal(images.imageOptions["ok"])

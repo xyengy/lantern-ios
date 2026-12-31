@@ -214,6 +214,9 @@ final class LlamaRunner: ObservableObject {
         if loading { pendingPath = path; return }
         loading = true
         error = nil
+        // Drop the previous engine while the replacement loads so generation can never run it.
+        loaded = false
+        engine = nil
         stats = "Loading model into memory… (first time can take 10–30 s)"
         Task.detached(priority: .userInitiated) {
             do {
@@ -301,7 +304,7 @@ final class LlamaRunner: ObservableObject {
                     completion?(r.text, r.tokens, r.seconds > 0 ? r.seconds : wall)
                     return
                 }
-                if let engine = self.engine {
+                if let engine = self.engine, self.loaded {
                     self.stats = "PC not reachable \u{2014} using this phone"
                     self.generateLocal(engine: engine, prompt: prompt, maxTokens: maxTokens, completion: completion)
                 } else {
@@ -312,7 +315,7 @@ final class LlamaRunner: ObservableObject {
             }
             return
         }
-        guard let engine else {
+        guard let engine, loaded else {
             error = "No model is loaded yet. Wait for the on-device model to finish loading, or pick \u{201C}PC over Wi-Fi\u{201D} in Profile \u{2192} AI Settings."
             completion?("", 0, 0)
             return

@@ -31,11 +31,26 @@ final class ImageStore: ObservableObject {
     /// GET /api/image-options (it is a GET-only endpoint on the PC; POSTing it returns 404).
     /// Also the source of truth for "ComfyUI ready" on the phone (payload `ok`).
     func fetchImageOptions() async {
-        guard canPaint else { return }
+        guard canPaint else {
+            // PC unreachable/not configured: never leave a stale "ComfyUI ready" flag.
+            if !imageOptions.isEmpty, StoryLogic.boolVal(imageOptions["ok"]) {
+                var o = imageOptions
+                o["ok"] = false
+                imageOptions = o
+            }
+            return
+        }
         do {
             let o = try await pcGet("api/image-options", timeout: 30)
             if !o.isEmpty { imageOptions = o }
-        } catch { /* PC offline: keep the last lists */ }
+        } catch {
+            // PC offline: keep the model lists (so they're there when it returns) but mark ComfyUI not ready.
+            if !imageOptions.isEmpty, StoryLogic.boolVal(imageOptions["ok"]) {
+                var o = imageOptions
+                o["ok"] = false
+                imageOptions = o
+            }
+        }
     }
 
     var base: String {
@@ -154,11 +169,23 @@ final class ImageStore: ObservableObject {
         guard let req = request(path: "media/" + rel) else { return false }
         do {
             let (data, resp) = try await session.data(for: req)
-            guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
-                  data.count > 500, UIImage(data: data) != nil else { return false }
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return false }
+            // Validate + write off the main thread: CGImageSource creation doesn't decode pixels,
+            // unlike UIImage(data:), so syncing sprites/backgrounds won't hitch the UI.
+            let valid = await Task.detached(priority: .utility) { () -> Bool in
+                guard data.count > 500,
+                      let src = CGImageSourceCreateWithData(data as CFData, nil),
+                      CGImageSourceGetCount(src) > 0 else { return false }
+                return true
+            }.value
+            guard valid else { return false }
             let dest = Self.mediaDir.appendingPathComponent(rel)
-            try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: dest, options: .atomic)
+            do {
+                try await Task.detached(priority: .utility) {
+                    try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try data.write(to: dest, options: .atomic)
+                }.value
+            } catch { return false }
             version += 1
             return true
         } catch { return false }

@@ -464,7 +464,10 @@ final class StoryPlayer: ObservableObject {
         StoryLogic.pruneGuests(story: &updated, turns: ts)
         pruneGalleryForTurns(&updated)
         pruneMemoryForTurns(&updated)
-        updated["background_image"] = StoryLogic.str(ts.last?["bg_image"])
+        // Keep the current background if the beat we land on has no explicit bg_image of its own
+        // (matches server.py handle_undo: backgrounds are never removed by undo).
+        let undoneBg = StoryLogic.str(ts.last?["bg_image"])
+        updated["background_image"] = undoneBg.isEmpty ? StoryLogic.str(updated["background_image"]) : undoneBg
         updated["current_scene"] = StoryLogic.str(ts.last?["scene_name"])
         story = updated
         beat = ts.last
@@ -529,7 +532,7 @@ final class StoryPlayer: ObservableObject {
                 }
                 updated["turns"] = remaining
                 StoryLogic.applyArrival(story: &updated, turn: &turn)
-                if remaining.count >= 2, let prevTurn = remaining.dropLast().last, prevTurn["check_result"] is [String: Any] {
+                if let prevTurn = remaining.last, prevTurn["check_result"] is [String: Any] {
                     turn["check"] = [String: Any]()
                 }
                 StoryLogic.applyTurnFeatures(story: &updated, turn: &turn)
@@ -940,12 +943,18 @@ final class StoryPlayer: ObservableObject {
             if bt == nil || bt is NSNull { return true }
             return keptTS.contains(StoryLogic.str(bt))
         }
+        // Last kept beat's real timestamp bounds texts sent between beats (player/reply messages
+        // have ts but no turn_ts) — mirrors server.py handle_branch.
+        let cutoff = newTurns.compactMap { StoryLogic.intVal($0["ts"]) }.max() ?? now
         var phone = (new["phone"] as? [String: Any]) ?? ["messages": [Any]()]
         let allMsgs = (phone["messages"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
         phone["messages"] = allMsgs.filter { m in
             let tt = m["turn_ts"]
-            if tt == nil || tt is NSNull { return true }
-            return keptTS.contains(StoryLogic.str(tt))
+            if let tt, !(tt is NSNull) {
+                return keptTS.contains(StoryLogic.str(tt))
+            }
+            guard let ts = StoryLogic.intVal(m["ts"]) else { return false }
+            return ts <= cutoff
         }
         new["phone"] = phone
         StoryLogic.pruneGuests(story: &new, turns: newTurns)

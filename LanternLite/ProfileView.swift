@@ -56,6 +56,9 @@ struct ProfileView: View {
     @State private var passNew = ""
     @State private var passMsg = ""
     @State private var copiedMsg = ""
+    @State private var mediaBg = 0
+    @State private var mediaSprites = 0
+    @State private var mediaOrphanBytes: Int64 = 0
     @State private var exportURL: URL?
     @State private var ioLoaded = false
 
@@ -128,6 +131,7 @@ struct ProfileView: View {
                 Task {
                     await images.fetchImageOptions()
                     await fetchAbout()
+                    refreshMediaStats()
                 }
             }
         }
@@ -1178,33 +1182,69 @@ struct ProfileView: View {
 
     // MARK: Data & stats (screenshot 5)
 
-    private func mediaStats() -> (bg: Int, sprites: Int, bytes: Int64) {
+    /// Counts cached media and finds orphan files (same keep-set as clearMediaCache), so the
+    /// "Clean up unused images" figure matches what cleanup will actually free.
+    private func scanMedia() -> (bg: Int, sprites: Int, orphanBytes: Int64, orphans: [URL]) {
         let fm = FileManager.default
-        var bg = 0, sprites = 0
-        var bytes: Int64 = 0
-        if let en = fm.enumerator(at: ImageStore.mediaDir, includingPropertiesForKeys: [.fileSizeKey]) {
-            for case let u as URL in en {
-                guard let sz = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) else { continue }
-                bytes += Int64(sz)
-                let rel = u.path.replacingOccurrences(of: ImageStore.mediaDir.path, with: "")
-                if rel.hasPrefix("/characters/") { sprites += 1 } else if !rel.hasPrefix("/covers/") && u.pathExtension.lowercased() != "json" { bg += 1 }
+        let rootURL = ImageStore.mediaDir
+        let rootPath = rootURL.standardizedFileURL.path
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        var keep = Set<String>()
+        func protect(_ obj: Any) {
+            for ref in LibraryStore.allMediaRefs(in: obj) {
+                guard let url = LibraryStore.localMediaURL(ref) else { continue }
+                let path = url.standardizedFileURL.path
+                if path.hasPrefix(prefix) { keep.insert(String(path.dropFirst(prefix.count))) }
             }
         }
-        let beats = library.stories.reduce(0) { $0 + ($1.turns ?? 0) }
-        _ = beats
-        return (bg, sprites, bytes)
+        if let files = try? fm.contentsOfDirectory(at: LibraryStore.storiesDir, includingPropertiesForKeys: nil) {
+            for u in files where u.pathExtension.lowercased() == "json" {
+                if let d = try? Data(contentsOf: u),
+                   let obj = try? JSONSerialization.jsonObject(with: d) { protect(obj) }
+            }
+        }
+        var localRaw: Any = [String: Any]()
+        if let d = try? Data(contentsOf: LibraryStore.localIntrosURL),
+           let j = try? JSONSerialization.jsonObject(with: d) { localRaw = j }
+        protect(library.introsRaw as Any)
+        protect(localRaw)
+        var bg = 0, sprites = 0
+        var orphanBytes: Int64 = 0
+        var orphans: [URL] = []
+        if let en = fm.enumerator(at: rootURL, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) {
+            for case let u as URL in en {
+                guard (try? u.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+                let path = u.standardizedFileURL.path
+                guard path.hasPrefix(prefix) else { continue }
+                let rel = String(path.dropFirst(prefix.count))
+                let isCover = rel.hasPrefix("covers/")
+                let isChar = rel.hasPrefix("characters/")
+                let isJSON = u.pathExtension.lowercased() == "json"
+                if isChar { sprites += 1 } else if !isCover && !isJSON { bg += 1 }
+                if isCover || isChar || keep.contains(rel) { continue }
+                orphanBytes += Int64((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                orphans.append(u)
+            }
+        }
+        return (bg, sprites, orphanBytes, orphans)
+    }
+
+    private func refreshMediaStats() {
+        let s = scanMedia()
+        mediaBg = s.bg
+        mediaSprites = s.sprites
+        mediaOrphanBytes = s.orphanBytes
     }
 
     private var dataPanel: some View {
-        let st = mediaStats()
         let beats = library.stories.reduce(0) { $0 + ($1.turns ?? 0) }
         let urlStr = images.base.isEmpty ? "http://192.168.1.186:7777" : images.base
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 statTile("\(library.stories.count)", "STORIES")
                 statTile("\(beats)", "BEATS PLAYED")
-                statTile("\(st.bg)", "BACKGROUNDS")
-                statTile("\(st.sprites)", "SPRITES")
+                statTile("\(mediaBg)", "BACKGROUNDS")
+                statTile("\(mediaSprites)", "SPRITES")
             }
             HStack(spacing: 8) {
                 Button {
@@ -1225,7 +1265,7 @@ struct ProfileView: View {
                 Button {
                     showClearConfirm = true
                 } label: {
-                    Text(String(format: "Clean up unused images (%.1f MB)", Double(st.bytes) / 1_048_576.0))
+                    Text(String(format: "Clean up unused images (%.1f MB)", Double(mediaOrphanBytes) / 1_048_576.0))
                         .font(.caption.weight(.semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(Capsule().fill(.white.opacity(0.1)))
@@ -1248,6 +1288,10 @@ struct ProfileView: View {
                     Button {
                         UIPasteboard.general.string = urlStr
                         copiedMsg = "Copied"
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 1_500_000_000)
+                            if copiedMsg == "Copied" { copiedMsg = "" }
+                        }
                     } label: {
                         Text("Copy").font(.caption.weight(.semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -1255,6 +1299,7 @@ struct ProfileView: View {
                     }
                     .buttonStyle(.plain)
                 }
+                if !copiedMsg.isEmpty { Text(copiedMsg).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
             }
             .padding(10)
             .innerCard(radius: 12)
@@ -1316,7 +1361,6 @@ struct ProfileView: View {
                     .buttonStyle(.plain)
                 }
                 if !passMsg.isEmpty { Text(passMsg).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
-                if !copiedMsg.isEmpty { Text(copiedMsg).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
             }
             .padding(10)
             .innerCard(radius: 12)
@@ -1350,41 +1394,10 @@ struct ProfileView: View {
     /// including event-cuts and on-device art. Covers, character sprites and all directories stay.
     private func clearMediaCache() {
         let fm = FileManager.default
-        let rootURL = ImageStore.mediaDir
-        let rootPath = rootURL.standardizedFileURL.path
-        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        var keep = Set<String>()
-        func protect(_ obj: Any) {
-            for ref in LibraryStore.allMediaRefs(in: obj) {
-                guard let url = LibraryStore.localMediaURL(ref) else { continue }
-                let path = url.standardizedFileURL.path
-                if path.hasPrefix(prefix) { keep.insert(String(path.dropFirst(prefix.count))) }
-            }
-        }
-        if let files = try? fm.contentsOfDirectory(at: LibraryStore.storiesDir, includingPropertiesForKeys: nil) {
-            for u in files where u.pathExtension.lowercased() == "json" {
-                if let d = try? Data(contentsOf: u),
-                   let obj = try? JSONSerialization.jsonObject(with: d) { protect(obj) }
-            }
-        }
-        var localRaw: Any = [String: Any]()
-        if let d = try? Data(contentsOf: LibraryStore.localIntrosURL),
-           let j = try? JSONSerialization.jsonObject(with: d) { localRaw = j }
-        protect(library.introsRaw as Any)
-        protect(localRaw)
         // Only remove orphan regular files; never remove directories (eventcuts/ondevice stay)
         // and never touch covers or character sprites.
-        if let en = fm.enumerator(at: rootURL, includingPropertiesForKeys: [.isRegularFileKey]) {
-            for case let u as URL in en {
-                guard (try? u.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
-                let path = u.standardizedFileURL.path
-                guard path.hasPrefix(prefix) else { continue }
-                let rel = String(path.dropFirst(prefix.count))
-                if rel.hasPrefix("covers/") || rel.hasPrefix("characters/") { continue }
-                if keep.contains(rel) { continue }
-                try? fm.removeItem(at: u)
-            }
-        }
+        for u in scanMedia().orphans { try? fm.removeItem(at: u) }
+        refreshMediaStats()
         images.version += 1
     }
 
@@ -1401,16 +1414,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 4.43" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 4.44" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.43 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.44 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.43")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.44")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1575,13 +1588,17 @@ struct ProfileView: View {
         storyColors = true
         bgMotion = true
         liquidGlass = true
+        selUnet = ""
+        selClip = ""
+        selVae = ""
         textEngine = "phone"
         playerName = "Traveler"
         pronouns = ""
         avatar = "\u{1F98A}"
-        syncActivePersona()
         charName = playerName
         charPronouns = pronouns
+        charDesc = ""
+        syncActivePersona()
     }
 }
 

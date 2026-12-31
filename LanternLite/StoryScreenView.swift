@@ -469,9 +469,9 @@ struct StoryScreenView: View {
         guard readAloud, histIndex == nil, let b = player.beat else { return }
         let token = liveBeatToken
         guard spokenToken != token else { return }
-        spokenToken = token
         let text = speechText(for: b)
         guard !text.isEmpty else { return }
+        spokenToken = token
         speaker.speak(text)
     }
     /// After a new beat with an event-cut description, ask the PC to paint it (once per beat).
@@ -629,6 +629,18 @@ struct StoryScreenView: View {
             maybeAutoMemory()
         }
         .onChange(of: stageKey) { _, _ in playStageIn() }
+        .onChange(of: player.storyID) { oldID, newID in
+            // Branching keeps the same StoryScreenView alive: drop transient UI from the old story.
+            guard !newID.isEmpty, newID != oldID else { return }
+            actionText = ""
+            pendingTyped = nil
+            histIndex = nil
+            bubblePage = 0
+            quickExpanded = false
+            spokenToken = ""
+            cutCheckedToken = ""
+            loadPhoneSeen()
+        }
         .onChange(of: player.beatSeq) { _, _ in
             if histIndex != nil { histIndex = nil }
             bubblePage = 0
@@ -1733,7 +1745,7 @@ struct StoryScreenView: View {
                                                                  sceneTag: tag, tier: "auto", styleID: styleID)
             guard player.storyID == sid else { return }
             if let res {
-                player.setBackgroundImage(res.url, turnTS: ts, renderTier: res.tier)
+                player.setBackgroundImage(res.url, turnTS: ts, fromDirector: true, renderTier: res.tier)
                 player.setBackgroundPrompt(prompt, turnTS: ts)
                 flashRepaintCard(res.tier == "advanced" ? "High-detail background ready." : "Background updated.", seq: seq)
             } else {
@@ -3328,7 +3340,6 @@ struct StorySettingsView: View {
                         }
                         section("INPUT") {
                             toggleRow("AI input assist (model rephrases your typed line)", isOn: $assist)
-                                .onChange(of: assist) { _, v in player.setInputAssist(v) }
                         }
                         section("EXPORT") {
                             exportButton("Export reading copy (.html)", icon: "doc.richtext", fmt: "html")
@@ -3359,6 +3370,7 @@ struct StorySettingsView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Button {
+                            player.setInputAssist(assist)
                             player.updateMeta(title: title, description: desc, features: ["dice": dice, "phone": phone, "status": status])
                             // Keep the sheet open when the title was rejected (e.g. empty) so edits aren't lost.
                             if player.error == nil { dismiss() }

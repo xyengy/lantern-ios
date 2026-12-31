@@ -292,9 +292,18 @@ struct LibraryView: View {
     }
 
     private func panelBg() -> some View {
-        // PC `.start-acc`: frosted blur over the backdrop, neutral dark glass (no accent tint).
-        GlassSurface(radius: 20, tintOpacity: 0.30, border: Color.white.opacity(0.10),
-                     shadowOpacity: 0.24, shadowRadius: 18, shadowY: 10, topHighlight: true)
+        // PC `.start-acc`: a light frosted veil over the backdrop. A live blur material desaturates
+        // and darkens the colour underneath, so use clear translucent white glass instead: the
+        // backdrop's hue stays the same and only lifts slightly in brightness.
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return ZStack {
+            shape.fill(Color.white.opacity(0.06))
+            shape.fill(LinearGradient(colors: [Color.white.opacity(0.06), Color.clear],
+                                      startPoint: .top, endPoint: .center))
+        }
+        .overlay(shape.strokeBorder(Color.white.opacity(0.13), lineWidth: 1))
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 10)
     }
 
     private var choosePanel: some View {

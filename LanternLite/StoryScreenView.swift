@@ -1100,9 +1100,8 @@ struct StoryScreenView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .highPriorityGesture(TapGesture().onEnded {
-                        // Tap = forward only (never backwards); the bubble arrows handle both ways.
-                        if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
-                        else if viewingHistory { stepHistory(1) }
+                        // Tap = forward only (never backwards); the arrows handle both ways.
+                        handleBubbleTap(page: page, pageCount: pageCount, live: live)
                     })
                 if pageCount > 1 || player.turns.count > 1 {
                     Spacer(minLength: 0)
@@ -1153,6 +1152,10 @@ struct StoryScreenView: View {
             // never tiny); the extra room above the page arrows keeps them pinned to the bottom.
             .frame(height: bubbleBoxHeight, alignment: .topLeading)
             .clipped()
+            // Empty area of the fixed-height bubble is tappable too (text has its own gesture).
+            .background(Color.clear.contentShape(Rectangle()).onTapGesture {
+                handleBubbleTap(page: page, pageCount: pageCount, live: live)
+            })
             .background(DialogueGlassBackground(boxOpacity: boxOpacity))
             // New beat or next bubble page: glide up softly. No opacity/scale pop here because fading
             // a live Material makes the glass flash; a tiny lift keeps the backdrop stable and smooth.
@@ -1171,6 +1174,20 @@ struct StoryScreenView: View {
         let dialog = chunkText(beat["dialogue"] as? String, lines: 3, charsPerLine: 36)
         var pages: [(say: String?, narration: String?, dialogue: String?)] = []
         for s in say { pages.append((say: s, narration: nil, dialogue: nil)) }
+        let narrRaw = (beat["narration"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let dialogRaw = (beat["dialogue"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // If the whole narration + reply fits in the fixed bubble, keep it on one page instead of
+        // splitting just because an old line-count estimate was conservative.
+        let scale = 16.0 / Double(max(12, bodyPoint))
+        let estNarrLines = Double(narrRaw.count) * scale / 46.0
+        let estDialogueLines = Double(dialogRaw.count) * scale / 42.0
+        if !narrRaw.isEmpty || !dialogRaw.isEmpty,
+           estNarrLines + estDialogueLines <= 5.0 {
+            pages.append((say: nil,
+                          narration: narrRaw.isEmpty ? nil : narrRaw,
+                          dialogue: dialogRaw.isEmpty ? nil : dialogRaw))
+            return pages
+        }
         if !narr.isEmpty {
             for n in narr.dropLast() { pages.append((say: nil, narration: n, dialogue: nil)) }
             pages.append((say: nil, narration: narr.last, dialogue: dialog.first))
@@ -1330,10 +1347,23 @@ struct StoryScreenView: View {
             .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
     }
 
-    /// Fixed height for the whole text bubble (including its arrows): about 250pt at the default
+    /// Fixed height for the whole text bubble (including its arrows): about 207pt at the default
     /// font, scaling with the reader font, so the box is always the same size and leaves the scene
     /// and character visible.
-    private var bubbleBoxHeight: CGFloat { 150 + bodyPoint * 6.5 }
+    private var bubbleBoxHeight: CGFloat { 135 + bodyPoint * 4.5 }
+
+    /// Tap on the chat bubble: next page first, then the next older beat when browsing history.
+    /// On the live latest beat (single page or last page) it advances the story like Continue.
+    private func handleBubbleTap(page: Int, pageCount: Int, live: Bool) {
+        if page < pageCount - 1 {
+            withoutAnimation { bubblePage = page + 1 }
+        } else if viewingHistory {
+            stepHistory(1)
+        } else if live, !busyNow, !hasPending, trimmedInput.isEmpty, player.beat != nil {
+            inputFocused = false
+            player.sendAction("", using: runner, isContinue: true)
+        }
+    }
 
     /// Split a long text into bubble-sized pages (conservative width estimate for the current
     /// text size). Breaks prefer a sentence end in the second half, then a clause end later on,

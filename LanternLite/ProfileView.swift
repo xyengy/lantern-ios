@@ -42,6 +42,7 @@ struct ProfileView: View {
     @AppStorage("lantern.selectedVae") private var selVae = ""
 
     @State private var openTile = ""
+    @State private var profileContentHeight: CGFloat = 420
     @State private var showResetConfirm = false
     @State private var engineMsg = ""
     @State private var showClearConfirm = false
@@ -108,15 +109,16 @@ struct ProfileView: View {
         // springs up from 94%. The blur is a UIKit UIVisualEffectView that fades itself with
         // UIKit alpha animation - SwiftUI materials inside a fading group lose their backdrop and
         // snap to grey, which is what made this look glitchy before.
-        ZStack {
-            ProfileDialogBackdrop(shown: backdropOn)
-                .ignoresSafeArea()
-            dialogCard
-                .padding(.horizontal, 10)
-                .padding(.top, 6)
-                .padding(.bottom, 8)
-                .scaleEffect(cardIn ? 1 : 0.94)
-                .opacity(cardIn ? 1 : 0)
+        GeometryReader { geo in
+            ZStack {
+                ProfileDialogBackdrop(shown: backdropOn)
+                    .ignoresSafeArea()
+                dialogCard(maxScrollHeight: max(240, geo.size.height * 0.64))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 26)
+                    .scaleEffect(cardIn ? 1 : 0.94)
+                    .opacity(cardIn ? 1 : 0)
+            }
         }
         .preferredColorScheme(.dark)
         .onAppear {
@@ -154,7 +156,7 @@ struct ProfileView: View {
 
     // MARK: Dialog card (PC `.modal-card`: dark glass, rounded, hairline border, deep shadow)
 
-    private var dialogCard: some View {
+    private func dialogCard(maxScrollHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
             HStack {
                 Text("Your profile").font(.title3.weight(.bold)).foregroundStyle(.white)
@@ -181,11 +183,18 @@ struct ProfileView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.bottom, 12)
+                    .background(GeometryReader { proxy in
+                        Color.clear.preference(key: ProfileContentHeightKey.self, value: proxy.size.height)
+                    })
                     .dismissKeyboardOnTap()
                     .noImplicitAnimations()
                 }
+                .frame(height: min(max(profileContentHeight, 120), maxScrollHeight))
                 .scrollDismissesKeyboard(.immediately)
                 .noImplicitAnimations()
+                .onPreferenceChange(ProfileContentHeightKey.self) { h in
+                    if abs(h - profileContentHeight) > 0.5 { profileContentHeight = h }
+                }
                 .onAppear { uitestOpenProfileTile(proxy) }
             }
 
@@ -288,11 +297,13 @@ struct ProfileView: View {
                 Button {
                     avatar = ""
                 } label: {
-                    Text("Use initial").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                    Text("Use initial").font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(avatar == "photo" ? 1 : 0.35))
                         .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(Capsule().fill(.white.opacity(0.09)))
+                        .background(Capsule().fill(.white.opacity(avatar == "photo" ? 0.09 : 0.04)))
                 }
                 .buttonStyle(.plain)
+                .disabled(avatar != "photo")
             }
         }
         .padding(12)
@@ -1639,6 +1650,11 @@ struct RainbowSlider: View {
     }
 }
 
+private struct ProfileContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 /// PC `.modal-backdrop`: the page behind the profile dialog stays visible through a heavy blur +
 /// dim. The blur itself is a UIKit `UIVisualEffectView` (fades with `UIView.animate` alpha);
 /// `-lantern.uitest` swaps it for solid dark glass so snapshots stay fast and deterministic.
@@ -1652,8 +1668,8 @@ private struct ProfileDialogBackdrop: View {
             } else {
                 BlurBackdrop(shown: shown)
             }
-            glassDark.opacity((flat ? 0.72 : 0.46) * (shown ? 1 : 0))
-            LinearGradient(colors: [Color.black.opacity(0.10), Color.black.opacity(0.32)],
+            glassDark.opacity((flat ? 0.72 : 0.24) * (shown ? 1 : 0))
+            LinearGradient(colors: [Color.black.opacity(0.05), Color.black.opacity(0.22)],
                            startPoint: .top, endPoint: .bottom)
                 .opacity(shown ? 1 : 0)
         }
@@ -1667,7 +1683,7 @@ private struct ProfileDialogBackdrop: View {
 private struct BlurBackdrop: UIViewRepresentable {
     var shown: Bool
     func makeUIView(context: Context) -> UIVisualEffectView {
-        let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterialDark))
+        let v = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
         v.alpha = 0
         v.isUserInteractionEnabled = false
         return v

@@ -191,8 +191,12 @@ struct StoryScreenView: View {
         guard autoCharacters, let beat = player.beat else { return StageArt() }
         _ = images.version
         let mood = storyString(beat["mood"]).isEmpty ? "calm" : storyString(beat["mood"])
-        let leadImgs = leadMoodImages()
-        let leadRef = stageRef(leadImgs, base: storyString(player.story["character_image"]), mood: mood)
+        // The lead's character sprite is locked to the story's original base image. Mood and
+        // story outfit changes must never silently swap it for another painted picture.
+        let baseRef = storyString(player.story["character_image"])
+        let leadRef = baseRef.isEmpty
+            ? stageRef(leadMoodImages(), base: "", mood: mood)
+            : baseRef
         let lead = ImageStore.uiImage(ref: leadRef, maxPixel: 900)
         // PC `syncGuestStage`: the guest speaking, or whoever just walked in on this beat.
         let speaker = storyString(beat["speaker"]).lowercased()
@@ -613,7 +617,8 @@ struct StoryScreenView: View {
             director.refresh(player: player, beat: player.beat,
                              allowBackground: autoBackgrounds, allowCharacter: autoCharacters)
         }
-        .task(id: outfitPaintKey) { await ensureOutfitPainted() }
+        // Auto outfit repainting is intentionally disabled: it changed the character's image
+        // without the player asking. Manual repaints in the character panel still work.
         .onAppear {
             playStageIn()
             loadPhoneSeen()
@@ -1101,7 +1106,7 @@ struct StoryScreenView: View {
                     .contentShape(Rectangle())
                     .highPriorityGesture(TapGesture().onEnded {
                         // Tap = forward only (never backwards); the arrows handle both ways.
-                        handleBubbleTap(page: page, pageCount: pageCount, live: histIndex == nil)
+                        handleBubbleTap(page: page, pageCount: pageCount)
                     })
                 if pageCount > 1 || player.turns.count > 1 {
                     Spacer(minLength: 0)
@@ -1154,7 +1159,7 @@ struct StoryScreenView: View {
             .clipped()
             // Empty area of the fixed-height bubble is tappable too (text has its own gesture).
             .background(Color.clear.contentShape(Rectangle()).onTapGesture {
-                handleBubbleTap(page: page, pageCount: pageCount, live: histIndex == nil)
+                handleBubbleTap(page: page, pageCount: pageCount)
             })
             .background(DialogueGlassBackground(boxOpacity: boxOpacity))
             // New beat or next bubble page: glide up softly. No opacity/scale pop here because fading
@@ -1353,15 +1358,12 @@ struct StoryScreenView: View {
     private var bubbleBoxHeight: CGFloat { 135 + bodyPoint * 4.5 }
 
     /// Tap on the chat bubble: next page first, then the next older beat when browsing history.
-    /// On the live latest beat (single page or last page) it advances the story like Continue.
-    private func handleBubbleTap(page: Int, pageCount: Int, live: Bool) {
+    /// It never writes/continues the story; only the Continue button does that.
+    private func handleBubbleTap(page: Int, pageCount: Int) {
         if page < pageCount - 1 {
             withoutAnimation { bubblePage = page + 1 }
         } else if viewingHistory {
             stepHistory(1)
-        } else if live, !busyNow, !hasPending, trimmedInput.isEmpty, player.beat != nil {
-            inputFocused = false
-            player.sendAction("", using: runner, isContinue: true)
         }
     }
 

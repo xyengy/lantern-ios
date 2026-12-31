@@ -220,7 +220,8 @@ final class LibraryStore: ObservableObject {
                     }
                 }
             } else {
-                d.set(av, forKey: "lantern.avatar")
+                // Emoji avatars were removed: any non-photo value falls back to the initial.
+                d.set("", forKey: "lantern.avatar")
             }
         }
         if let im = prof["imageModel"] as? [String: Any] {

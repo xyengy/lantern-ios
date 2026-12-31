@@ -315,14 +315,9 @@ struct StoryScreenView: View {
     }
     private var sceneName: String { sceneLabel(for: player.beat) }
     private var avatarText: String {
-        let a = UserDefaults.standard.string(forKey: "lantern.avatar") ?? ""
-        if a.isEmpty { return "\u{1F98A}" }
-        if a == "photo" {
-            // Same as the start screen: a photo avatar shows the player's initial in pills.
-            let n = (UserDefaults.standard.string(forKey: "lantern.playerName") ?? "D").trimmingCharacters(in: .whitespaces)
-            return n.isEmpty ? "D" : String(n.prefix(1)).uppercased()
-        }
-        return a
+        // Initial only: emoji avatars were removed; photos show the initial in pills.
+        let n = (UserDefaults.standard.string(forKey: "lantern.playerName") ?? "Traveler").trimmingCharacters(in: .whitespaces)
+        return n.isEmpty ? "T" : String(n.prefix(1)).uppercased()
     }
 
     // MARK: Zeta-style extras helpers (atmosphere, outfit paint, event cuts, recap, read-aloud)

@@ -32,7 +32,7 @@ struct StoryDetailView: View {
     @AppStorage("lantern.autoAdvancedBg") private var autoAdvancedBg = true
     @AppStorage("lantern.playerName") private var profileName = "Traveler"
     @AppStorage("lantern.pronouns") private var profilePronouns = ""
-    @AppStorage("lantern.avatar") private var profileAvatar = "\u{1F98A}"
+    @AppStorage("lantern.avatar") private var profileAvatar = ""
     @AppStorage("lantern.avatarFile") private var profileAvatarFile = "avatar.jpg"
 
     @State private var story: [String: Any] = [:]
@@ -533,9 +533,8 @@ struct StoryDetailView: View {
     }
 
     private var youAvatarText: String {
-        let a = profileAvatar.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !a.isEmpty && a != "photo" { return a }
-        return String(youName.prefix(1)).uppercased()
+        let n = youName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? "T" : String(n.prefix(1)).uppercased()
     }
 
     private var panelBg: some View {

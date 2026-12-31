@@ -36,7 +36,7 @@ struct ProfileView: View {
     @AppStorage("lantern.liquidGlass") var liquidGlass = true
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.pronouns") private var pronouns = ""
-    @AppStorage("lantern.avatar") private var avatar = "\u{1F98A}"
+    @AppStorage("lantern.avatar") private var avatar = ""
     @AppStorage("lantern.textEngine") private var textEngine = "phone"
     @AppStorage("lantern.selectedUnet") private var selUnet = ""
     @AppStorage("lantern.selectedClip") private var selClip = ""
@@ -74,7 +74,6 @@ struct ProfileView: View {
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private let swatches = ["#ff7a9c", "#f0a75a", "#9fd67a", "#5fd4c4", "#6ea8ff", "#a99bff"]
-    private let avatars = ["\u{1F98A}", "\u{1F431}", "\u{1F9D1}\u{200D}\u{1F3A4}", "\u{1F409}", "\u{1F319}", "\u{2B50}", "\u{1F3EE}", "\u{1F525}", "\u{1F43A}", "\u{1F3AD}", "\u{1F989}", "\u{1F9D9}", "\u{1F30A}", "\u{1F342}"]
     private let pronounOptions = ["", "she/her", "he/him", "they/them", "it/its"]
     private let personaPronounOptions = ["", "she/her", "he/him", "they/them", "it/its"]
     private let moods: [(id: String, label: String, color: Color)] = [
@@ -280,22 +279,6 @@ struct ProfileView: View {
                 .frame(width: 104)
             }
             Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-            Text("PROFILE PICTURE").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.5))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    ForEach(avatars, id: \.self) { a in
-                        Button {
-                            avatar = a
-                        } label: {
-                            Text(a).font(.footnote)
-                                .frame(width: 30, height: 30)
-                                .background(Circle().fill(.white.opacity(0.08)))
-                                .overlay(Circle().stroke(avatar == a ? accent : .clear, lineWidth: 2))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
             HStack(spacing: 8) {
                 PhotosPicker(selection: $profilePhotoItem, matching: .images) {
                     Text("Upload photo\u{2026}").font(.caption.weight(.semibold)).foregroundStyle(.white)
@@ -304,8 +287,7 @@ struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
                 Button {
-                    let t = playerName.trimmingCharacters(in: .whitespaces)
-                    avatar = t.isEmpty ? "T" : String(t.prefix(1)).uppercased()
+                    avatar = ""
                 } label: {
                     Text("Use initial").font(.caption.weight(.semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 12).padding(.vertical, 7)
@@ -334,8 +316,8 @@ struct ProfileView: View {
     }
 
     private var displayAvatar: String {
-        let a = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
-        return a.isEmpty || a == "photo" ? "D" : a
+        let n = playerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? "T" : String(n.prefix(1)).uppercased()
     }
 
     /// Unique stored filename per upload so ImageStore's path-keyed decode cache never serves the
@@ -1414,16 +1396,16 @@ struct ProfileView: View {
             HStack {
                 Text("Lantern").font(.headline.weight(.bold)).foregroundStyle(.white)
                 Spacer()
-                Text(a.isEmpty ? "Lite 4.44" : "v\(storyString(a["version"]))")
+                Text(a.isEmpty ? "Lite 4.45" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(.white.opacity(0.12)))
             }
             if a.isEmpty {
-                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.44 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
+                Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.45 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             } else {
-                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.44")
+                infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.45")
                 if let exeMtime {
                     infoRow("Desktop app", "Lantern.exe \u{00B7} \(String(format: "%.1f", Double(StoryLogic.intVal(exe["size"]) ?? 0) / 1_048_576.0)) MB \u{00B7} \(df.string(from: exeMtime))")
                 }
@@ -1512,7 +1494,7 @@ struct ProfileView: View {
             let s = "data:image/jpeg;base64," + d.base64EncodedString()
             return s.count <= 380_000 ? s : nil
         }
-        return avatar
+        return ""
     }
 
     private func personasPayload() -> [[String: Any]] {
@@ -1594,7 +1576,7 @@ struct ProfileView: View {
         textEngine = "phone"
         playerName = "Traveler"
         pronouns = ""
-        avatar = "\u{1F98A}"
+        avatar = ""
         charName = playerName
         charPronouns = pronouns
         charDesc = ""

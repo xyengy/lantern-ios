@@ -461,13 +461,9 @@ struct ContentView: View {
     }
 
     private var avatarEmoji: String {
-        let a = UserDefaults.standard.string(forKey: "lantern.avatar") ?? ""
-        if a.isEmpty { return "\u{1F98A}" }
-        if a == "photo" {
-            let n = (UserDefaults.standard.string(forKey: "lantern.playerName") ?? "D").trimmingCharacters(in: .whitespaces)
-            return n.isEmpty ? "D" : String(n.prefix(1)).uppercased()
-        }
-        return a
+        // Initial only (photos are shown on the profile/start cards, not in the compact pill).
+        let n = (UserDefaults.standard.string(forKey: "lantern.playerName") ?? "Traveler").trimmingCharacters(in: .whitespaces)
+        return n.isEmpty ? "T" : String(n.prefix(1)).uppercased()
     }
 
     // MARK: Step 1: get the model from the PC

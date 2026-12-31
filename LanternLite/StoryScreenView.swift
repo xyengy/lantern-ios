@@ -1132,6 +1132,9 @@ struct StoryScreenView: View {
         .frame(maxHeight: bubbleMaxHeight, alignment: .bottom)
         .clipped()
         .background(DialogueGlassBackground(boxOpacity: boxOpacity))
+        // New beat or next bubble page: pop/rise in like the PC's dialogue cards.
+        .beatEntrance(token: "box|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(page)",
+                      distance: 16, scale: 0.972, anchor: .bottom)
     }
 
     /// Page order matches the PC buildBeatPages flow: player spoken line first, then all narration
@@ -1173,7 +1176,8 @@ struct StoryScreenView: View {
                     .font(.caption).foregroundStyle(accent.opacity(0.95))
             }
             ForEach(say.indices, id: \.self) { i in
-                playerSayBubble(say[i], speed: speed)
+                playerSayBubble(say[i], speed: speed,
+                                token: "say|\(liveBeatToken)|\(histIndex ?? -1)|\(say[i])")
             }
             let sp = beat["speaker"] as? String ?? ""
             let hasNarration = !(narration ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1314,7 +1318,7 @@ struct StoryScreenView: View {
     }
 
     /// Player's own line: right-aligned accent glass bubble with the avatar + "YOU" chip (PC `player_say`).
-    private func playerSayBubble(_ say: String, speed: String) -> some View {
+    private func playerSayBubble(_ say: String, speed: String, token: String) -> some View {
         VStack(alignment: .trailing, spacing: 5) {
             HStack(spacing: 4) {
                 Text(avatarText).font(.caption2)
@@ -1340,6 +1344,7 @@ struct StoryScreenView: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 36)
+        .beatEntrance(token: token, distance: 4, dx: 18, scale: 0.92, delay: 0.05, anchor: .trailing)
     }
 
     /// Speaker name chip with the character's (or guest's) face avatar when art exists.
@@ -1354,6 +1359,8 @@ struct StoryScreenView: View {
                     .clipShape(Circle())
                     .overlay(Circle().strokeBorder(accent, lineWidth: 1.5))
                     .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 2)
+                    .beatEntrance(token: "face|\(sp)|\(liveBeatToken)|\(histIndex ?? -1)",
+                                  distance: 3, scale: 0.86, delay: 0.02, anchor: .center)
                     .accessibilityIdentifier("speaker-face")
             }
             Text(sp.uppercased()).font(.caption.weight(.bold)).tracking(0.5)

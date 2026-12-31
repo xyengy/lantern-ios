@@ -158,6 +158,53 @@ extension View {
     func appearRise(delay: Double = 0.0, distance: CGFloat = 10, scale: CGFloat = 0.985) -> some View {
         modifier(AppearRiseModifier(delay: delay, distance: distance, scale: scale))
     }
+
+    /// Replays a PC-style beat entrance (fade + slide + small scale) every time `token` changes.
+    func beatEntrance(token: String, distance: CGFloat = 14, dx: CGFloat = 0,
+                      scale: CGFloat = 0.97, delay: Double = 0,
+                      anchor: UnitPoint = .bottom) -> some View {
+        modifier(BeatEntranceModifier(token: token, distance: distance, dx: dx, scale: scale,
+                                      delay: delay, anchor: anchor))
+    }
+}
+
+/// Same motion as `appearRise`, but triggered by a changing beat/page token instead of onAppear,
+/// so each new story beat/page slides and pops into the iOS dialogue box just like the PC.
+struct BeatEntranceModifier: ViewModifier {
+    var token: String
+    var distance: CGFloat
+    var dx: CGFloat
+    var scale: CGFloat
+    var delay: Double
+    var anchor: UnitPoint
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(x: shown ? 0 : dx, y: shown ? 0 : distance)
+            .scaleEffect(shown ? 1 : scale, anchor: anchor)
+            .onAppear { play() }
+            .onChange(of: token) { _, _ in replay() }
+    }
+
+    private func play() {
+        guard !shown else { return }
+        if reduceMotion { shown = true; return }
+        DispatchQueue.main.async {
+            withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34).delay(delay)) { shown = true }
+        }
+    }
+
+    private func replay() {
+        if reduceMotion { shown = true; return }
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { shown = false }
+        DispatchQueue.main.async {
+            withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34).delay(delay)) { shown = true }
+        }
+    }
 }
 
 /// Round glass fill for icon buttons; re-evaluates when the Liquid Glass option is toggled.

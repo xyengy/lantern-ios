@@ -1723,7 +1723,7 @@ enum StoryLogic {
         let words = p.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
         if words.count < 8 { return false }
         let pn = sceneNorm(p), sn = sceneNorm(sceneName)
-        if !pn.isEmpty && !sn.isEmpty && (pn == sn || pn.contains(sn) || sn.contains(pn)) { return false }
+        if !pn.isEmpty && !sn.isEmpty && pn == sn { return false }
         return true
     }
 

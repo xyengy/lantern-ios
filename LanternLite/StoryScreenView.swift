@@ -1105,6 +1105,7 @@ struct StoryScreenView: View {
                         else if viewingHistory { stepHistory(1) }
                     })
                 if pageCount > 1 || player.turns.count > 1 {
+                    Spacer(minLength: 0)
                     // Compact 38x32 capsule arrows with a visible pill fill: bigger/easier to hit than
                     // the old bare 28x26 caption2 chevrons, but not the oversized 48x42 pills. Pressing
                     // only brightens the button instantly (no scale/fade animation) and the page swap
@@ -1148,7 +1149,9 @@ struct StoryScreenView: View {
             }
             .padding(.horizontal, 18).padding(.top, 24).padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(maxHeight: bubbleMaxHeight, alignment: .bottom)
+            // Fixed bubble height so every beat uses the same decent-size box (never full-screen,
+            // never tiny); the extra room above the page arrows keeps them pinned to the bottom.
+            .frame(height: bubbleBoxHeight, alignment: .topLeading)
             .clipped()
             .background(DialogueGlassBackground(boxOpacity: boxOpacity))
             // New beat or next bubble page: glide up softly. No opacity/scale pop here because fading
@@ -1327,9 +1330,10 @@ struct StoryScreenView: View {
             .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
     }
 
-    /// Hard ceiling for the whole text bubble (including its arrows): scales with the reader font
-    /// so the bubble can never climb higher than about this many points on screen.
-    private var bubbleMaxHeight: CGFloat { 150 + bodyPoint * 6.5 }
+    /// Fixed height for the whole text bubble (including its arrows): about 250pt at the default
+    /// font, scaling with the reader font, so the box is always the same size and leaves the scene
+    /// and character visible.
+    private var bubbleBoxHeight: CGFloat { 150 + bodyPoint * 6.5 }
 
     /// Split a long text into bubble-sized pages (conservative width estimate for the current
     /// text size). Breaks prefer a sentence end in the second half, then a clause end later on,
@@ -1476,34 +1480,27 @@ struct StoryScreenView: View {
         return max(1, bubblePages(for: beat).count)
     }
 
+    @ViewBuilder
     private var bottomBar: some View {
         let choices = (player.beat?["choices"] as? [String]) ?? []
         // Must be the SAME quote-normalised beat the bubble paginates (viewedBeat), not raw player.beat.
         let liveBeat = (histIndex == nil ? (viewedBeat ?? player.beat) : player.beat) ?? [:]
         let atLatestPage = histIndex == nil && bubblePage >= bubblePageCount(for: liveBeat) - 1
         let barHidden = viewingHistory || !atLatestPage
-        return VStack(spacing: 8) {
-            if barHidden {
-                // While reading earlier beats or earlier bubble pages of the latest beat the text
-                // bar is gone, but its layout space is kept so the chat bubble and text area stay
-                // exactly where they are. It reappears on the final bubble page of the latest beat.
-                if showChoices, !hasPending, !busyNow, !choices.isEmpty, player.beat?["choices"] is [String] {
-                    ideasRow(choices).hidden().accessibilityHidden(true).allowsHitTesting(false)
-                }
-                Color.clear
-                    .frame(height: 52)
-                    .padding(.horizontal, 10)
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
-            } else {
+        if barHidden {
+            // Reading earlier beats / earlier bubble pages of the latest beat: no composer, and
+            // no reserved gap either — the bubble drops down to the lower part of the screen.
+            EmptyView()
+        } else {
+            VStack(spacing: 8) {
                 if showChoices, !hasPending, !busyNow, !choices.isEmpty, let beat = player.beat,
                    beat["choices"] is [String] {
                     ideasRow(choices)
                 }
                 composerRow
             }
+            .padding(.bottom, 4)
         }
-        .padding(.bottom, 4)
     }
 
     private var composerRow: some View {

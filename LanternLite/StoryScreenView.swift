@@ -950,8 +950,11 @@ struct StoryScreenView: View {
                     choicesView(choices)
                 }
             }
-            beatActionsRow
-            boxView(beat, instant: !live)
+            ZStack(alignment: .topTrailing) {
+                boxView(beat, instant: !live)
+                beatActionsRow
+                    .offset(y: -28)
+            }
             if live && hasPending && !player.busy {
                 dicePanel
                 .padding(.top, 2)

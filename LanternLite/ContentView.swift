@@ -75,6 +75,8 @@ struct LanternBackdrop: View {
     /// PC `.bg-blobs`: floating blurred glows on the start screen (hidden in-game).
     var blobs: Bool = false
     var blobAccent: Color? = nil
+    /// Pause ambient blob motion while a sheet/modal is over the start page so blur + scrolling stay smooth.
+    var motion: Bool = true
     @AppStorage("lantern.bgMotion") private var bgMotion = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -135,7 +137,7 @@ struct LanternBackdrop: View {
                 RadialGradient(colors: [p.c, .clear], center: .topTrailing, startRadius: 10, endRadius: 480)
             }
             if blobs, mood != "gray", mood != "black" {
-                FloatingBlobs(enabled: bgMotion && !reduceMotion,
+                FloatingBlobs(enabled: bgMotion && motion && !reduceMotion,
                               accent: blobAccent ?? (storyPal?.0 ?? p.b))
             }
         }
@@ -310,7 +312,8 @@ struct ContentView: View {
     /// cross-fade / zoom it against the in-game screen.
     private var startScreen: some View {
         ZStack {
-            LanternBackdrop(mood: backdropMood, blobs: true, blobAccent: accent)
+            LanternBackdrop(mood: backdropMood, blobs: true, blobAccent: accent,
+                            motion: !(showProfile || showNewStory || detailTarget != nil))
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {

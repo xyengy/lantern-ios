@@ -444,5 +444,7 @@ struct FloatingBlobs: View {
             .fill(RadialGradient(colors: [color, color.opacity(0.55), color.opacity(0.18), .clear],
                                  center: .center, startRadius: size * 0.05, endRadius: size * 0.5))
             .frame(width: size, height: size)
+            // Rasterise each huge gradient once, then animate only the layer transform on the GPU.
+            .drawingGroup()
     }
 }

@@ -467,9 +467,6 @@ struct LibraryView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.09), lineWidth: 1))
         .overlay(alignment: .topLeading) { starterCardBadge(count) }
-        // Composite cover + scrim + labels first so the soft shadow is rasterised once.
-        .compositingGroup()
-        .shadow(color: .black.opacity(0.28), radius: 12, x: 0, y: 7)
     }
 
     @ViewBuilder

@@ -226,7 +226,7 @@ struct StoryDetailView: View {
 
     var body: some View {
         ZStack {
-            LanternBackdrop(mood: "dusk", palette: palette, blobs: true)
+            LanternBackdrop(mood: "dusk", palette: palette, blobs: true, motion: false)
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
                     ScrollView {

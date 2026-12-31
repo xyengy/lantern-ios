@@ -1169,7 +1169,7 @@ struct StoryScreenView: View {
     /// chunks in reading order, then the character's spoken dialogue (the last narration chunk shares
     /// a page with the first dialogue chunk when both exist). Never dialogue before narration.
     private func bubblePages(for beat: [String: Any]) -> [(say: String?, narration: String?, dialogue: String?)] {
-        let say = chunkText(beat["player_say"] as? String, lines: 2, charsPerLine: 32)
+        let say = chunkText(beat["player_say"] as? String, lines: 5, charsPerLine: 42)
         let narr = chunkText(beat["narration"] as? String, lines: 3, charsPerLine: 42)
         let dialog = chunkText(beat["dialogue"] as? String, lines: 3, charsPerLine: 36)
         var pages: [(say: String?, narration: String?, dialogue: String?)] = []
@@ -1418,22 +1418,17 @@ struct StoryScreenView: View {
 
     /// Player's own line: right-aligned accent glass bubble; the "You" tab sits above the chat bubble.
     private func playerSayBubble(_ say: String, speed: String, token: String) -> some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            RevealText(text: say, speed: speed, markdown: true)
-                .font(readerFont)
-                .foregroundStyle(.white.opacity(0.95))
-                .lineSpacing(4)
-                .lineLimit(4)
-                .truncationMode(.tail)
-                .padding(11)
-                .staticGlass(radius: 12, tint: accent, tintOpacity: 0.0,
-                             border: accent.opacity(0.32), shadowOpacity: 0.14,
-                             shadowRadius: 8, shadowY: 4, topHighlight: false)
-                .textSelection(.enabled)
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, 36)
-        .beatEntrance(token: token, distance: 4, dx: 14, scale: 0.96, delay: 0.06, anchor: .trailing)
+        // The player gets no separate inner capsule: their spoken line is plain bold white text
+        // inside the one main bubble, styled exactly like the character's dialogue.
+        RevealText(text: say, speed: speed, markdown: true)
+            .font(dialogueFont)
+            .foregroundStyle(.white)
+            .lineSpacing(4)
+            .lineLimit(6)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+            .beatEntrance(token: token, distance: 4, dx: 0, scale: 1, delay: 0.06, anchor: .leading)
     }
 
     // MARK: Dice panel

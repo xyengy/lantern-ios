@@ -33,7 +33,6 @@ struct ProfileView: View {
     @AppStorage("lantern.readAloud") private var readAloud = false
     @AppStorage("lantern.storyColors") private var storyColors = true
     @AppStorage("lantern.bgMotion") private var bgMotion = true
-    @AppStorage("lantern.liquidGlass") var liquidGlass = true
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.pronouns") private var pronouns = ""
     @AppStorage("lantern.avatar") private var avatar = ""
@@ -1004,7 +1003,6 @@ struct ProfileView: View {
                 }
             }
             toggleRow("Stories recolour the interface", "Each story sets its own accent & mood. Off = keep your theme", isOn: $storyColors)
-            toggleRow("Liquid Glass", "Live frosted blur behind the dialogue box, pills, buttons and dialogs. Off = flat tinted glass, the smoothest and lightest option", isOn: $liquidGlass)
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Text size").font(.caption2).foregroundStyle(.white.opacity(0.55))
@@ -1569,7 +1567,6 @@ struct ProfileView: View {
         AmbientSoundscape.shared.setStoryAmbient(false, weather: "", scene: "", location: "")
         storyColors = true
         bgMotion = true
-        liquidGlass = true
         selUnet = ""
         selClip = ""
         selVae = ""
@@ -1647,8 +1644,7 @@ struct RainbowSlider: View {
 /// `-lantern.uitest` swaps it for solid dark glass so snapshots stay fast and deterministic.
 private struct ProfileDialogBackdrop: View {
     var shown: Bool = true
-    @AppStorage("lantern.liquidGlass") var liquidGlass = true
-    private var flat: Bool { lanternUITestMode || !liquidGlass }
+    private var flat: Bool { lanternUITestMode }
     var body: some View {
         ZStack {
             if flat {

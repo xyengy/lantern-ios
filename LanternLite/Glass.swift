@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 import UIKit
 
 // MARK: - Liquid Glass kit
@@ -9,13 +9,11 @@ import UIKit
 let glassTint = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 34.0 / 255.0)
 let glassDark = Color(red: 30.0 / 255.0, green: 30.0 / 255.0, blue: 36.0 / 255.0)
 
-/// "Interface → Liquid Glass" option (default on). Off = flat tinted glass everywhere: no live
+/// "Interface â†’ Liquid Glass" option (default on). Off = flat tinted glass everywhere: no live
 /// UIVisualEffectView re-sampling the drifting background / floating blobs every frame, which is
 /// the biggest GPU cost on older phones and the smoothest option while scrolling.
 func lanternLiquidGlassOn() -> Bool {
-    if lanternUITestMode { return false }
-    if UserDefaults.standard.object(forKey: "lantern.liquidGlass") == nil { return true }
-    return UserDefaults.standard.bool(forKey: "lantern.liquidGlass")
+    !lanternUITestMode
 }
 
 /// Backdrop-blur material in the real app; solid dark glass under -lantern.uitest (live
@@ -26,9 +24,9 @@ func lanternMaterialStyle(liquidGlass: Bool = lanternLiquidGlassOn()) -> AnyShap
 }
 
 /// Blurred material + dark tint + hairline border + soft drop shadow (PC `.panel`, `.modal-card`,
-/// `.dialogue-box`, `.choice-btn` …). Uses SwiftUI materials so it really blurs the scene behind.
+/// `.dialogue-box`, `.choice-btn` â€¦). Uses SwiftUI materials so it really blurs the scene behind.
 struct GlassSurface: View {
-    @AppStorage("lantern.liquidGlass") var liquidGlass = true
+    var liquidGlass: Bool = true
     var radius: CGFloat = 20
     var tint: Color = glassTint
     var tintOpacity: Double = 0.44
@@ -57,7 +55,7 @@ struct GlassSurface: View {
 
 /// Capsule version for pills, chips and the composer.
 struct GlassCapsuleSurface: View {
-    @AppStorage("lantern.liquidGlass") var liquidGlass = true
+    var liquidGlass: Bool = true
     var tint: Color = glassTint
     var tintOpacity: Double = 0.42
     var border: Color = Color.white.opacity(0.10)
@@ -79,7 +77,7 @@ struct GlassCapsuleSurface: View {
 /// PC `.dialogue-box`: dark gradient at the profile's box opacity over a 30 px-style blur,
 /// 24 pt corners, deep shadow + 1 px inner top highlight.
 struct DialogueGlassBackground: View {
-    @AppStorage("lantern.liquidGlass") var liquidGlass = true
+    var liquidGlass: Bool = true
     var boxOpacity: Double = 0.78
     var body: some View {
         let op = min(0.95, max(0.15, boxOpacity))
@@ -164,7 +162,7 @@ extension View {
 
 /// Round glass fill for icon buttons; re-evaluates when the Liquid Glass option is toggled.
 struct GlassCircleFill: View {
-    @AppStorage("lantern.liquidGlass") var liquidGlass = true
+    var liquidGlass: Bool = true
     var tint: Color = glassTint
     var tintOpacity: Double = 0.44
     var border: Color = Color.white.opacity(0.10)
@@ -297,7 +295,7 @@ struct PressableButtonStyle: ButtonStyle {
 
 /// PC phone modal sheet: blurred dark material behind the cards (`rgba(30,30,36,.80)` + blur 50).
 struct GlassSheetBackdrop: View {
-    @AppStorage("lantern.liquidGlass") var liquidGlass = true
+    var liquidGlass: Bool = true
     var body: some View {
         ZStack {
             Rectangle().fill(lanternMaterialStyle(liquidGlass: liquidGlass))
@@ -320,8 +318,8 @@ extension View {
 // MARK: - Ambient motion (PC `.bg-img` drift + `.bg-blobs span` float)
 
 /// Slow ~48 s alternate drift of the painted background (PC `@keyframes drift`).
-/// Runs as a Core Animation transform (scale/offset only) on the render server — the old
-/// `TimelineView(.animation)` re-evaluated the SwiftUI body 20×/s, which made scrolling and every
+/// Runs as a Core Animation transform (scale/offset only) on the render server â€” the old
+/// `TimelineView(.animation)` re-evaluated the SwiftUI body 20Ã—/s, which made scrolling and every
 /// other animation feel laggy on device.
 struct DriftingImage: View {
     let image: UIImage

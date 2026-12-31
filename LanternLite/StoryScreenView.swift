@@ -1,7 +1,6 @@
 import SwiftUI
 import PhotosUI
 import UIKit
-import AVFoundation
 
 // MARK: - Story screen — visual port of the PC in-game screen (screenshot 4)
 
@@ -48,9 +47,8 @@ struct StoryScreenView: View {
     @State private var cutInflight: Set<String> = []
     @State private var memoryBusy = false
     @State private var bgRepaintBusy = false
-    @State private var spokenToken = ""
     @State private var cutCheckedToken = ""
-    @StateObject private var speaker = StorySpeaker()
+    @StateObject private var streamReveal = StreamRevealModel()
 
     @AppStorage("lantern.theme") private var theme = "glass"
     @AppStorage("lantern.mood") private var backdropMood = "dusk"
@@ -68,7 +66,6 @@ struct StoryScreenView: View {
     @AppStorage("lantern.storyColors") private var storyColors = true
     @AppStorage("lantern.quickChoices") private var quickChoices = false
     @AppStorage("lantern.weatherFx") private var weatherFx = true
-    @AppStorage("lantern.readAloud") private var readAloud = false
     @AppStorage("lantern.ambientAudio") private var ambientAudio = false
 
     private var accent: Color {
@@ -93,10 +90,24 @@ struct StoryScreenView: View {
         let dlg = storyString(p.dialogue)
         return !say.isEmpty && narr.isEmpty && dlg.isEmpty
     }
-    /// Beat on screen: the live beat, or the earlier turn picked with the ‹ › history arrows.
+    /// Partial beat while the model/PC is still writing: only the revealed prefix is shown so the
+    /// text types smoothly with no blinking cursor, matching the PC stream reveal.
+    private var liveStreamBeat: [String: Any]? {
+        guard histIndex == nil, runner.streamingActive else { return nil }
+        let targetN = runner.streamNarration
+        let targetD = runner.streamDialogue
+        guard !targetN.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+              !targetD.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let n = streamReveal.prefixNarr(targetN)
+        let d = streamReveal.prefixDial(targetD)
+        let sp = runner.streamSpeaker.isEmpty ? storyString(player.story["character_name"]) : runner.streamSpeaker
+        return ["narration": n, "speaker": sp, "dialogue": d, "choices": [String](), "_streaming": true]
+    }
+    /// Beat on screen: the streaming partial, the live beat, or the earlier turn picked with ‹ ›.
     private var viewedBeat: [String: Any]? {
         var b: [String: Any]?
-        if let i = histIndex, i >= 0, i < player.turns.count { b = player.turns[i] }
+        if let sb = liveStreamBeat { b = sb }
+        else if let i = histIndex, i >= 0, i < player.turns.count { b = player.turns[i] }
         else { b = player.beat }
         guard var beat = b else { return nil }
         // Quoted speech inside narration is moved to dialogue (duplicates of dialogue dropped), so
@@ -482,32 +493,8 @@ struct StoryScreenView: View {
         let cap = !desc.isEmpty ? desc : (!title.isEmpty ? title : storyString(t["event_cut"]))
         return (ref, cap)
     }
-    private func speechText(for beat: [String: Any]) -> String {
-        let narr = storyString(beat["narration"]).replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "*", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let dlg = storyString(beat["dialogue"]).trimmingCharacters(in: .whitespacesAndNewlines)
-        var who = storyString(beat["speaker"]).trimmingCharacters(in: .whitespacesAndNewlines)
-        if who.isEmpty { who = storyString(player.story["character_name"]).trimmingCharacters(in: .whitespacesAndNewlines) }
-        var parts: [String] = []
-        if !narr.isEmpty { parts.append(narr) }
-        if !dlg.isEmpty {
-            let lead = (who.isEmpty || who.lowercased() == "narrator") ? "" : who + " says: "
-            parts.append(lead + dlg)
-        }
-        return parts.joined(separator: ". ")
-    }
     /// Identifies the live beat for once-per-beat side effects (new turn, undo, open, load save).
     private var liveBeatToken: String { "\(player.beatSeq)|\(beatStamp)" }
-    /// Speak the newest live beat with the on-device voice (AVSpeechSynthesizer, no network).
-    private func speakBeatIfEnabled() {
-        guard readAloud, histIndex == nil, let b = player.beat else { return }
-        let token = liveBeatToken
-        guard spokenToken != token else { return }
-        let text = speechText(for: b)
-        guard !text.isEmpty else { return }
-        spokenToken = token
-        speaker.speak(text)
-    }
     /// After a new beat with an event-cut description, ask the PC to paint it (once per beat).
     /// Event cuts are independent of the background setting (mirrors the PC). The checked token is
     /// only burned when there is nothing to paint or after the cut lands, so a failed sync/request
@@ -662,7 +649,10 @@ struct StoryScreenView: View {
             playStageIn()
             loadPhoneSeen()
             announceScene(beatStamp)
-            speakBeatIfEnabled()
+            if runner.streamingActive {
+                streamReveal.reset()
+                streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
+            }
             ambientUpdate()
             maybePaintEventCut()
             maybeAutoMemory()
@@ -676,20 +666,28 @@ struct StoryScreenView: View {
             histIndex = nil
             bubblePage = 0
             quickExpanded = false
-            spokenToken = ""
             cutCheckedToken = ""
+            streamReveal.reset()
             loadPhoneSeen()
+        }
+        .onChange(of: runner.streamNarration) { _, _ in
+            streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
+        }
+        .onChange(of: runner.streamDialogue) { _, _ in
+            streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
+        }
+        .onChange(of: runner.streamingActive) { _, active in
+            if active {
+                streamReveal.reset()
+                streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
+            }
         }
         .onChange(of: player.beatSeq) { _, _ in
             if histIndex != nil { histIndex = nil }
             bubblePage = 0
             quickExpanded = false
-            speakBeatIfEnabled()
             maybePaintEventCut()
             maybeAutoMemory()
-        }
-        .onChange(of: readAloud) { _, on in
-            if !on { speaker.stop() }
         }
         .onChange(of: ambientAudio) { _, _ in ambientUpdate() }
         .onChange(of: histIndex) { _, _ in
@@ -704,7 +702,6 @@ struct StoryScreenView: View {
             maybeAutoMemory()
         }
         .onDisappear {
-            speaker.stop()
             // The PC soundscape only plays in-game: silence it when the story screen closes.
             ambientUpdate(forceOff: true)
         }
@@ -716,8 +713,6 @@ struct StoryScreenView: View {
             if histIndex != nil { histIndex = nil }
             bubblePage = 0
             quickExpanded = false
-            // A freshly written / undone / regenerated live beat (beatSeq only covers open + load save).
-            speakBeatIfEnabled()
             maybePaintEventCut()
             maybeAutoMemory()
         }
@@ -832,7 +827,6 @@ struct StoryScreenView: View {
     /// Leave the story with a zoom + fade (ContentView animates the start screen back in).
     private func closeStory() {
         inputFocused = false
-        speaker.stop()
         withAnimation(.easeInOut(duration: 0.36)) { inStory = false }
     }
 
@@ -1121,7 +1115,11 @@ struct StoryScreenView: View {
     }
 
     private func boxView(_ beat: [String: Any], instant: Bool = false) -> some View {
-        let speed = instant ? "instant" : textSpeed
+        let isStreaming = (beat["_streaming"] as? Bool) == true
+        let bts = StoryLogic.intVal(beat["ts"]) ?? -1
+        let pts = StoryLogic.intVal(player.beat?["ts"]) ?? -2
+        let alreadyStreamed = histIndex == nil && runner.didStreamTokens && bts > 0 && bts == pts
+        let speed = (instant || isStreaming || alreadyStreamed) ? "instant" : textSpeed
         let pages = bubblePages(for: beat)
         let pageCount = pages.count
         let page = min(max(0, bubblePage), pageCount - 1)
@@ -2668,24 +2666,88 @@ struct TimelineSheetView: View {
     }
 }
 
-/// Local on-device read-aloud (AVSpeechSynthesizer): no network, no external voices.
-final class StorySpeaker: ObservableObject {
-    private let synth = AVSpeechSynthesizer()
+/// Smooth 60 fps streaming reveal: follows the model's growing partial narration/dialogue and
+/// shows a prefix that catches up smoothly (no blinking caret, no token-size jumps).
+final class StreamRevealModel: ObservableObject {
+    @Published private(set) var shownNarr = 0
+    @Published private(set) var shownDial = 0
+    private var targetNarr = ""
+    private var targetDial = ""
+    private var task: Task<Void, Never>?
+    private var acc = 0.0
+    private var speed = 55.0
 
-    func speak(_ text: String) {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
-        let u = AVSpeechUtterance(string: String(t.prefix(1800)))
-        u.rate = AVSpeechUtteranceDefaultSpeechRate
-        u.pitchMultiplier = 1.0
-        u.volume = 1.0
-        if let v = AVSpeechSynthesisVoice(language: "en-US") { u.voice = v }
-        synth.speak(u)
+    func reset() {
+        task?.cancel()
+        task = nil
+        targetNarr = ""
+        targetDial = ""
+        shownNarr = 0
+        shownDial = 0
+        acc = 0
+        speed = baseCPS()
     }
 
-    func stop() {
-        if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
+    private func baseCPS() -> Double {
+        let sp = UserDefaults.standard.string(forKey: "lantern.textSpeed") ?? "normal"
+        if sp == "slow" { return 34 }
+        if sp == "fast" { return 75 }
+        return 55
+    }
+
+    func update(narr: String, dial: String) {
+        targetNarr = narr
+        targetDial = dial
+        shownNarr = min(shownNarr, narr.count)
+        shownDial = min(shownDial, dial.count)
+        if task == nil { start() }
+    }
+
+    func prefixNarr(_ target: String) -> String {
+        guard shownNarr < target.count else { return target }
+        return String(target.prefix(max(0, shownNarr)))
+    }
+
+    func prefixDial(_ target: String) -> String {
+        guard shownDial < target.count else { return target }
+        return String(target.prefix(max(0, shownDial)))
+    }
+
+    private func start() {
+        task?.cancel()
+        speed = baseCPS()
+        task = Task { @MainActor [weak self] in
+            var last = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 16_666_667)
+                guard let self, !Task.isCancelled else { return }
+                let now = Date()
+                let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
+                last = now
+                let remN = max(0, self.targetNarr.count - self.shownNarr)
+                let remD = max(0, self.targetDial.count - self.shownDial)
+                let rem = remN + remD
+                if rem <= 0 {
+                    self.acc = 0
+                    self.task = nil
+                    return
+                }
+                let wanted = self.baseCPS() + min(100.0, Double(rem) * 1.2)
+                self.speed += (wanted - self.speed) * (1 - exp(-dt / 0.14))
+                self.acc += dt * self.speed
+                let take = Int(self.acc)
+                if take >= 1 {
+                    self.acc -= Double(take)
+                    var left = take
+                    let kn = min(left, remN)
+                    if kn > 0 {
+                        self.shownNarr += kn
+                        left -= kn
+                    }
+                    if left > 0 { self.shownDial += min(left, remD) }
+                }
+            }
+        }
     }
 }
 
@@ -3032,11 +3094,21 @@ struct RevealText: View {
             }
             shown = 0
             let total = f.characters.count
-            let step = max(1, Int((charsPerSecond / 20.0).rounded()))
+            let cps = charsPerSecond
+            var acc = 0.0
+            var last = Date()
             while shown < total {
-                try? await Task.sleep(nanoseconds: 50_000_000)
+                try? await Task.sleep(nanoseconds: 16_666_667)
                 if Task.isCancelled { break }
-                shown = min(total, shown + step)
+                let now = Date()
+                let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
+                last = now
+                acc += dt * cps
+                let add = Int(acc)
+                if add >= 1 {
+                    acc -= Double(add)
+                    shown = min(total, shown + add)
+                }
             }
         }
     }
@@ -3162,11 +3234,21 @@ struct RevealAttributedText: View {
             }
             shown = 0
             let total = f.characters.count
-            let step = max(1, Int((charsPerSecond / 20.0).rounded()))
+            let cps = charsPerSecond
+            var acc = 0.0
+            var last = Date()
             while shown < total {
-                try? await Task.sleep(nanoseconds: 50_000_000)
+                try? await Task.sleep(nanoseconds: 16_666_667)
                 if Task.isCancelled { break }
-                shown = min(total, shown + step)
+                let now = Date()
+                let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
+                last = now
+                acc += dt * cps
+                let add = Int(acc)
+                if add >= 1 {
+                    acc -= Double(add)
+                    shown = min(total, shown + add)
+                }
             }
         }
     }

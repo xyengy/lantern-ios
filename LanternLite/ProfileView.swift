@@ -30,7 +30,6 @@ struct ProfileView: View {
     @AppStorage("lantern.quickChoices") private var quickChoices = false
     @AppStorage("lantern.weatherFx") private var weatherFx = true
     @AppStorage("lantern.ambientAudio") private var ambientAudio = false
-    @AppStorage("lantern.readAloud") private var readAloud = false
     @AppStorage("lantern.storyColors") private var storyColors = true
     @AppStorage("lantern.bgMotion") private var bgMotion = true
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
@@ -801,7 +800,6 @@ struct ProfileView: View {
                         AmbientSoundscape.shared.setStoryAmbient(false, weather: "", scene: "", location: "")
                     }
                 }
-            toggleRow("Read aloud", "Your device\u{2019}s local voice reads new dialogue and narration (fully offline)", isOn: $readAloud)
         }
     }
 
@@ -1550,7 +1548,6 @@ struct ProfileView: View {
         p["quickChoices"] = quickChoices
         p["weatherFx"] = weatherFx
         p["ambientAudio"] = ambientAudio
-        p["readAloud"] = readAloud
         p["storyColors"] = storyColors
         p["bgMotion"] = bgMotion
         p["imageModel"] = ["unet": selUnet, "clip": selClip, "vae": selVae]
@@ -1578,7 +1575,6 @@ struct ProfileView: View {
         quickChoices = false
         weatherFx = true
         ambientAudio = false
-        readAloud = false
         AmbientSoundscape.shared.setStoryAmbient(false, weather: "", scene: "", location: "")
         storyColors = true
         bgMotion = true

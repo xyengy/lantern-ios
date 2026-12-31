@@ -204,9 +204,74 @@ final class LlamaRunner: ObservableObject {
     @Published var stats = ""
     @Published var progress: Double = 0
     @Published var error: String?
+    // Live partial of the beat JSON while the model writes (PC stream or on-device tokens).
+    @Published var streamNarration = ""
+    @Published var streamDialogue = ""
+    @Published var streamSpeaker = ""
+    @Published var streamingActive = false
+    @Published var didStreamTokens = false
 
     private var engine: LlamaEngine?
     private var pendingPath: String?
+
+    private func resetStreamState() {
+        streamNarration = ""
+        streamDialogue = ""
+        streamSpeaker = ""
+        didStreamTokens = false
+        streamingActive = true
+    }
+
+    /// Best-effort value of a JSON string field while the beat JSON is still streaming.
+    private static func partialJSONString(_ raw: String, key: String) -> String {
+        let marker = "\"\(key)\""
+        guard let mr = raw.range(of: marker) else { return "" }
+        var i = mr.upperBound
+        while i < raw.endIndex, raw[i].isWhitespace { i = raw.index(after: i) }
+        guard i < raw.endIndex, raw[i] == ":" else { return "" }
+        i = raw.index(after: i)
+        while i < raw.endIndex, raw[i].isWhitespace { i = raw.index(after: i) }
+        guard i < raw.endIndex, raw[i] == "\"" else { return "" }
+        i = raw.index(after: i)
+        var out = ""
+        var esc = false
+        while i < raw.endIndex {
+            let ch = raw[i]
+            if esc {
+                switch ch {
+                case "n": out.append("\n")
+                case "t": out.append("\t")
+                case "r": out.append("\r")
+                case "\"": out.append("\"")
+                case "\\": out.append("\\")
+                case "/": out.append("/")
+                default: out.append(ch)
+                }
+                esc = false
+            } else if ch == "\\" {
+                esc = true
+            } else if ch == "\"" {
+                break
+            } else {
+                out.append(ch)
+            }
+            i = raw.index(after: i)
+        }
+        return out
+    }
+
+    private func updatePartial(from raw: String) {
+        let n = Self.partialJSONString(raw, key: "narration")
+        let d = Self.partialJSONString(raw, key: "dialogue")
+        let s = Self.partialJSONString(raw, key: "speaker")
+        if !n.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !d.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            didStreamTokens = true
+        }
+        if n != streamNarration { streamNarration = n }
+        if d != streamDialogue { streamDialogue = d }
+        if s != streamSpeaker { streamSpeaker = s }
+    }
 
     func load(path: String) {
         // A model switch tapped while the previous load is still running: queue it and start it
@@ -249,7 +314,8 @@ final class LlamaRunner: ObservableObject {
         }
     }
 
-    /// PC text engine: send the exact ChatML prompt to the PC's Lantern server over Wi-Fi.
+    /// PC text engine: send the exact ChatML prompt to the PC's Lantern server over Wi-Fi. The server
+    /// streams NDJSON partial narration/dialogue when it can (local PC Ollama), then a final done.
     private func pcGenerate(prompt: String, maxTokens: Int) async -> (text: String, tokens: Int, model: String, seconds: Double)? {
         let d = UserDefaults.standard
         var base = (d.string(forKey: "lantern.base") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -260,12 +326,44 @@ final class LlamaRunner: ObservableObject {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["prompt": prompt, "max_tokens": maxTokens])
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["prompt": prompt, "max_tokens": maxTokens, "stream": true])
         req.timeoutInterval = 150
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
-                  let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let (bytes, resp) = try await URLSession.shared.bytes(for: req)
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return nil }
+            let ct = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+            if ct.contains("ndjson") {
+                var final: [String: Any]?
+                for try await line in bytes.lines {
+                    guard let ld = line.data(using: .utf8),
+                          let ev = try? JSONSerialization.jsonObject(with: ld) as? [String: Any] else { continue }
+                    let type = ev["type"] as? String ?? ""
+                    if type == "partial" {
+                        let n = ev["narration"] as? String ?? ""
+                        let s = ev["speaker"] as? String ?? ""
+                        let dl = ev["dialogue"] as? String ?? ""
+                        if !n.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                            !dl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            self.didStreamTokens = true
+                        }
+                        if n != self.streamNarration { self.streamNarration = n }
+                        if s != self.streamSpeaker { self.streamSpeaker = s }
+                        if dl != self.streamDialogue { self.streamDialogue = dl }
+                    } else if type == "done" {
+                        final = ev
+                    } else if type == "error" {
+                        return nil
+                    }
+                }
+                guard let j = final, (j["ok"] as? Bool) == true, let text = j["text"] as? String, !text.isEmpty else { return nil }
+                let toks = (j["tokens"] as? NSNumber)?.intValue ?? 0
+                let secs = (j["seconds"] as? NSNumber)?.doubleValue ?? 0
+                let model = (j["model"] as? String) ?? "PC"
+                return (text, toks, model, secs)
+            }
+            var data = Data()
+            for try await b in bytes { data.append(b) }
+            guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   (j["ok"] as? Bool) == true, let text = j["text"] as? String, !text.isEmpty else { return nil }
             let toks = (j["tokens"] as? NSNumber)?.intValue ?? 0
             let secs = (j["seconds"] as? NSNumber)?.doubleValue ?? 0
@@ -292,11 +390,13 @@ final class LlamaRunner: ObservableObject {
             output = ""
             progress = 0.05
             error = nil
+            resetStreamState()
             stats = "Writing on your PC over Wi-Fi\u{2026}"
             let started = Date()
             Task { @MainActor in
                 if let r = await self.pcGenerate(prompt: prompt, maxTokens: maxTokens) {
                     self.generating = false
+                    self.streamingActive = false
                     self.progress = 1.0
                     self.output = r.text
                     let wall = Date().timeIntervalSince(started)
@@ -306,9 +406,15 @@ final class LlamaRunner: ObservableObject {
                 }
                 if let engine = self.engine, self.loaded {
                     self.stats = "PC not reachable \u{2014} using this phone"
+                    self.streamNarration = ""
+                    self.streamDialogue = ""
+                    self.streamSpeaker = ""
+                    self.didStreamTokens = false
+                    self.streamingActive = true
                     self.generateLocal(engine: engine, prompt: prompt, maxTokens: maxTokens, completion: completion)
                 } else {
                     self.generating = false
+                    self.streamingActive = false
                     self.error = "Couldn't reach your PC and no phone model is loaded. Check the Wi-Fi, or pick \u{201C}Auto \u{2014} this phone\u{201D} in Profile \u{2192} AI Settings."
                     completion?("", 0, Date().timeIntervalSince(started))
                 }
@@ -323,6 +429,7 @@ final class LlamaRunner: ObservableObject {
         generating = true
         output = ""
         progress = 0
+        resetStreamState()
         generateLocal(engine: engine, prompt: prompt, maxTokens: maxTokens, completion: completion)
     }
 
@@ -336,14 +443,19 @@ final class LlamaRunner: ObservableObject {
             let result = await engine.generate(prompt: prompt, maxTokens: maxTokens, onProgress: { p in
                 Task { @MainActor in self.progress = p }
             }) { piece in
-                Task { @MainActor in self.output += piece }
+                Task { @MainActor in
+                    self.output += piece
+                    self.updatePartial(from: self.output)
+                }
             }
             let wall = Date().timeIntervalSince(started)
             let tps = result.seconds > 0 ? Double(result.tokens) / result.seconds : 0
             await MainActor.run {
                 self.generating = false
+                self.streamingActive = false
                 self.progress = 1.0
                 self.output = result.text
+                self.updatePartial(from: result.text)
                 self.stats = String(format: "%d tokens \u{00B7} %.1f tok/s \u{00B7} %.1f s", result.tokens, tps, wall)
                 completion?(result.text, result.tokens, result.seconds)
             }

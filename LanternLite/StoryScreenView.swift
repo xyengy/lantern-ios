@@ -1620,36 +1620,25 @@ struct StoryScreenView: View {
                 .buttonStyle(PressableButtonStyle(scale: 0.94))
                 .accessibilityLabel("Wrap in asterisks")
                 .accessibilityIdentifier("story-italic")
-                if trimmedInput.isEmpty {
-                    Button {
+                // One send/continue button that never changes shape when you type: the same
+                // arrow-up circle sends typed text, or continues the story when the field is empty.
+                let empty = trimmedInput.isEmpty
+                let disabled = busyNow || hasPending || (empty && player.beat == nil)
+                Button {
+                    if empty {
                         inputFocused = false
                         player.sendAction("", using: runner, isContinue: true)
-                    } label: {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
-                            .offset(x: 1)
-                            .frame(width: 36, height: 36)
-                            .background(Circle().fill(accent))
-                            .shadow(color: accent.opacity(0.3), radius: 8, x: 0, y: 4)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(PressableButtonStyle(scale: 0.94))
-                    .disabled(busyNow || player.beat == nil || hasPending)
-                    .opacity((busyNow || player.beat == nil || hasPending) ? 0.45 : 1)
-                    .accessibilityLabel("Continue")
-                    .accessibilityIdentifier("story-continue")
-                } else {
-                    Button {
+                    } else {
                         sendTyped()
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(accent)
                     }
-                    .buttonStyle(PressableButtonStyle())
-                    .disabled(busyNow || hasPending)
-                    .opacity((busyNow || hasPending) ? 0.4 : 1)
-                    .accessibilityIdentifier("story-send")
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(accent)
                 }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(disabled)
+                .opacity(disabled ? 0.4 : 1)
+                .accessibilityLabel(empty ? "Continue" : "Send")
+                .accessibilityIdentifier(empty ? "story-continue" : "story-send")
             }
         }
         .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 8)

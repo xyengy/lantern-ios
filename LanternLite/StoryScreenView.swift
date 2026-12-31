@@ -609,6 +609,9 @@ struct StoryScreenView: View {
                             .dismissKeyboardOnTap()
                         }
                         .defaultScrollAnchor(.bottom)
+                        // The dialogue box is fixed-size: don't let drags bounce/shift it when the
+                        // beat already fits. Scrolling only engages when the text really overflows.
+                        .scrollBounceBehavior(.basedOnSize)
                         .scrollDismissesKeyboard(.immediately)
                         .onAppear { pinBottom(proxy) }
                         .onChange(of: inputFocused) { _, focused in

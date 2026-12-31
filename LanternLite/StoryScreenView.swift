@@ -152,8 +152,31 @@ struct StoryScreenView: View {
 
     private var bgRef: String {
         let b = player.beat
-        let ref = storyString(b?["bg_image"])
-        return ref.isEmpty ? storyString(player.story["background_image"]) : ref
+        let direct = storyString(b?["bg_image"])
+        if !direct.isEmpty { return direct }
+        // PC bgUrlForTurn parity: a beat without its own bg_image inherits the previous painted
+        // background for the SAME scene tag (walking back over consecutive same-scene beats) before
+        // falling back to the story's latest background_image (which can lag behind a newer paint).
+        let turns = (player.story["turns"] as? [[String: Any]]) ?? player.turns
+        if let b, let bts = StoryLogic.intVal(b["ts"]),
+           let idx = turns.firstIndex(where: { StoryLogic.intVal($0["ts"]) == bts }) {
+            func sceneKey(_ t: [String: Any]) -> String {
+                let tag = storyString(t["scene_tag"])
+                return tag.isEmpty ? storyString(t["scene_name"]) : tag
+            }
+            let key = sceneKey(b)
+            if !key.isEmpty {
+                var k = idx - 1
+                while k >= 0 {
+                    let t = turns[k]
+                    if sceneKey(t) != key { break }
+                    let ref = storyString(t["bg_image"])
+                    if !ref.isEmpty { return ref }
+                    k -= 1
+                }
+            }
+        }
+        return storyString(player.story["background_image"])
     }
     private var bgImage: UIImage? {
         _ = images.version

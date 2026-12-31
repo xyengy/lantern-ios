@@ -81,6 +81,18 @@ struct StoryScreenView: View {
     }
     private var busyNow: Bool { player.busy || runner.generating || runner.loading }
     private var hasPending: Bool { player.pendingCheck != nil }
+    /// True while the bubble is showing the player's own spoken line (no custom player image):
+    /// the character sprite steps off stage and returns on the character's page.
+    private var playerLineOnScreen: Bool {
+        guard let beat = viewedBeat else { return false }
+        let pages = bubblePages(for: beat)
+        guard !pages.isEmpty else { return false }
+        let p = pages[min(max(0, bubblePage), pages.count - 1)]
+        let say = storyString(p.say)
+        let narr = storyString(p.narration)
+        let dlg = storyString(p.dialogue)
+        return !say.isEmpty && narr.isEmpty && dlg.isEmpty
+    }
     /// Beat on screen: the live beat, or the earlier turn picked with the ‹ › history arrows.
     private var viewedBeat: [String: Any]? {
         var b: [String: Any]?
@@ -540,6 +552,8 @@ struct StoryScreenView: View {
             ZStack {
                 backdrop(geo)
                 characterStage
+                    .opacity(playerLineOnScreen ? 0 : 1)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: playerLineOnScreen)
                 VStack(alignment: .leading, spacing: 0) {
                     topBar
                     // Windows keeps the calendar/status HUD visible while the player types.

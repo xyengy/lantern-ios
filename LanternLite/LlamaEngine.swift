@@ -396,7 +396,9 @@ final class LlamaRunner: ObservableObject {
             Task { @MainActor in
                 if let r = await self.pcGenerate(prompt: prompt, maxTokens: maxTokens) {
                     self.generating = false
-                    self.streamingActive = false
+                    // Keep showing the streamed beat until its reveal catches up (no early jump to
+                    // the final beat); non-streamed fast replies (cloud pool) reveal immediately.
+                    self.streamingActive = self.didStreamTokens
                     self.progress = 1.0
                     self.output = r.text
                     let wall = Date().timeIntervalSince(started)
@@ -452,10 +454,10 @@ final class LlamaRunner: ObservableObject {
             let tps = result.seconds > 0 ? Double(result.tokens) / result.seconds : 0
             await MainActor.run {
                 self.generating = false
-                self.streamingActive = false
                 self.progress = 1.0
                 self.output = result.text
                 self.updatePartial(from: result.text)
+                self.streamingActive = self.didStreamTokens
                 self.stats = String(format: "%d tokens \u{00B7} %.1f tok/s \u{00B7} %.1f s", result.tokens, tps, wall)
                 completion?(result.text, result.tokens, result.seconds)
             }

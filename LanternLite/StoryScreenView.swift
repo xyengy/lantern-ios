@@ -650,8 +650,12 @@ struct StoryScreenView: View {
             loadPhoneSeen()
             announceScene(beatStamp)
             if runner.streamingActive {
-                streamReveal.reset()
-                streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
+                if runner.generating {
+                    streamReveal.reset()
+                    streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
+                } else {
+                    runner.streamingActive = false
+                }
             }
             ambientUpdate()
             maybePaintEventCut()
@@ -680,6 +684,16 @@ struct StoryScreenView: View {
             if active {
                 streamReveal.reset()
                 streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
+            }
+        }
+        .onChange(of: streamReveal.caughtUp) { _, done in
+            if done && runner.streamingActive && !runner.generating {
+                runner.streamingActive = false
+            }
+        }
+        .onChange(of: runner.generating) { _, gen in
+            if !gen && runner.streamingActive && streamReveal.caughtUp {
+                runner.streamingActive = false
             }
         }
         .onChange(of: player.beatSeq) { _, _ in
@@ -1668,11 +1682,11 @@ struct StoryScreenView: View {
                     ZStack {
                         Circle()
                             .fill(accent)
-                            .frame(width: 46, height: 46)
+                            .frame(width: 36, height: 36)
                         Image(systemName: "play.fill")
-                            .font(.system(size: 19, weight: .bold))
+                            .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(Color(red: 0.06, green: 0.05, blue: 0.12))
-                            .offset(x: 1.5)
+                            .offset(x: 1.2)
                     }
                     .contentShape(Circle())
                 }
@@ -2680,6 +2694,7 @@ struct TimelineSheetView: View {
 final class StreamRevealModel: ObservableObject {
     @Published private(set) var shownNarr = 0
     @Published private(set) var shownDial = 0
+    @Published private(set) var caughtUp = false
     private var targetNarr = ""
     private var targetDial = ""
     private var task: Task<Void, Never>?
@@ -2693,6 +2708,7 @@ final class StreamRevealModel: ObservableObject {
         targetDial = ""
         shownNarr = 0
         shownDial = 0
+        caughtUp = false
         acc = 0
         speed = baseCPS()
     }
@@ -2705,10 +2721,15 @@ final class StreamRevealModel: ObservableObject {
     }
 
     func update(narr: String, dial: String) {
+        let beforeN = targetNarr.count
+        let beforeD = targetDial.count
         targetNarr = narr
         targetDial = dial
         shownNarr = min(shownNarr, narr.count)
         shownDial = min(shownDial, dial.count)
+        if narr.count > beforeN || dial.count > beforeD || shownNarr < narr.count || shownDial < dial.count {
+            caughtUp = false
+        }
         if task == nil { start() }
     }
 
@@ -2739,6 +2760,10 @@ final class StreamRevealModel: ObservableObject {
                 if rem <= 0 {
                     self.acc = 0
                     self.task = nil
+                    if !self.targetNarr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                        !self.targetDial.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        self.caughtUp = true
+                    }
                     return
                 }
                 let wanted = self.baseCPS() + min(32.0, Double(rem) * 0.55)

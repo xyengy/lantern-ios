@@ -537,3 +537,36 @@ struct FloatingBlobs: View {
             .drawingGroup()
     }
 }
+
+// MARK: - Swipe navigation (app pages, never inside a story)
+
+/// Swipe right anywhere on a page to go back, swipe left to go forward. Quick horizontal
+/// drags only, so vertical scrolling, taps and slow slider drags keep working.
+private struct SwipeNavModifier: ViewModifier {
+    var onBack: (() -> Void)?
+    var onForward: (() -> Void)?
+    @State private var started: Date?
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onChanged { _ in
+                    if started == nil { started = Date() }
+                }
+                .onEnded { value in
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    let elapsed = started.map { Date().timeIntervalSince($0) } ?? 1
+                    started = nil
+                    guard abs(dx) >= 56, abs(dx) > abs(dy) * 1.7, elapsed <= 0.9 else { return }
+                    if dx > 0 { onBack?() } else { onForward?() }
+                }
+        )
+    }
+}
+
+extension View {
+    func lanternSwipe(onBack: (() -> Void)? = nil, onForward: (() -> Void)? = nil) -> some View {
+        modifier(SwipeNavModifier(onBack: onBack, onForward: onForward))
+    }
+}

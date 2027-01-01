@@ -269,6 +269,7 @@ struct StoryDetailView: View {
             .padding(.bottom, 8)
         }
         .preferredColorScheme(.dark)
+        .lanternSwipe(onBack: { onClose() }, onForward: { if !starting && (isPreset || !story.isEmpty) { begin() } })
         .onAppear(perform: onLoaded)
         .confirmationDialog("Delete \u{201C}\(title)\u{201D} from this phone?", isPresented: $showDelete, titleVisibility: .visible) {
             Button("Delete story", role: .destructive) {

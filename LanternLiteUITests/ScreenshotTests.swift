@@ -76,9 +76,9 @@ final class ScreenshotTests: XCTestCase {
     /// Open the seeded fixture story from the saved-stories section of the start screen.
     /// It is the newest story, so it is the accent "CONTINUE" card at the top of that section.
     private func openFixtureStory() {
-        let card = app.buttons["continue-card"]
-        guard wait(card, 8) else { return }
-        card.tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "saved-row-")).firstMatch
+        guard wait(row, 8) else { return }
+        row.tap()
     }
 
     // MARK: Start screen + search + profile tiles + creator top

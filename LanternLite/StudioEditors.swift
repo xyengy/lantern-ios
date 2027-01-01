@@ -20,8 +20,9 @@ struct StudioTopBar: View {
                 Image(systemName: "chevron.left")
                     .font(.footnote.weight(.bold))
                     .foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 34, height: 34)
+                    .frame(width: 40, height: 40)
                     .background(Circle().fill(Color.white.opacity(0.10)))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             Text(title)
@@ -99,6 +100,7 @@ struct StudioCharacterEditorView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .lanternSwipe(onBack: { studio.charEditor = nil })
         .photosPicker(isPresented: pickerShown, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
@@ -406,6 +408,7 @@ struct StudioBackgroundEditorView: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
         .presentationBackground(Color(red: 0.075, green: 0.075, blue: 0.105))
+        .lanternSwipe(onBack: { studio.bgEditor = nil })
         .photosPicker(isPresented: pickerShown, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
@@ -471,6 +474,7 @@ struct StudioIntroEditorView: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
         .presentationBackground(Color(red: 0.075, green: 0.075, blue: 0.105))
+        .lanternSwipe(onBack: { studio.introEditor = nil })
     }
 }
 
@@ -551,6 +555,7 @@ struct StudioPickNPCView: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
         .presentationBackground(Color(red: 0.075, green: 0.075, blue: 0.105))
+        .lanternSwipe(onBack: { dismiss() })
     }
 }
 

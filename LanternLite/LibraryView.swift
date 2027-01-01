@@ -365,7 +365,7 @@ struct LibraryView: View {
                 LanternTopBar(accent: accent)
                 pageHeading("SAVED STORIES", "Saved stories",
                             "Continue or manage stories you\u{2019}ve started \u{2014} \(library.stories.count) saved")
-                savedSearchBar
+                savedSearchRow
                 savedListContent
                 if !library.hasSyncCredentials {
                     syncToggle.id("sec-sync")
@@ -377,6 +377,13 @@ struct LibraryView: View {
             .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.immediately)
+        .confirmationDialog("Delete all saved stories from this phone and your PC?",
+                            isPresented: $confirmDeleteAll, titleVisibility: .visible) {
+            Button("Delete all", role: .destructive) { library.deleteAllStories() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("When sync is on, this also deletes every saved story on your PC. Starter stories are not affected.")
+        }
     }
 
     // MARK: Create page (simple landing + drafts + created stories)
@@ -555,32 +562,26 @@ struct LibraryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 12)
         } else {
-            if sq.isEmpty, let latest = library.stories.first {
-                continueCard(latest)
-            }
-            ForEach(sq.isEmpty ? Array(filteredStories.dropFirst()) : filteredStories) { s in
+            ForEach(filteredStories) { s in
                 storyRow(s)
             }
-            if sq.isEmpty && !library.stories.isEmpty {
-                Button(role: .destructive) {
-                    confirmDeleteAll = true
-                } label: {
-                    Text("Delete all saved stories").font(.caption.weight(.semibold))
-                        .foregroundStyle(lanternRed.opacity(0.9))
-                        .frame(maxWidth: .infinity).padding(.vertical, 9)
-                        .background(Capsule().fill(Color.red.opacity(0.1)))
-                        .overlay(Capsule().strokeBorder(lanternRed.opacity(0.25), lineWidth: 1))
+        }
+    }
+
+    private var savedSearchRow: some View {
+        HStack(spacing: 8) {
+            savedSearchBar
+            if !library.stories.isEmpty {
+                Button { confirmDeleteAll = true } label: {
+                    Text("Delete all")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .padding(.horizontal, 13).padding(.vertical, 12)
+                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
                 }
-                .buttonStyle(PressableButtonStyle())
+                .buttonStyle(PressableButtonStyle(scale: 0.96))
                 .accessibilityIdentifier("delete-all-stories")
-                .padding(.top, 4)
-                .confirmationDialog("Delete all saved stories from this phone and your PC?",
-                                    isPresented: $confirmDeleteAll, titleVisibility: .visible) {
-                    Button("Delete all", role: .destructive) { library.deleteAllStories() }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("When sync is on, this also deletes every saved story on your PC. Starter stories are not affected.")
-                }
             }
         }
     }
@@ -873,38 +874,16 @@ struct LibraryView: View {
         .padding(7)
     }
 
-    private func continueCard(_ s: StorySummary) -> some View {
-        let tint = Color(hex: s.accent ?? "", fallback: accent)
-        return Button {
-            presentDetail(.story(s.id))
-        } label: {
-            HStack(spacing: 12) {
-                storyThumb(s, accent: tint, size: 54, radius: 12)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("CONTINUE").font(.caption2.weight(.bold)).tracking(1.2).foregroundStyle(accent)
-                    Text(s.title).font(.headline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
-                    Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                        .font(.caption).foregroundStyle(.white.opacity(0.68))
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(tint)
-            }
-            .padding(11)
-            .staticGlass(radius: 18, tint: tint, tintOpacity: 0.14, border: tint.opacity(0.36),
-                          shadowOpacity: 0.22, shadowRadius: 14, shadowY: 7, topHighlight: true)
-        }
-        .buttonStyle(PressableButtonStyle(scale: 0.985))
-        .accessibilityIdentifier("continue-card")
-    }
-
+    /// Saved row in the Windows/PC style: cover thumb, title + blurb + meta, accent Play circle
+    /// (opens the story immediately) and a plain X delete button.
     private func storyRow(_ s: StorySummary) -> some View {
         let tint = Color(hex: s.accent ?? "", fallback: accent)
-        return HStack(spacing: 10) {
+        return HStack(spacing: 6) {
             Button {
                 presentDetail(.story(s.id))
             } label: {
                 HStack(spacing: 10) {
-                    storyThumb(s, accent: tint, size: 42, radius: 9)
+                    storyThumb(s, accent: tint, width: 62, height: 42, radius: 9)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
                         if let desc = s.description, !desc.isEmpty {
@@ -920,20 +899,43 @@ struct LibraryView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("saved-row-\(s.id)")
             Button {
+                openSavedNow(s)
+            } label: {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundStyle(accent)
+                    .offset(x: 1.5)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(accent.opacity(0.20)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressableButtonStyle(scale: 0.94))
+            .accessibilityLabel("Play \(s.title)")
+            .accessibilityIdentifier("saved-play-\(s.id)")
+            Button {
                 pendingDelete = s
             } label: {
-                Image(systemName: "trash").font(.footnote).foregroundStyle(.white.opacity(0.7))
-                    .staticGlassCircle(size: 32, tintOpacity: 0.3)
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .frame(width: 30, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete story")
         }
-        .padding(10)
+        .padding(.vertical, 8).padding(.horizontal, 10)
         .innerCard(radius: 16)
         .overlay(alignment: .leading) {
             RoundedRectangle(cornerRadius: 2, style: .continuous).fill(tint)
-                .frame(width: 3).padding(.vertical, 7)
+                .frame(width: 3).padding(.vertical, 8)
         }
+    }
+
+    /// Play button: jump straight into the story (same as PC saved-row play).
+    private func openSavedNow(_ s: StorySummary) {
+        if let d = library.storyDict(id: s.id) { onOpenStory(d) }
+        else { presentDetail(.story(s.id)) }
     }
 
     private static let savedDateFormatter: DateFormatter = {
@@ -958,14 +960,16 @@ struct LibraryView: View {
     }
 
     @ViewBuilder
-    private func storyThumb(_ s: StorySummary, accent tint: Color, size: CGFloat, radius: CGFloat) -> some View {
+    private func storyThumb(_ s: StorySummary, accent tint: Color, width: CGFloat, height: CGFloat, radius: CGFloat) -> some View {
         if let img = storyImage(s) {
             Image(uiImage: img).resizable().scaledToFill()
-                .frame(width: size, height: size)
+                .frame(width: width, height: height)
                 .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
         } else {
             RoundedRectangle(cornerRadius: radius, style: .continuous).fill(tint.opacity(0.25))
-                .frame(width: size, height: size)
+                .frame(width: width, height: height)
                 .overlay(Image(systemName: "sparkles").foregroundStyle(tint))
         }
     }

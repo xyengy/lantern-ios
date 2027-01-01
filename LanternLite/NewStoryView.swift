@@ -107,6 +107,7 @@ struct NewStoryView: View {
                 .onAppear { uitestScrollNewStory(proxy) }
             }
         }
+        .lanternSwipe(onBack: { swipeBack() }, onForward: { swipeForward() })
     }
 
     private func uitestScrollNewStory(_ proxy: ScrollViewProxy) {
@@ -194,7 +195,7 @@ struct NewStoryView: View {
                 Button {
                     studio.go(tab)
                 } label: {
-                    VStack(spacing: 7) {
+                    VStack(spacing: 6) {
                         Text(tab.rawValue)
                             .font(.caption.weight(studio.tab == tab ? .bold : .semibold))
                             .foregroundStyle(studio.tab == tab ? .white : .white.opacity(0.5))
@@ -204,9 +205,12 @@ struct NewStoryView: View {
                             .fill(studio.tab == tab ? accent : Color.clear)
                             .frame(height: 2)
                     }
-                    .frame(maxWidth: .infinity)
+                    .padding(.top, 10)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .bottom)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("studio-tab-\(tab.rawValue)")
             }
         }
         .padding(.horizontal, 8)
@@ -283,6 +287,21 @@ struct NewStoryView: View {
         guard let idx = all.firstIndex(of: studio.tab) else { return }
         let next = max(0, min(all.count - 1, idx + dir))
         studio.go(all[next])
+    }
+
+    /// Swipe right: previous tab (or back to the Create page from the first tab).
+    private func swipeBack() {
+        let all = StudioTab.allCases
+        guard let idx = all.firstIndex(of: studio.tab) else { return }
+        if idx > 0 { studio.go(all[idx - 1]) }
+        else if studio.busy.isEmpty { onClose() }
+    }
+
+    /// Swipe left: next tab.
+    private func swipeForward() {
+        let all = StudioTab.allCases
+        guard let idx = all.firstIndex(of: studio.tab), idx < all.count - 1 else { return }
+        studio.go(all[idx + 1])
     }
 
     private func playTest() { beginStory() }

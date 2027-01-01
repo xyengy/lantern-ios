@@ -134,7 +134,7 @@ final class ModelStore: ObservableObject {
     func fetchModels() async {
         let d = UserDefaults.standard
         let base = normalize(d.string(forKey: "lantern.base") ?? "")
-        let token = d.string(forKey: "lantern.token") ?? ""
+        let token = SyncKeychain.readToken() ?? ""
         guard !base.isEmpty, !token.isEmpty, let baseURL = URL(string: base) else {
             error = "Sync with your PC first so the phone knows its address."
             return
@@ -160,7 +160,7 @@ final class ModelStore: ObservableObject {
         guard !busy else { return }
         let d = UserDefaults.standard
         let base = normalize(d.string(forKey: "lantern.base") ?? "")
-        let token = d.string(forKey: "lantern.token") ?? ""
+        let token = SyncKeychain.readToken() ?? ""
         guard !base.isEmpty, !token.isEmpty, let baseURL = URL(string: base) else {
             error = "Sync with your PC first."
             return
@@ -228,7 +228,7 @@ final class ModelStore: ObservableObject {
         defer { busy = false; status = "" }
         let d = UserDefaults.standard
         let base = normalize(d.string(forKey: "lantern.base") ?? "")
-        let token = d.string(forKey: "lantern.token") ?? ""
+        let token = SyncKeychain.readToken() ?? ""
         guard !base.isEmpty, !token.isEmpty, let baseURL = URL(string: base) else { return "Sync with your PC first." }
         var req = URLRequest(url: baseURL.appendingPathComponent("api/ollama/pull"))
         req.httpMethod = "POST"
@@ -314,7 +314,7 @@ final class ModelStore: ObservableObject {
 
         // Remember the PC address + session so later model downloads / PC text engine can reuse them.
         UserDefaults.standard.set(base, forKey: "lantern.base")
-        UserDefaults.standard.set(token, forKey: "lantern.token")
+        SyncKeychain.saveToken(token)
 
         // 2) Ask which model + size
         var fileName = "qwen35rp-q4.gguf"

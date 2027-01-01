@@ -1,1 +1,614 @@
-{"prompt_version":12,"cases":[{"name":"opening_full","text":"{\"narration\": \"Rain hammers the pier. A lantern swings above the ferry office.\", \"player_say\": \"\", \"speaker\": \"Mina\", \"dialogue\": \"You're late, Alex. The boat left an hour ago.\", \"arrive\": {\"name\": \"Captain Vey\", \"role\": \"a gruff ferry captain\", \"look\": \"grey coat, scarred hands\"}, \"check\": {\"reason\": \"Sneak past the dock guard\", \"trait\": \"Agility\", \"target\": 4, \"fail\": \"The guard spots you.\"}, \"texts\": [\"Where are you?\", {\"text\": \"Answer me.\"}], \"status\": {\"location\": \"Harbor Pier\", \"weather\": \"Heavy rain\", \"money\": \"$12.40\", \"condition\": \"Soaked\"}, \"calendar\": {\"year\": 2026, \"month\": 3, \"day\": 14, \"hour\": 23, \"minute\": 55}, \"choices\": [\"Ask about the boat\", {\"text\": \"Show her the ticket\"}, \"Wait and listen\"], \"scene_tag\": \"harbor-pier-night\", \"scene_name\": \"Harbor Pier Night\", \"bg_prompt\": \"empty rainy pier at night\", \"bg_tier\": \"standard\", \"mood\": \"surprised\"}","prev":null,"story":{"id":"abc123abc123","title":"Test Tale","premise":"A test.","character_name":"Mina","character_role":"a detective","player_name":"Alex","player_role":"a traveler","art_style":"anime","features":{"dice":true,"phone":true,"status":true},"calendar":{"year":2026,"month":3,"day":14,"hour":23,"minute":40},"turns":[]},"expected":{"narration":"Rain hammers the pier. A lantern swings above the ferry office.","player_say":"","speaker":"Mina","dialogue":"You're late, Alex. The boat left an hour ago.","choices":["Ask about the boat","Show her the ticket","Wait and listen"],"scene_tag":"harbor-pier-night","scene_name":"Harbor Pier Night","bg_prompt":"empty rainy pier at night","bg_tier":"standard","bg_image":"","mood":"surprised","arrive":{"name":"Captain Vey","role":"a gruff ferry captain","look":"grey coat, scarred hands"},"check":{"reason":"Sneak past the dock guard","trait":"Agility","target":4,"fail":"The guard spots you."},"texts":["Where are you?","Answer me."],"status":{"location":"Harbor Pier","weather":"Heavy rain","money":"$12.40","condition":"Soaked"},"calendar":{"year":2026,"month":3,"day":14,"hour":23,"minute":55},"outfit":"","event_cut":"","relationships":null,"inventory":null,"skills":null}},{"name":"same_scene_freeze","text":"{\"narration\": \"The wind tugs at your coat.\", \"player_say\": \"I have the ticket right here.\", \"speaker\": \"Mina\", \"dialogue\": \"Then keep it dry.\", \"arrive\": {\"name\": \"\", \"role\": \"\", \"look\": \"\"}, \"check\": {\"reason\": \"\", \"trait\": \"\", \"target\": 0, \"fail\": \"\"}, \"texts\": [], \"status\": {\"location\": \"\", \"weather\": \"Heavy rain\", \"money\": \"Empty pockets\", \"condition\": \"Shivering\"}, \"calendar\": {\"year\": 2026, \"month\": 3, \"day\": 15, \"hour\": 0, \"minute\": 5}, \"choices\": [\"Follow her\"], \"scene_tag\": \"old-harbor-night-pier\", \"scene_name\": \"Old Harbor Night\", \"bg_prompt\": \"\", \"bg_tier\": \"standard\", \"mood\": \"calm\"}","prev":{"scene_tag":"old-harbor-night","scene_name":"Old Harbor Night","bg_prompt":"empty harbor","bg_tier":"standard","bg_image":"/media/aa11bb22.png","calendar":{"year":2026,"month":3,"day":14,"hour":23,"minute":40}},"story":{"id":"abc123abc123","title":"Test Tale","premise":"A test.","character_name":"Mina","character_role":"a detective","player_name":"Alex","player_role":"a traveler","art_style":"anime","features":{"dice":true,"phone":true,"status":true},"calendar":{"year":2026,"month":3,"day":14,"hour":23,"minute":40},"turns":[]},"expected":{"narration":"The wind tugs at your coat.","player_say":"I have the ticket right here.","speaker":"Mina","dialogue":"Then keep it dry.","choices":["Follow her","Wait and listen"],"scene_tag":"old-harbor-night","scene_name":"Old Harbor Night","bg_prompt":"empty harbor","bg_tier":"standard","bg_image":"/media/aa11bb22.png","mood":"calm","arrive":{},"check":{},"texts":[],"status":{"location":"","weather":"Heavy rain","money":"Empty pockets","condition":"Shivering"},"calendar":{"year":2026,"month":3,"day":15,"hour":0,"minute":5},"outfit":"","event_cut":"","relationships":null,"inventory":null,"skills":null}},{"name":"dialogue_is_narration","text":"{\"narration\": \"Thunder rolls.\", \"player_say\": \"\", \"speaker\": \"Mina\", \"dialogue\": \"Mina wipes the cup with a rag and sets her jaw.\", \"arrive\": {}, \"check\": {}, \"texts\": [], \"status\": {}, \"calendar\": {\"year\": 2026, \"month\": 3, \"day\": 15, \"hour\": 0, \"minute\": 10}, \"choices\": [], \"scene_tag\": \"old-harbor-night\", \"scene_name\": \"Old Harbor Night\", \"bg_prompt\": \"\", \"bg_tier\": \"standard\", \"mood\": \"worst\"}","prev":{"scene_tag":"old-harbor-night","scene_name":"Old Harbor Night","bg_prompt":"empty harbor","bg_tier":"standard","bg_image":"/media/aa11bb22.png","calendar":{"year":2026,"month":3,"day":14,"hour":23,"minute":40}},"story":{"id":"abc123abc123","title":"Test Tale","premise":"A test.","character_name":"Mina","character_role":"a detective","player_name":"Alex","player_role":"a traveler","art_style":"anime","features":{"dice":true,"phone":true,"status":true},"calendar":{"year":2026,"month":3,"day":14,"hour":23,"minute":40},"turns":[]},"expected":{"narration":"Thunder rolls.\n\nMina wipes the cup with a rag and sets her jaw.","player_say":"","speaker":"","dialogue":"","choices":["Wait and listen","Look around"],"scene_tag":"old-harbor-night","scene_name":"Old Harbor Night","bg_prompt":"empty harbor","bg_tier":"standard","bg_image":"/media/aa11bb22.png","mood":"calm","arrive":{},"check":{},"texts":[],"status":{"location":"","weather":"","money":"","condition":""},"calendar":{"year":2026,"month":3,"day":15,"hour":0,"minute":10},"outfit":"","event_cut":"","relationships":null,"inventory":null,"skills":null}},{"name":"player_words_in_dialogue","text":"{\"narration\": \"You lean on the counter.\", \"player_say\": \"\", \"speaker\": \"Alex\", \"dialogue\": \"I'm not leaving until you tell me what was in the box.\", \"arrive\": {}, \"check\": {}, \"texts\": [], \"status\": {}, \"calendar\": {\"year\": 2026, \"month\": 3, \"day\": 15, \"hour\": 0, \"minute\": 12}, \"choices\": [\"Press her\", \"Back off\"], \"scene_tag\": \"old-harbor-night\", \"scene_name\": \"Old Harbor Night\", \"bg_prompt\": \"\", \"bg_tier\": \"standard\", \"mood\": \"angry\"}","prev":{"scene_tag":"old-harbor-night","scene_name":"Old Harbor Night","bg_prompt":"empty harbor","bg_tier":"standard","bg_image":"/media/aa11bb22.png","calendar":{"year":2026,"month":3,"day":14,"hour":23,"minute":40}},"story":{"id":"abc123abc123","title":"Test Tale","premise":"A test.","character_name":"Mina","character_role":"a detective","player_name":"Alex","player_role":"a traveler","art_style":"anime","features":{"dice":true,"phone":true,"status":true},"calendar":{"year":2026,"month":3,"day":14,"hour":23,"minute":40},"turns":[]},"expected":{"narration":"You lean on the counter.","player_say":"I'm not leaving until you tell me what was in the box.","speaker":"","dialogue":"","choices":["Press her","Back off"],"scene_tag":"old-harbor-night","scene_name":"Old Harbor Night","bg_prompt":"empty harbor","bg_tier":"standard","bg_image":"/media/aa11bb22.png","mood":"angry","arrive":{},"check":{},"texts":[],"status":{"location":"","weather":"","money":"","condition":""},"calendar":{"year":2026,"month":3,"day":15,"hour":0,"minute":12},"outfit":"","event_cut":"","relationships":null,"inventory":null,"skills":null}},{"name":"bad_calendar_keeps_prev","text":"{\"narration\": \"The clock ticks backward.\", \"player_say\": \"\\\"Fine, keep your secrets.\\\"\", \"speaker\": \"\", \"dialogue\": \"\", \"choices\": [], \"scene_tag\": \"\", \"scene_name\": \"\", \"bg_prompt\": \"\", \"bg_tier\": \"weird\", \"mood\": \"calm\", \"calendar\": {\"year\": 2025, \"month\": 1, \"day\": 1, \"hour\": 0, \"minute\": 0}}","prev":{"scene_tag":"old-harbor-night","scene_name":"Old Harbor Night","bg_prompt":"empty harbor","bg_tier":"standard","bg_image":"/media/aa11bb22.png","calendar":{"year":2026,"month":3,"day":14,"hour":23,"minute":40}},"story":{"id":"abc123abc123","title":"Test Tale","premise":"A test.","character_name":"Mina","character_role":"a detective","player_name":"Alex","player_role":"a traveler","art_style":"anime","features":{"dice":true,"phone":true,"status":true},"calendar":{"year":2026,"month":3,"day":14,"hour":23,"minute":40},"turns":[]},"expected":{"narration":"The clock ticks backward.","player_say":"\"Fine, keep your secrets.\"","speaker":"","dialogue":"","choices":["Wait and listen","Look around"],"scene_tag":"old-harbor-night","scene_name":"Old Harbor Night","bg_prompt":"empty harbor","bg_tier":"standard","bg_image":"/media/aa11bb22.png","mood":"calm","arrive":{},"check":{},"texts":[],"status":{"location":"","weather":"","money":"","condition":""},"calendar":{"year":2026,"month":3,"day":14,"hour":23,"minute":40},"outfit":"","event_cut":"","relationships":null,"inventory":null,"skills":null}},{"name":"scene_drift_freezes","text":"{\"narration\": \"Narration here.\", \"player_say\": \"\", \"speaker\": \"Seraphine\", \"dialogue\": \"A line.\", \"choices\": [\"A\", \"B\"], \"scene_name\": \"Wreckage of a falling skiff\", \"scene_tag\": \"wreckage-dawn\", \"bg_prompt\": \"Wreckage of a falling skiff\", \"bg_tier\": \"standard\"}","prev":{"relationships":[{"affection":15,"trust":20,"name":"Seraphine","tension":60,"note":"Suspicious of the player's secrecy, but respects their survival."}],"status":{},"bg_tier":"standard","texts":[],"choices":["Tell her your skiff was attacked","Demand the sword off your shoulder","Ignore her and look at the map","Lie and say you were lost"],"next_action":"I dunno…","bg_image":"/media/da98cfc0e7e3543c.png","mood":"calm","check":{},"player_verbatim":true,"calendar":{"day":27,"month":12,"minute":5,"year":2026,"hour":6},"event_cut":"","inventory":[],"player_action":"Umm, maybe because I want to ride alone","outfit":"exiled sky-knight armor","skills":{},"scene_tag":"dawn-on-the-wandering-isle-skiff-wreck","player_say":"Umm, maybe because I want to ride alone","bg_prompt":"A small ruined skiff half-submerged in shallow sea water, broken ribs of wood and torn canvas visible above the waves. The sun is just rising over a vast field of clouds below, casting pale gold light across the wreckage. Morning mist drifts across the water, soft and luminous. No figures, only the wrecked boat, calm surface, open horizon.","narration":"The cold morning air bites at your skin through your thin clothes. Seraphine keeps the heavy sword resting lightly against your collarbone, her sharp eyes holding yours with a mix of impatience and curiosity. The rocks beneath feel jagged and unforgiving.","speaker":"Seraphine","ts":1798711958,"scene_name":"Dawn on the Wandering Isle","dialogue":"Alone, huh. A bold word for someone whose ship is in pieces. Now, where exactly did you think you were flying?","arrive":{}},"story":{"id":"19a5b1c2db7a","character_name":"Seraphine","player_name":"Daniel","turns":[{"scene_name":"Dawn on the Wandering Isle","bg_prompt":"A small ruined skiff half-submerged in shallow sea water, broken ribs of wood and torn canvas visible above the waves. The sun is just rising over a vast field of clouds below, casting pale gold light across the wreckage. Morning mist drifts across the water, soft and luminous. No figures, only the wrecked boat, calm surface, open horizon.","mood":"calm","choices":["Explain what you know about the skiff's journey","Ask why she brought a map that doesn't work here","Point out the sword and ask if it's drawn yet","Ask if she knows where the roar is coming from"],"speaker":"Seraphine","outfit":"","relationships":[],"bg_image":"/media/da98cfc0e7e3543c.png","player_say":"","dialogue":"You survived a fall without breaking your neck. That's good. Now explain to me why my map shows nothing here, and why you were riding alone at dusk over these islands.","arrive":{},"check":{},"calendar":{"year":2026,"hour":6,"minute":0,"month":12,"day":27},"event_cut":"","skills":{},"scene_tag":"dawn-on-the-wandering-isle-skiff-wreck","status":{},"ts":1798711906,"narration":"Dawn breaks over the Wandering Isle, and you wake up lying on the wrecked skiff with Seraphine's sword pressed against your shoulder. She is already standing, her cloak flapping in the wind, looking down at you with sharp eyes. A great roar echoes from far below through the clouds.","inventory":[],"next_action":"Umm, maybe because I want to ride alone","texts":[],"player_action":null,"bg_tier":"standard"},{"relationships":[{"affection":15,"trust":20,"name":"Seraphine","tension":60,"note":"Suspicious of the player's secrecy, but respects their survival."}],"status":{},"bg_tier":"standard","texts":[],"choices":["Tell her your skiff was attacked","Demand the sword off your shoulder","Ignore her and look at the map","Lie and say you were lost"],"next_action":"I dunno…","bg_image":"/media/da98cfc0e7e3543c.png","mood":"calm","check":{},"player_verbatim":true,"calendar":{"day":27,"month":12,"minute":5,"year":2026,"hour":6},"event_cut":"","inventory":[],"player_action":"Umm, maybe because I want to ride alone","outfit":"exiled sky-knight armor","skills":{},"scene_tag":"dawn-on-the-wandering-isle-skiff-wreck","player_say":"Umm, maybe because I want to ride alone","bg_prompt":"A small ruined skiff half-submerged in shallow sea water, broken ribs of wood and torn canvas visible above the waves. The sun is just rising over a vast field of clouds below, casting pale gold light across the wreckage. Morning mist drifts across the water, soft and luminous. No figures, only the wrecked boat, calm surface, open horizon.","narration":"The cold morning air bites at your skin through your thin clothes. Seraphine keeps the heavy sword resting lightly against your collarbone, her sharp eyes holding yours with a mix of impatience and curiosity. The rocks beneath feel jagged and unforgiving.","speaker":"Seraphine","ts":1798711958,"scene_name":"Dawn on the Wandering Isle","dialogue":"Alone, huh. A bold word for someone whose ship is in pieces. Now, where exactly did you think you were flying?","arrive":{}}]},"expected":{"narration":"Narration here.","player_say":"","speaker":"Seraphine","dialogue":"A line.","choices":["A","B"],"scene_tag":"dawn-on-the-wandering-isle-skiff-wreck","scene_name":"Dawn on the Wandering Isle","bg_prompt":"A small ruined skiff half-submerged in shallow sea water, broken ribs of wood and torn canvas visible above the waves. The sun is just rising over a vast field of clouds below, casting pale gold light across the wreckage. Morning mist drifts across the water, soft and luminous. No figures, only the wrecked boat, calm surface, open horizon.","bg_tier":"standard","bg_image":"/media/da98cfc0e7e3543c.png","mood":"calm","arrive":{},"check":{},"texts":[],"status":{"location":"","weather":"","money":"","condition":""},"calendar":{"year":2026,"month":12,"day":27,"hour":6,"minute":5},"outfit":"","event_cut":"","relationships":null,"inventory":null,"skills":null}}]}
+{
+ "prompt_version": 14,
+ "cases": [
+  {
+   "name": "opening_full",
+   "text": "{\"narration\": \"Rain hammers the pier. A lantern swings above the ferry office.\", \"player_say\": \"\", \"speaker\": \"Mina\", \"dialogue\": \"You're late, Alex. The boat left an hour ago.\", \"arrive\": {\"name\": \"Captain Vey\", \"role\": \"a gruff ferry captain\", \"look\": \"grey coat, scarred hands\"}, \"check\": {\"reason\": \"Sneak past the dock guard\", \"trait\": \"Agility\", \"target\": 4, \"fail\": \"The guard spots you.\"}, \"texts\": [\"Where are you?\", {\"text\": \"Answer me.\"}], \"status\": {\"location\": \"Harbor Pier\", \"weather\": \"Heavy rain\", \"money\": \"$12.40\", \"condition\": \"Soaked\"}, \"calendar\": {\"year\": 2026, \"month\": 3, \"day\": 14, \"hour\": 23, \"minute\": 55}, \"choices\": [\"Ask about the boat\", {\"text\": \"Show her the ticket\"}, \"Wait and listen\"], \"scene_tag\": \"harbor-pier-night\", \"scene_name\": \"Harbor Pier Night\", \"bg_prompt\": \"empty rainy pier at night\", \"bg_tier\": \"standard\", \"mood\": \"surprised\"}",
+   "prev": null,
+   "story": {
+    "id": "abc123abc123",
+    "title": "Test Tale",
+    "premise": "A test.",
+    "character_name": "Mina",
+    "character_role": "a detective",
+    "player_name": "Alex",
+    "player_role": "a traveler",
+    "art_style": "anime",
+    "features": {
+     "dice": true,
+     "phone": true,
+     "status": true
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    },
+    "turns": []
+   },
+   "expected": {
+    "narration": "Rain hammers the pier. A lantern swings above the ferry office.",
+    "player_say": "",
+    "speaker": "Mina",
+    "dialogue": "You're late, Alex. The boat left an hour ago.",
+    "choices": [
+     "Ask about the boat",
+     "Show her the ticket",
+     "Wait and listen"
+    ],
+    "scene_tag": "harbor-pier-night",
+    "scene_name": "Harbor Pier Night",
+    "bg_prompt": "empty rainy pier at night",
+    "bg_tier": "standard",
+    "bg_image": "",
+    "mood": "surprised",
+    "arrive": {
+     "name": "Captain Vey",
+     "role": "a gruff ferry captain",
+     "look": "grey coat, scarred hands"
+    },
+    "check": {
+     "reason": "Sneak past the dock guard",
+     "trait": "Agility",
+     "target": 4,
+     "fail": "The guard spots you."
+    },
+    "texts": [
+     "Where are you?",
+     "Answer me."
+    ],
+    "status": {
+     "location": "Harbor Pier",
+     "weather": "Heavy rain",
+     "money": "$12.40",
+     "condition": "Soaked",
+     "mood": "",
+     "pose": "",
+     "goal": "",
+     "thought": ""
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 55
+    },
+    "outfit": "",
+    "event_cut": "",
+    "bgm": "",
+    "gauge_delta": 0,
+    "guest_moods": [],
+    "relationships": null,
+    "inventory": null,
+    "skills": null
+   }
+  },
+  {
+   "name": "same_scene_freeze",
+   "text": "{\"narration\": \"The wind tugs at your coat.\", \"player_say\": \"I have the ticket right here.\", \"speaker\": \"Mina\", \"dialogue\": \"Then keep it dry.\", \"arrive\": {\"name\": \"\", \"role\": \"\", \"look\": \"\"}, \"check\": {\"reason\": \"\", \"trait\": \"\", \"target\": 0, \"fail\": \"\"}, \"texts\": [], \"status\": {\"location\": \"\", \"weather\": \"Heavy rain\", \"money\": \"Empty pockets\", \"condition\": \"Shivering\"}, \"calendar\": {\"year\": 2026, \"month\": 3, \"day\": 15, \"hour\": 0, \"minute\": 5}, \"choices\": [\"Follow her\"], \"scene_tag\": \"old-harbor-night-pier\", \"scene_name\": \"Old Harbor Night\", \"bg_prompt\": \"\", \"bg_tier\": \"standard\", \"mood\": \"calm\"}",
+   "prev": {
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    }
+   },
+   "story": {
+    "id": "abc123abc123",
+    "title": "Test Tale",
+    "premise": "A test.",
+    "character_name": "Mina",
+    "character_role": "a detective",
+    "player_name": "Alex",
+    "player_role": "a traveler",
+    "art_style": "anime",
+    "features": {
+     "dice": true,
+     "phone": true,
+     "status": true
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    },
+    "turns": []
+   },
+   "expected": {
+    "narration": "The wind tugs at your coat.",
+    "player_say": "I have the ticket right here.",
+    "speaker": "Mina",
+    "dialogue": "Then keep it dry.",
+    "choices": [
+     "Follow her",
+     "Wait and listen"
+    ],
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "mood": "calm",
+    "arrive": {},
+    "check": {},
+    "texts": [],
+    "status": {
+     "location": "",
+     "weather": "Heavy rain",
+     "money": "Empty pockets",
+     "condition": "Shivering",
+     "mood": "",
+     "pose": "",
+     "goal": "",
+     "thought": ""
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 15,
+     "hour": 0,
+     "minute": 5
+    },
+    "outfit": "",
+    "event_cut": "",
+    "bgm": "",
+    "gauge_delta": 0,
+    "guest_moods": [],
+    "relationships": null,
+    "inventory": null,
+    "skills": null
+   }
+  },
+  {
+   "name": "dialogue_is_narration",
+   "text": "{\"narration\": \"Thunder rolls.\", \"player_say\": \"\", \"speaker\": \"Mina\", \"dialogue\": \"Mina wipes the cup with a rag and sets her jaw.\", \"arrive\": {}, \"check\": {}, \"texts\": [], \"status\": {}, \"calendar\": {\"year\": 2026, \"month\": 3, \"day\": 15, \"hour\": 0, \"minute\": 10}, \"choices\": [], \"scene_tag\": \"old-harbor-night\", \"scene_name\": \"Old Harbor Night\", \"bg_prompt\": \"\", \"bg_tier\": \"standard\", \"mood\": \"worst\"}",
+   "prev": {
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    }
+   },
+   "story": {
+    "id": "abc123abc123",
+    "title": "Test Tale",
+    "premise": "A test.",
+    "character_name": "Mina",
+    "character_role": "a detective",
+    "player_name": "Alex",
+    "player_role": "a traveler",
+    "art_style": "anime",
+    "features": {
+     "dice": true,
+     "phone": true,
+     "status": true
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    },
+    "turns": []
+   },
+   "expected": {
+    "narration": "Thunder rolls.\n\nMina wipes the cup with a rag and sets her jaw.",
+    "player_say": "",
+    "speaker": "",
+    "dialogue": "",
+    "choices": [
+     "Wait and listen",
+     "Look around"
+    ],
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "mood": "calm",
+    "arrive": {},
+    "check": {},
+    "texts": [],
+    "status": {
+     "location": "",
+     "weather": "",
+     "money": "",
+     "condition": "",
+     "mood": "",
+     "pose": "",
+     "goal": "",
+     "thought": ""
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 15,
+     "hour": 0,
+     "minute": 10
+    },
+    "outfit": "",
+    "event_cut": "",
+    "bgm": "",
+    "gauge_delta": 0,
+    "guest_moods": [],
+    "relationships": null,
+    "inventory": null,
+    "skills": null
+   }
+  },
+  {
+   "name": "player_words_in_dialogue",
+   "text": "{\"narration\": \"You lean on the counter.\", \"player_say\": \"\", \"speaker\": \"Alex\", \"dialogue\": \"I'm not leaving until you tell me what was in the box.\", \"arrive\": {}, \"check\": {}, \"texts\": [], \"status\": {}, \"calendar\": {\"year\": 2026, \"month\": 3, \"day\": 15, \"hour\": 0, \"minute\": 12}, \"choices\": [\"Press her\", \"Back off\"], \"scene_tag\": \"old-harbor-night\", \"scene_name\": \"Old Harbor Night\", \"bg_prompt\": \"\", \"bg_tier\": \"standard\", \"mood\": \"angry\"}",
+   "prev": {
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    }
+   },
+   "story": {
+    "id": "abc123abc123",
+    "title": "Test Tale",
+    "premise": "A test.",
+    "character_name": "Mina",
+    "character_role": "a detective",
+    "player_name": "Alex",
+    "player_role": "a traveler",
+    "art_style": "anime",
+    "features": {
+     "dice": true,
+     "phone": true,
+     "status": true
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    },
+    "turns": []
+   },
+   "expected": {
+    "narration": "You lean on the counter.",
+    "player_say": "I'm not leaving until you tell me what was in the box.",
+    "speaker": "",
+    "dialogue": "",
+    "choices": [
+     "Press her",
+     "Back off"
+    ],
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "mood": "angry",
+    "arrive": {},
+    "check": {},
+    "texts": [],
+    "status": {
+     "location": "",
+     "weather": "",
+     "money": "",
+     "condition": "",
+     "mood": "",
+     "pose": "",
+     "goal": "",
+     "thought": ""
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 15,
+     "hour": 0,
+     "minute": 12
+    },
+    "outfit": "",
+    "event_cut": "",
+    "bgm": "",
+    "gauge_delta": 0,
+    "guest_moods": [],
+    "relationships": null,
+    "inventory": null,
+    "skills": null
+   }
+  },
+  {
+   "name": "bad_calendar_keeps_prev",
+   "text": "{\"narration\": \"The clock ticks backward.\", \"player_say\": \"\\\"Fine, keep your secrets.\\\"\", \"speaker\": \"\", \"dialogue\": \"\", \"choices\": [], \"scene_tag\": \"\", \"scene_name\": \"\", \"bg_prompt\": \"\", \"bg_tier\": \"weird\", \"mood\": \"calm\", \"calendar\": {\"year\": 2025, \"month\": 1, \"day\": 1, \"hour\": 0, \"minute\": 0}}",
+   "prev": {
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    }
+   },
+   "story": {
+    "id": "abc123abc123",
+    "title": "Test Tale",
+    "premise": "A test.",
+    "character_name": "Mina",
+    "character_role": "a detective",
+    "player_name": "Alex",
+    "player_role": "a traveler",
+    "art_style": "anime",
+    "features": {
+     "dice": true,
+     "phone": true,
+     "status": true
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    },
+    "turns": []
+   },
+   "expected": {
+    "narration": "The clock ticks backward.",
+    "player_say": "\"Fine, keep your secrets.\"",
+    "speaker": "",
+    "dialogue": "",
+    "choices": [
+     "Wait and listen",
+     "Look around"
+    ],
+    "scene_tag": "old-harbor-night",
+    "scene_name": "Old Harbor Night",
+    "bg_prompt": "empty harbor",
+    "bg_tier": "standard",
+    "bg_image": "/media/aa11bb22.png",
+    "mood": "calm",
+    "arrive": {},
+    "check": {},
+    "texts": [],
+    "status": {
+     "location": "",
+     "weather": "",
+     "money": "",
+     "condition": "",
+     "mood": "",
+     "pose": "",
+     "goal": "",
+     "thought": ""
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 3,
+     "day": 14,
+     "hour": 23,
+     "minute": 40
+    },
+    "outfit": "",
+    "event_cut": "",
+    "bgm": "",
+    "gauge_delta": 0,
+    "guest_moods": [],
+    "relationships": null,
+    "inventory": null,
+    "skills": null
+   }
+  },
+  {
+   "name": "scene_drift_freezes",
+   "text": "{\"narration\": \"Narration here.\", \"player_say\": \"\", \"speaker\": \"Seraphine\", \"dialogue\": \"A line.\", \"choices\": [\"A\", \"B\"], \"scene_name\": \"Wreckage of a falling skiff\", \"scene_tag\": \"wreckage-dawn\", \"bg_prompt\": \"Wreckage of a falling skiff\", \"bg_tier\": \"standard\"}",
+   "prev": {
+    "relationships": [
+     {
+      "affection": 15,
+      "trust": 20,
+      "name": "Seraphine",
+      "tension": 60,
+      "note": "Suspicious of the player's secrecy, but respects their survival."
+     }
+    ],
+    "status": {},
+    "bg_tier": "standard",
+    "texts": [],
+    "choices": [
+     "Tell her your skiff was attacked",
+     "Demand the sword off your shoulder",
+     "Ignore her and look at the map",
+     "Lie and say you were lost"
+    ],
+    "next_action": "I dunno…",
+    "bg_image": "/media/da98cfc0e7e3543c.png",
+    "mood": "calm",
+    "check": {},
+    "player_verbatim": true,
+    "calendar": {
+     "day": 27,
+     "month": 12,
+     "minute": 5,
+     "year": 2026,
+     "hour": 6
+    },
+    "event_cut": "",
+    "inventory": [],
+    "player_action": "Umm, maybe because I want to ride alone",
+    "outfit": "exiled sky-knight armor",
+    "skills": {},
+    "scene_tag": "dawn-on-the-wandering-isle-skiff-wreck",
+    "player_say": "Umm, maybe because I want to ride alone",
+    "bg_prompt": "A small ruined skiff half-submerged in shallow sea water, broken ribs of wood and torn canvas visible above the waves. The sun is just rising over a vast field of clouds below, casting pale gold light across the wreckage. Morning mist drifts across the water, soft and luminous. No figures, only the wrecked boat, calm surface, open horizon.",
+    "narration": "The cold morning air bites at your skin through your thin clothes. Seraphine keeps the heavy sword resting lightly against your collarbone, her sharp eyes holding yours with a mix of impatience and curiosity. The rocks beneath feel jagged and unforgiving.",
+    "speaker": "Seraphine",
+    "ts": 1798711958,
+    "scene_name": "Dawn on the Wandering Isle",
+    "dialogue": "Alone, huh. A bold word for someone whose ship is in pieces. Now, where exactly did you think you were flying?",
+    "arrive": {}
+   },
+   "story": {
+    "id": "19a5b1c2db7a",
+    "character_name": "Seraphine",
+    "player_name": "Daniel",
+    "turns": [
+     {
+      "scene_name": "Dawn on the Wandering Isle",
+      "bg_prompt": "A small ruined skiff half-submerged in shallow sea water, broken ribs of wood and torn canvas visible above the waves. The sun is just rising over a vast field of clouds below, casting pale gold light across the wreckage. Morning mist drifts across the water, soft and luminous. No figures, only the wrecked boat, calm surface, open horizon.",
+      "mood": "calm",
+      "choices": [
+       "Explain what you know about the skiff's journey",
+       "Ask why she brought a map that doesn't work here",
+       "Point out the sword and ask if it's drawn yet",
+       "Ask if she knows where the roar is coming from"
+      ],
+      "speaker": "Seraphine",
+      "outfit": "",
+      "relationships": [],
+      "bg_image": "/media/da98cfc0e7e3543c.png",
+      "player_say": "",
+      "dialogue": "You survived a fall without breaking your neck. That's good. Now explain to me why my map shows nothing here, and why you were riding alone at dusk over these islands.",
+      "arrive": {},
+      "check": {},
+      "calendar": {
+       "year": 2026,
+       "hour": 6,
+       "minute": 0,
+       "month": 12,
+       "day": 27
+      },
+      "event_cut": "",
+      "skills": {},
+      "scene_tag": "dawn-on-the-wandering-isle-skiff-wreck",
+      "status": {},
+      "ts": 1798711906,
+      "narration": "Dawn breaks over the Wandering Isle, and you wake up lying on the wrecked skiff with Seraphine's sword pressed against your shoulder. She is already standing, her cloak flapping in the wind, looking down at you with sharp eyes. A great roar echoes from far below through the clouds.",
+      "inventory": [],
+      "next_action": "Umm, maybe because I want to ride alone",
+      "texts": [],
+      "player_action": null,
+      "bg_tier": "standard"
+     },
+     {
+      "relationships": [
+       {
+        "affection": 15,
+        "trust": 20,
+        "name": "Seraphine",
+        "tension": 60,
+        "note": "Suspicious of the player's secrecy, but respects their survival."
+       }
+      ],
+      "status": {},
+      "bg_tier": "standard",
+      "texts": [],
+      "choices": [
+       "Tell her your skiff was attacked",
+       "Demand the sword off your shoulder",
+       "Ignore her and look at the map",
+       "Lie and say you were lost"
+      ],
+      "next_action": "I dunno…",
+      "bg_image": "/media/da98cfc0e7e3543c.png",
+      "mood": "calm",
+      "check": {},
+      "player_verbatim": true,
+      "calendar": {
+       "day": 27,
+       "month": 12,
+       "minute": 5,
+       "year": 2026,
+       "hour": 6
+      },
+      "event_cut": "",
+      "inventory": [],
+      "player_action": "Umm, maybe because I want to ride alone",
+      "outfit": "exiled sky-knight armor",
+      "skills": {},
+      "scene_tag": "dawn-on-the-wandering-isle-skiff-wreck",
+      "player_say": "Umm, maybe because I want to ride alone",
+      "bg_prompt": "A small ruined skiff half-submerged in shallow sea water, broken ribs of wood and torn canvas visible above the waves. The sun is just rising over a vast field of clouds below, casting pale gold light across the wreckage. Morning mist drifts across the water, soft and luminous. No figures, only the wrecked boat, calm surface, open horizon.",
+      "narration": "The cold morning air bites at your skin through your thin clothes. Seraphine keeps the heavy sword resting lightly against your collarbone, her sharp eyes holding yours with a mix of impatience and curiosity. The rocks beneath feel jagged and unforgiving.",
+      "speaker": "Seraphine",
+      "ts": 1798711958,
+      "scene_name": "Dawn on the Wandering Isle",
+      "dialogue": "Alone, huh. A bold word for someone whose ship is in pieces. Now, where exactly did you think you were flying?",
+      "arrive": {}
+     }
+    ]
+   },
+   "expected": {
+    "narration": "Narration here.",
+    "player_say": "",
+    "speaker": "Seraphine",
+    "dialogue": "A line.",
+    "choices": [
+     "A",
+     "B"
+    ],
+    "scene_tag": "dawn-on-the-wandering-isle-skiff-wreck",
+    "scene_name": "Dawn on the Wandering Isle",
+    "bg_prompt": "A small ruined skiff half-submerged in shallow sea water, broken ribs of wood and torn canvas visible above the waves. The sun is just rising over a vast field of clouds below, casting pale gold light across the wreckage. Morning mist drifts across the water, soft and luminous. No figures, only the wrecked boat, calm surface, open horizon.",
+    "bg_tier": "standard",
+    "bg_image": "/media/da98cfc0e7e3543c.png",
+    "mood": "calm",
+    "arrive": {},
+    "check": {},
+    "texts": [],
+    "status": {
+     "location": "",
+     "weather": "",
+     "money": "",
+     "condition": "",
+     "mood": "",
+     "pose": "",
+     "goal": "",
+     "thought": ""
+    },
+    "calendar": {
+     "year": 2026,
+     "month": 12,
+     "day": 27,
+     "hour": 6,
+     "minute": 5
+    },
+    "outfit": "",
+    "event_cut": "",
+    "bgm": "",
+    "gauge_delta": 0,
+    "guest_moods": [],
+    "relationships": null,
+    "inventory": null,
+    "skills": null
+   }
+  }
+ ]
+}

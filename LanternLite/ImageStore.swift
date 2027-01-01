@@ -59,7 +59,7 @@ final class ImageStore: ObservableObject {
         while s.hasSuffix("/") { s.removeLast() }
         return s
     }
-    var token: String { defaults.string(forKey: "lantern.token") ?? "" }
+    var token: String { SyncKeychain.readToken() ?? "" }
     var canPaint: Bool { !base.isEmpty && !token.isEmpty && URL(string: base) != nil }
 
     static var docs: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
@@ -176,11 +176,12 @@ final class ImageStore: ObservableObject {
 
     /// Download a /media/... file (characters are served pre-cut by the PC) into Documents/media.
     @discardableResult
-    func downloadRef(_ ref: String, timeout: TimeInterval = 120) async -> Bool {
+    func downloadRef(_ ref: String, timeout: TimeInterval = 240) async -> Bool {
         guard ref.hasPrefix("/media/") else { return false }
         let rel = String(ref.dropFirst("/media/".count))
         guard !rel.isEmpty, !rel.contains(".."), canPaint else { return false }
-        guard let req = request(path: "media/" + rel) else { return false }
+        guard var req = request(path: "media/" + rel) else { return false }
+        req.timeoutInterval = timeout
         do {
             let (data, resp) = try await session.data(for: req)
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return false }
@@ -607,9 +608,43 @@ final class OnDeviceImageEngine: ObservableObject {
 @MainActor
 final class ImageDirector: ObservableObject {
     @Published var status = ""
-    private var attempted: Set<String> = []
+    private var attempted: [String: Date] = [:]
     private var bgBusy = false
     private var charBusy = false
+
+    /// True when this key has not been tried recently (failed paints/downloads retry after a pause
+    /// instead of being given up for the whole session).
+    private func shouldAttempt(_ key: String, cooldown: TimeInterval = 45) -> Bool {
+        if let t = attempted[key], Date().timeIntervalSince(t) < cooldown { return false }
+        attempted[key] = Date()
+        return true
+    }
+
+    /// The background reference a beat should display: its own bg_image, else the last painted
+    /// background of the same location from an earlier beat (PC `bgUrlForTurn`). Never the
+    /// story's cover/latest background from another scene.
+    private func beatBackgroundRef(story: [String: Any], beat: [String: Any]) -> String {
+        let own = StoryLogic.str(beat["bg_image"])
+        if !own.isEmpty { return own }
+        let turns = (story["turns"] as? [[String: Any]]) ?? []
+        guard let ts = StoryLogic.intVal(beat["ts"]),
+              let idx = turns.firstIndex(where: { StoryLogic.intVal($0["ts"]) == ts }) else { return "" }
+        func sceneKey(_ t: [String: Any]) -> String {
+            let tag = StoryLogic.str(t["scene_tag"])
+            return tag.isEmpty ? StoryLogic.str(t["scene_name"]) : tag
+        }
+        let tag = sceneKey(beat)
+        if tag.isEmpty { return "" }
+        var k = idx - 1
+        while k >= 0 {
+            let t = turns[k]
+            if sceneKey(t) != tag { break }
+            let bg = StoryLogic.str(t["bg_image"])
+            if !bg.isEmpty { return bg }
+            k -= 1
+        }
+        return ""
+    }
 
     private let images = ImageStore.shared
     private let onDevice = OnDeviceImageEngine.shared
@@ -628,20 +663,16 @@ final class ImageDirector: ObservableObject {
         // Painting outlives the story screen: results may only land if the same story is still open.
         let sid = StoryLogic.str(story["id"])
         // ---- Background ----
-        let sceneBg = StoryLogic.str(beat["bg_image"])
-        let storyBg = StoryLogic.str(story["background_image"])
-        let ref = sceneBg.isEmpty ? storyBg : sceneBg
+        let ref = beatBackgroundRef(story: story, beat: beat)
         if !ref.isEmpty {
-            if !ImageStore.exists(ref), images.canPaint, !attempted.contains("dl|" + ref) {
-                attempted.insert("dl|" + ref)
+            if !ImageStore.exists(ref), images.canPaint, shouldAttempt("dl|" + ref, cooldown: 30) {
                 _ = await images.downloadRef(ref)
             }
         } else if allowBackground && !bgBusy {
             let prompt = StoryLogic.str(beat["bg_prompt"]).isEmpty ? StoryLogic.str(beat["scene_name"]) : StoryLogic.str(beat["bg_prompt"])
             if !prompt.isEmpty {
                 let key = "bg|\(ts)|\(StoryLogic.str(beat["scene_tag"]))"
-                if force || !attempted.contains(key) {
-                    attempted.insert(key)
+                if force || shouldAttempt(key, cooldown: 60) {
                     await paintBackground(player: player, story: story, beat: beat, ts: ts, prompt: prompt)
                 }
             }
@@ -689,16 +720,14 @@ final class ImageDirector: ObservableObject {
         let baseRef = targetGuest != nil ? StoryLogic.str(targetGuest?["image"]) : StoryLogic.str(story["character_image"])
         if !baseRef.isEmpty { existingRefs.append(baseRef) }
         for ref in existingRefs {
-            if !ImageStore.exists(ref), images.canPaint, !attempted.contains("dl|" + ref) {
-                attempted.insert("dl|" + ref)
+            if !ImageStore.exists(ref), images.canPaint, shouldAttempt("dl|" + ref, cooldown: 30) {
                 _ = await images.downloadRef(ref)
             }
         }
         if !existingRefs.isEmpty { return }
         let mood = "calm"
         let key = "char|\(guestID ?? "lead")|\(mood)|\(ts)"
-        if !force && attempted.contains(key) { return }
-        attempted.insert(key)
+        if !force && !shouldAttempt(key, cooldown: 60) { return }
         if images.canPaint {
             charBusy = true
             status = "Painting \(targetName.isEmpty ? "character" : targetName) on your PC\u{2026}"
@@ -724,7 +753,9 @@ final class ImageDirector: ObservableObject {
             let prompt = "anime visual novel character portrait, upper body, plain pure white background, calm expression, \(targetName), \(role), \(look), single person, clean lineart"
             let negative = "multiple people, scenery, background, text, watermark, blurry"
             if let img = await onDevice.generate(prompt: prompt, negative: negative, seed: UInt32.random(in: 1...999999), steps: 10) {
-                let cut = ImageStore.matteWhiteBackground(img) ?? img
+                let cut: UIImage = await Task.detached(priority: .userInitiated) {
+                    ImageStore.matteWhiteBackground(img) ?? img
+                }.value
                 if let ref = images.savePNG(cut, subdir: "characters"), player.storyID == sid {
                     player.applyCharacterImage(ref, mood: mood, guestID: guestID, serverStory: nil)
                 }

@@ -39,8 +39,9 @@ actor LlamaEngine {
     deinit {
         llama_sampler_free(sampling)
         llama_batch_ext_free(batch)
-        llama_model_free(model)
+        // Context first, then the model it references.
         llama_free(context)
+        llama_model_free(model)
     }
 
     static func load(path: String) throws -> LlamaEngine {
@@ -122,13 +123,19 @@ actor LlamaEngine {
     func generate(prompt: String, maxTokens: Int,
                   shouldCancel: @Sendable () -> Bool = { false },
                   onProgress: ((Double) -> Void)? = nil,
-                  onToken: @escaping @Sendable (String) -> Void) -> (text: String, tokens: Int, seconds: Double) {
-        if shouldCancel() { return ("", 0, 0) }
+                  onToken: @escaping @Sendable (String) -> Void) -> (text: String, tokens: Int, seconds: Double, error: String?) {
+        if shouldCancel() { return ("", 0, 0, nil) }
         clearMemory()
         let promptTokens = tokenize(text: prompt, addBOS: true)
-        guard !promptTokens.isEmpty else { return ("", 0, 0) }
+        guard !promptTokens.isEmpty else { return ("", 0, 0, nil) }
 
         let nCtx = Int(llama_n_ctx(context))
+        // Refuse an oversized prompt up front instead of letting the decode silently fail and
+        // surfacing as an empty beat: keep at least 256 tokens of room for the reply.
+        let promptBudget = max(256, nCtx - 256)
+        guard promptTokens.count <= promptBudget else {
+            return ("", 0, 0, "The conversation is longer than the on-device model can hold (\(promptTokens.count) tokens, limit \(promptBudget)). Undo a beat or start a new story.")
+        }
         // Prefill in chunks of n_ubatch (512): 0–8% of the progress bar.
         let chunkSize = 512
         var pos: Int32 = 0
@@ -146,9 +153,9 @@ actor LlamaEngine {
                 llama_batch_ext_set_output_logits(batch, idx, j == end - 1)
                 pos += 1
             }
-            if i < promptTokens.count && shouldCancel() { return ("", 0, 0) }
+            if i < promptTokens.count && shouldCancel() { return ("", 0, 0, nil) }
             if llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0 {
-                return ("", 0, 0)
+                return ("", 0, 0, "The on-device model failed to read the prompt (context too long or out of memory). Undo a beat or reload the model.")
             }
             i = end
             onProgress?(0.01 + 0.07 * Double(i) / Double(promptTokens.count))
@@ -160,9 +167,12 @@ actor LlamaEngine {
         var output = ""
         var pending: [CChar] = []
         var generated = 0
+        var genError: String? = nil
         let start = Date()
+        let outputBudget = max(32, nCtx - Int(pos))
+        let limit = min(maxTokens, outputBudget)
 
-        while generated < maxTokens && Int(pos) < nCtx {
+        while generated < limit {
             if shouldCancel() { break }
             let id = llama_sampler_sample(sampling, context, -1)
             if llama_vocab_is_eog(vocab, id) { break }
@@ -184,7 +194,10 @@ actor LlamaEngine {
                 llama_batch_ext_set_pos(batch, idx, &p)
                 llama_batch_ext_set_output_logits(batch, idx, true)
             }
-            if llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0 { break }
+            if llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0 {
+                genError = "The on-device model ran out of memory while writing. Try a shorter beat or restart the app."
+                break
+            }
             pos += 1
             generated += 1
             onProgress?(min(0.95, 0.08 + 0.87 * Double(generated) / expected))
@@ -193,8 +206,13 @@ actor LlamaEngine {
             output += s
             onToken(s)
         }
+        // A cut-off reply (context/decode failure or the ctx window filled mid-reply) must not be
+        // passed off as complete JSON: flag it so the UI can retry or explain instead of failing parse.
+        if genError == nil && !shouldCancel() && generated >= limit && generated >= maxTokens {
+            genError = "The reply hit the on-device length limit and was cut off."
+        }
         onProgress?(1.0)
-        return (output, generated, Date().timeIntervalSince(start))
+        return (output, generated, Date().timeIntervalSince(start), genError)
     }
 }
 
@@ -334,6 +352,12 @@ final class LlamaRunner: ObservableObject {
         // A model switch tapped while the previous load is still running: queue it and start it
         // as soon as the current load finishes instead of silently dropping it.
         if loading { pendingPath = path; return }
+        // Never swap/free the engine out from under an in-flight generation: stop it and load once done.
+        if generating {
+            pendingPath = path
+            cancelFlag?.cancel()
+            return
+        }
         loading = true
         error = nil
         // Drop the previous engine while the replacement loads so generation can never run it.
@@ -377,7 +401,7 @@ final class LlamaRunner: ObservableObject {
         let d = UserDefaults.standard
         var base = (d.string(forKey: "lantern.base") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         while base.hasSuffix("/") { base.removeLast() }
-        let token = d.string(forKey: "lantern.token") ?? ""
+        let token = SyncKeychain.readToken() ?? ""
         guard !base.isEmpty, !token.isEmpty, let url = URL(string: base + "/api/ios/generate") else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -472,6 +496,7 @@ final class LlamaRunner: ObservableObject {
             stats = "Writing on your PC over Wi-Fi\u{2026}"
             let started = Date()
             Task { @MainActor in
+                defer { self.resumePendingLoadIfNeeded() }
                 if let r = await self.pcGenerate(prompt: prompt, maxTokens: maxTokens) {
                     self.generating = false
                     // Keep showing the streamed beat until its reveal catches up (no early jump to
@@ -493,6 +518,7 @@ final class LlamaRunner: ObservableObject {
                     return
                 }
                 if let engine = self.engine, self.loaded {
+                    self.error = nil
                     self.stats = "PC not reachable \u{2014} using this phone"
                     self.streamNarration = ""
                     self.streamDialogue = ""
@@ -517,8 +543,16 @@ final class LlamaRunner: ObservableObject {
         generating = true
         output = ""
         progress = 0
+        error = nil
         resetStreamState()
         generateLocal(engine: engine, prompt: prompt, maxTokens: maxTokens, completion: completion)
+    }
+
+    /// A model load requested mid-generation waits here (see `load(path:)`).
+    private func resumePendingLoadIfNeeded() {
+        guard !generating, !loading, let next = pendingPath else { return }
+        pendingPath = nil
+        load(path: next)
     }
 
     private func generateLocal(engine: LlamaEngine, prompt: String, maxTokens: Int,
@@ -557,13 +591,20 @@ final class LlamaRunner: ObservableObject {
             await MainActor.run {
                 self.generating = false
                 self.progress = 1.0
-                if flag.isCancelled { return }
+                self.cancelFlag = nil
+                if flag.isCancelled {
+                    self.resumePendingLoadIfNeeded()
+                    return
+                }
                 self.output = result.text
                 self.updatePartial(from: result.text)
                 self.streamingActive = self.didStreamTokens
                 self.stats = String(format: "%d tokens \u{00B7} %.1f tok/s \u{00B7} %.1f s", result.tokens, tps, wall)
-                self.cancelFlag = nil
+                if let e = result.error, !e.isEmpty {
+                    self.error = e
+                }
                 completion?(result.text, result.tokens, result.seconds)
+                self.resumePendingLoadIfNeeded()
             }
         }
     }

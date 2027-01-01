@@ -71,8 +71,8 @@ struct StoryScreenView: View {
         self.onOpenProfile = onOpenProfile
         let sid = player.storyID
         let d = UserDefaults.standard
-        let tracked = !sid.isEmpty && d.bool(forKey: "lantern.readTracked.\(sid)")
-        _readPages = State(initialValue: tracked ? Set(d.stringArray(forKey: "lantern.readPages.\(sid)") ?? []) : [])
+        let tracked = !sid.isEmpty && d.bool(forKey: "lantern.readv2Tracked.\(sid)")
+        _readPages = State(initialValue: tracked ? Set(d.stringArray(forKey: "lantern.readv2Pages.\(sid)") ?? []) : [])
         _readInitialized = State(initialValue: tracked)
         _readStoryID = State(initialValue: sid)
     }
@@ -256,6 +256,14 @@ struct StoryScreenView: View {
             return raw.reduce(into: [:]) { $0[$1.key] = StoryLogic.str($1.value) }
         }
         return player.status
+    }
+    private var uiSuddenEvent: [String: Any]? {
+        if let i = histIndex, i >= 0, i < player.turns.count,
+           let se = player.turns[i]["sudden_event"] as? [String: Any], !storyString(se["goal"]).isEmpty {
+            return se
+        }
+        if let se = uiStory["sudden_event"] as? [String: Any], !storyString(se["goal"]).isEmpty { return se }
+        return nil
     }
 
     private var bgRef: String {
@@ -1126,11 +1134,13 @@ struct StoryScreenView: View {
             let v = st[k] ?? ""
             return v.isEmpty ? nil : (k, v)
         } : []
+        let se = uiSuddenEvent
         return Group {
-            if chipDate || !chips.isEmpty {
+            if chipDate || !chips.isEmpty || se != nil {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         if chipDate { calendarCardView(cal) }
+                        if let se { suddenEventCard(se) }
                         ForEach(Array(chips.enumerated()), id: \.offset) { item in
                             HStack(spacing: 4) {
                                 Image(systemName: iconFor(item.element.0)).font(.caption2)
@@ -1193,11 +1203,49 @@ struct StoryScreenView: View {
         return ("\(mo) \(c.day ?? 1)", time, phase)
     }
 
+    private func suddenEventCard(_ se: [String: Any]) -> some View {
+        let goal = storyString(se["goal"])
+        let gname = storyString(se["gauge_name"]).isEmpty ? "Progress" : storyString(se["gauge_name"])
+        let cur = max(0, min(100, StoryLogic.intVal(se["current"]) ?? 0))
+        let tgt = max(1, StoryLogic.intVal(se["target"]) ?? 100)
+        let status = storyString(se["status"]).isEmpty ? "active" : storyString(se["status"])
+        let frac = max(0, min(1, Double(cur) / Double(tgt)))
+        let turns = max(0, StoryLogic.intVal(se["turns_left"]) ?? 0)
+        let outcome = storyString(se["outcome"])
+        let sub: String = status == "active"
+            ? "\(gname) \(cur)/\(tgt) \u{00B7} \(turns) turn\(turns == 1 ? "" : "s") left"
+            : ((status == "won" ? "Achieved" : (status == "lost" ? "Failed" : status.capitalized)) + (outcome.isEmpty ? "" : " \u{2014} " + outcome))
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: status == "won" ? "checkmark.circle.fill" : (status == "lost" ? "xmark.circle.fill" : "target"))
+                    .font(.caption2.weight(.bold)).foregroundStyle(accent)
+                Text(goal).font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.12))
+                    Capsule().fill(accent.opacity(0.9)).frame(width: max(4, geo.size.width * frac))
+                }
+            }
+            .frame(width: 150, height: 5)
+            Text(sub).font(.caption2).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .glassSurface(radius: 14, tint: Color(red: 12.0 / 255.0, green: 12.0 / 255.0, blue: 20.0 / 255.0),
+                      tintOpacity: 0.58, border: Color.white.opacity(0.10),
+                      shadowOpacity: 0.3, shadowRadius: 14, shadowY: 8, topHighlight: true)
+    }
+
     private func iconFor(_ key: String) -> String {
         switch key {
         case "location": return "mappin.and.ellipse"
         case "weather": return "cloud.sun"
         case "money": return "banknote"
+        case "condition": return "heart"
+        case "mood": return "face.smiling"
+        case "pose": return "figure.stand"
+        case "goal": return "target"
+        case "thought": return "bubble.left"
         default: return "heart"
         }
     }
@@ -1229,7 +1277,7 @@ struct StoryScreenView: View {
                 beatActionsRow
                     .offset(y: -28)
             }
-            .background(TypingFinishWatcher(hub: typingHub) { markCurrentPageRead() })
+            .background(TypingFinishWatcher(hub: typingHub, key: currentRevealKey(beat)) { markCurrentPageRead() })
             if live && hasPending && !player.busy {
                 dicePanel
                 .padding(.top, 2)
@@ -1241,9 +1289,21 @@ struct StoryScreenView: View {
 
     // MARK: Read tracking + unread beat typing
 
+    private func beatReadSig(_ beat: [String: Any]) -> String {
+        let raw = [StoryLogic.str(beat["narration"]), StoryLogic.str(beat["dialogue"]),
+                   StoryLogic.str(beat["player_say"]), StoryLogic.str(beat["speaker"])].joined(separator: "\u{1F}")
+        var h: UInt64 = 5381
+        for b in raw.utf8 { h = (h &* 33) &+ UInt64(b) }
+        return String(h, radix: 16)
+    }
+
+    /// Content-aware read key: includes the beat's text signature and page count, so edited /
+    /// regenerated beats and re-paginated pages are not mistaken for already-read pages.
     private func pageReadKey(_ beat: [String: Any], _ page: Int) -> String {
         let stamp = StoryLogic.intVal(beat["ts"]) ?? 0
-        return "\(stamp)|\(page)"
+        let n = max(1, bubblePages(for: beat).count)
+        let p = max(0, min(page, n - 1))
+        return "\(stamp)|\(beatReadSig(beat))|\(n)|\(p)"
     }
 
     private func isPageRead(_ beat: [String: Any], _ page: Int) -> Bool {
@@ -1256,15 +1316,17 @@ struct StoryScreenView: View {
         let sid = player.storyID
         guard !sid.isEmpty else { return }
         let d = UserDefaults.standard
-        d.set(true, forKey: "lantern.readTracked.\(sid)")
-        d.set(Array(readPages), forKey: "lantern.readPages.\(sid)")
+        d.set(true, forKey: "lantern.readv2Tracked.\(sid)")
+        d.set(Array(readPages), forKey: "lantern.readv2Pages.\(sid)")
+        d.removeObject(forKey: "lantern.readTracked.\(sid)")
+        d.removeObject(forKey: "lantern.readPages.\(sid)")
     }
 
     private func loadReadState(for sid: String) {
         guard !sid.isEmpty else { return }
         let d = UserDefaults.standard
-        let tracked = d.bool(forKey: "lantern.readTracked.\(sid)")
-        readPages = tracked ? Set(d.stringArray(forKey: "lantern.readPages.\(sid)") ?? []) : []
+        let tracked = d.bool(forKey: "lantern.readv2Tracked.\(sid)")
+        readPages = tracked ? Set(d.stringArray(forKey: "lantern.readv2Pages.\(sid)") ?? []) : []
         readInitialized = tracked
         readStoryID = sid
     }
@@ -1278,9 +1340,8 @@ struct StoryScreenView: View {
         if !readInitialized {
             var set = readPages
             for t in player.turns {
-                let st = StoryLogic.intVal(t["ts"]) ?? 0
                 let n = max(1, bubblePages(for: t).count)
-                for i in 0..<n { set.insert("\(st)|\(i)") }
+                for i in 0..<n { set.insert(pageReadKey(t, i)) }
             }
             readPages = set
             readInitialized = true
@@ -1298,11 +1359,10 @@ struct StoryScreenView: View {
 
     private func markBeatRead(_ beat: [String: Any]) {
         if (beat["_streaming"] as? Bool) == true { return }
-        let st = StoryLogic.intVal(beat["ts"]) ?? 0
         let n = max(1, bubblePages(for: beat).count)
         var changed = false
         for i in 0..<n {
-            let k = "\(st)|\(i)"
+            let k = pageReadKey(beat, i)
             if !readPages.contains(k) { readPages.insert(k); changed = true }
         }
         if changed { persistReadPages() }
@@ -1634,6 +1694,13 @@ struct StoryScreenView: View {
         return ceil(Double(t.count) / bubbleCharsPerLine)
     }
 
+
+    private func currentRevealKey(_ beat: [String: Any]) -> String {
+        let st = StoryLogic.intVal(beat["ts"]) ?? 0
+        let pages = bubblePages(for: beat)
+        let p = max(0, min(bubblePage, max(0, pages.count - 1)))
+        return "\(player.storyID)|\(st)|\(p)|\((beat["_streaming"] as? Bool) == true ? runner.streamId : 0)"
+    }
 
     @ViewBuilder
     private func bubblePageView(_ page: Int, pages: [(say: String?, narration: String?, dialogue: String?)],
@@ -3528,11 +3595,14 @@ func richInline(_ raw: String) -> AttributedString {
 /// Invisible lifecycle watcher: calls `onFinish` whenever a page's typewriter completes.
 struct TypingFinishWatcher: View {
     @ObservedObject var hub: StoryTypingHub
+    var key: String = ""
     let onFinish: () -> Void
     var body: some View {
         Color.clear
             .frame(width: 0, height: 0)
-            .onChange(of: hub.finishTick) { _, _ in onFinish() }
+            .onChange(of: hub.finishTick) { _, _ in
+                if key.isEmpty || hub.finishedKey == key { onFinish() }
+            }
     }
 }
 
@@ -3543,6 +3613,7 @@ final class StoryTypingHub: ObservableObject {
     static let shared = StoryTypingHub()
     @Published private(set) var skipTick = 0
     @Published private(set) var finishTick = 0
+    @Published private(set) var finishedKey = ""
     @Published private(set) var isAnimating = false
     private var active = 0
     func begin() {
@@ -3554,7 +3625,7 @@ final class StoryTypingHub: ObservableObject {
         if active == 0 && isAnimating { isAnimating = false }
     }
     func skipAll() { if active > 0 { skipTick &+= 1 } }
-    func finish() { finishTick &+= 1 }
+    func finish(_ key: String = "") { finishedKey = key; finishTick &+= 1 }
 }
 
 /// Typewriter text that honours the "Text speed" setting (slow / normal / fast / instant).
@@ -3605,7 +3676,7 @@ struct RevealText: View {
             // Streaming / instant beats show the full text directly: one Text layout, no hidden
             // reserve copy and no per-update task restart (much lighter while the AI is typing).
             Text(f)
-                .onAppear { Task { @MainActor in typingHub.finish() } }
+                .onAppear { Task { @MainActor in typingHub.finish(revealKey) } }
         } else {
             ZStack(alignment: .topLeading) {
                 Text(f).opacity(0).accessibilityHidden(true)
@@ -3644,7 +3715,7 @@ struct RevealText: View {
             }
         }
         if Task.isCancelled { return }
-        typingHub.finish()
+        typingHub.finish(revealKey)
     }
 }
 
@@ -3776,7 +3847,7 @@ struct RevealAttributedText: View {
         if speed == "instant" {
             Text(f)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .onAppear { Task { @MainActor in typingHub.finish() } }
+                .onAppear { Task { @MainActor in typingHub.finish(revealKey) } }
         } else {
             ZStack(alignment: .topLeading) {
                 Text(f).opacity(0).accessibilityHidden(true)
@@ -3816,7 +3887,7 @@ struct RevealAttributedText: View {
             }
         }
         if Task.isCancelled { return }
-        typingHub.finish()
+        typingHub.finish(revealKey)
     }
 }
 

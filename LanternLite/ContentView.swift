@@ -170,7 +170,7 @@ struct ContentView: View {
     @StateObject private var player = StoryPlayer()
     @StateObject private var library = LibraryStore()
 
-    @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
+    @AppStorage("lantern.serverURL") private var serverURL = ""
     @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
     @AppStorage("lantern.mood") private var backdropMood = "dusk"
     @AppStorage("lantern.textEngine") private var textEngine = "phone"
@@ -465,7 +465,7 @@ struct ContentView: View {
     private var setupForm: some View {
         VStack(alignment: .leading, spacing: 14) {
             field("Lantern server on your Wi-Fi") {
-                TextField("http://192.168.1.186:7777", text: $serverURL)
+                TextField("http://192.168.1.x:7777", text: $serverURL)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             }
             field("Passcode") {

@@ -747,6 +747,7 @@ struct StoryDetailView: View {
         updated["updated"] = Int(Date().timeIntervalSince1970)
         story = updated
         library.storeStory(updated)
+        library.queueStoryPush(updated)
         showEdit = false
     }
 

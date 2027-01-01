@@ -40,7 +40,7 @@ struct LibraryView: View {
         }
     }
 
-    @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
+    @AppStorage("lantern.serverURL") private var serverURL = ""
     @AppStorage("lantern.mood") private var backdropMood = "dusk"
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
@@ -1123,7 +1123,7 @@ struct LibraryView: View {
             Text("Pulls your saved stories, presets, painted covers and profile (name, accent, fonts) over Wi-Fi. Passcode = your Lantern passcode.")
                 .font(.caption).foregroundStyle(.white.opacity(0.67))
             field("PC address") {
-                TextField("http://192.168.1.186:7777", text: $serverURL)
+                TextField("http://192.168.1.x:7777", text: $serverURL)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             }
             field("Passcode") {

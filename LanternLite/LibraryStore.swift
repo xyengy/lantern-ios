@@ -7,8 +7,9 @@ import Darwin
 enum SyncKeychain {
     private static let service = "local.lantern.lite.sync"
     private static let account = "pcPasscode"
+    private static let tokenAccount = "pcSessionToken"
 
-    static func save(_ value: String) {
+    private static func saveRaw(_ account: String, _ value: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -21,7 +22,7 @@ enum SyncKeychain {
         SecItemAdd(add as CFDictionary, nil)
     }
 
-    static func read() -> String? {
+    private static func readRaw(_ account: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -35,13 +36,37 @@ enum SyncKeychain {
         return String(data: data, encoding: .utf8)
     }
 
-    static func delete() {
+    private static func deleteRaw(_ account: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
         SecItemDelete(query as CFDictionary)
+    }
+
+    static func save(_ value: String) { saveRaw(account, value) }
+    static func read() -> String? { readRaw(account) }
+    static func delete() { deleteRaw(account) }
+
+    /// Session token lives in Keychain (never plaintext UserDefaults). Legacy copies are migrated on read.
+    static func saveToken(_ value: String) {
+        let v = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if v.isEmpty { deleteRaw(tokenAccount) } else { saveRaw(tokenAccount, v) }
+        UserDefaults.standard.removeObject(forKey: "lantern.token")
+    }
+    static func readToken() -> String? {
+        if let t = readRaw(tokenAccount), !t.isEmpty { return t }
+        if let legacy = UserDefaults.standard.string(forKey: "lantern.token"), !legacy.isEmpty {
+            saveRaw(tokenAccount, legacy)
+            UserDefaults.standard.removeObject(forKey: "lantern.token")
+            return legacy
+        }
+        return nil
+    }
+    static func deleteToken() {
+        deleteRaw(tokenAccount)
+        UserDefaults.standard.removeObject(forKey: "lantern.token")
     }
 }
 
@@ -89,7 +114,7 @@ final class LibraryStore: ObservableObject {
     /// True once the phone has connected to the PC at least once (address + token + remembered passcode):
     /// the UI can then hide the manual pairing card and stay fully automatic.
     var hasSyncCredentials: Bool {
-        !syncNeedsRepair && !savedBase.isEmpty && !savedToken.isEmpty && SyncKeychain.read() != nil
+        !savedBase.isEmpty && !savedToken.isEmpty
     }
 
     static var docs: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
@@ -114,25 +139,37 @@ final class LibraryStore: ObservableObject {
     static var localIntrosURL: URL { docs.appendingPathComponent("intros_local.json") }
 
     var savedBase: String { defaults.string(forKey: "lantern.base") ?? "" }
-    var savedToken: String { defaults.string(forKey: "lantern.token") ?? "" }
+    var savedToken: String { SyncKeychain.readToken() ?? "" }
 
     /// Full sign-out: token, PC address, remembered passcode and sync bookkeeping are all removed
     /// so the 20 s auto-sync cannot silently log back in.
     func signOut() {
-        defaults.removeObject(forKey: "lantern.token")
+        SyncKeychain.deleteToken()
+        SyncKeychain.delete()
         defaults.removeObject(forKey: "lantern.base")
         defaults.removeObject(forKey: "lantern.syncedStoryIDs")
         defaults.removeObject(forKey: "lantern.pendingDeletes")
         defaults.removeObject(forKey: "lantern.profileUpdated")
-        SyncKeychain.delete()
+        defaults.removeObject(forKey: "lantern.profileDirty")
         pushTasks.values.forEach { $0.cancel() }
         pushTasks.removeAll()
         pushGen.removeAll()
+        HTTPCookieStorage.shared.removeCookies(since: .distantPast)
         syncNeedsRepair = false
         busy = false
         status = ""
         error = nil
         lastAutoSync = .distantPast
+    }
+
+    /// True when a sync error means the pairing itself is wrong (passcode changed / rejected),
+    /// as opposed to a transient network drop or timeout that should just retry next auto-sync.
+    private func isPairingFailure(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == "Lantern" {
+            return ns.code == 2 || ns.code == 401 || ns.code == 403
+        }
+        return false
     }
 
     /// True when the story was deleted on the phone (tombstone queued or its file is gone):
@@ -217,6 +254,10 @@ final class LibraryStore: ObservableObject {
                     if (try? data.write(to: dir.appendingPathComponent(fname), options: .atomic)) != nil {
                         d.set("photo", forKey: "lantern.avatar")
                         d.set(fname, forKey: "lantern.avatarFile")
+                        // Drop the replaced avatar file so old photos don't pile up in Documents/profile.
+                        if !existing.isEmpty, existing != fname, existing.hasPrefix("avatar-") {
+                            try? FileManager.default.removeItem(at: dir.appendingPathComponent(existing))
+                        }
                     }
                 }
             } else {
@@ -254,7 +295,21 @@ final class LibraryStore: ObservableObject {
                             // Content-unique name: a changed portrait gets a new path so the decoded-image cache can't serve the old face.
                             let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
                             let fname = safe + "-" + tag + "." + ext
-                            if (try? data.write(to: dir.appendingPathComponent(fname), options: .atomic)) != nil { imgName = fname }
+                            if (try? data.write(to: dir.appendingPathComponent(fname), options: .atomic)) != nil {
+                                imgName = fname
+                                // Remove the replaced generated portrait(s) for this persona (only generated
+                                // names: <safe>.<ext> or <safe>-<8 hex>.<ext>), never another persona's file.
+                                for old in existingFiles where old != fname {
+                                    var matches = old == safe + "." + ext
+                                    if !matches && old.hasPrefix(safe + "-") {
+                                        let rest = old.dropFirst(safe.count + 1)
+                                        let parts = rest.split(separator: ".", maxSplits: 1)
+                                        matches = parts.count == 2 && parts[0].count == 8
+                                            && parts[0].allSatisfy { $0.isHexDigit } && String(parts[1]) == ext
+                                    }
+                                    if matches { try? FileManager.default.removeItem(at: dir.appendingPathComponent(old)) }
+                                }
+                            }
                         }
                     }
                 } else if !raw.isEmpty, FileManager.default.fileExists(atPath: dir.appendingPathComponent(raw).path) {
@@ -323,8 +378,9 @@ final class LibraryStore: ObservableObject {
             await pushProfile(profile)
             if defaults.bool(forKey: "lantern.profileDirty") { return }
         }
-        let base = normalize(savedBase.isEmpty ? "http://192.168.1.186:7777" : savedBase)
-        guard !savedToken.isEmpty, let baseURL = URL(string: base) else { return }
+        guard !savedBase.isEmpty, !savedToken.isEmpty else { return }
+        let base = normalize(savedBase)
+        guard let baseURL = URL(string: base) else { return }
         guard let data = try? await pcGet(base: baseURL, path: "api/profile", token: savedToken),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let p = obj["profile"] as? [String: Any] else { return }
@@ -399,6 +455,10 @@ final class LibraryStore: ObservableObject {
 
     private func postStory(_ story: [String: Any]) async -> Bool {
         guard !savedBase.isEmpty, !savedToken.isEmpty else { return false }
+        if let sid = story["id"] as? String {
+            let pend = pendingDeletes
+            if pend.contains(sid) || pend.contains("__ALL__") { return false } // deleted meanwhile: never resurrect
+        }
         let base = normalize(savedBase)
         guard let baseURL = URL(string: base) else { return false }
         do {
@@ -455,6 +515,10 @@ final class LibraryStore: ObservableObject {
     }
 
     private func seedIfNeeded() {
+        // The bundled demo story is installed at most once per install (deleting it must not
+        // bring it back on the next launch, and it is never auto-uploaded to the PC).
+        if defaults.bool(forKey: "lantern.seedInstalled") { return }
+        defaults.set(true, forKey: "lantern.seedInstalled")
         let fm = FileManager.default
         if let files = try? fm.contentsOfDirectory(atPath: Self.storiesDir.path),
            files.contains(where: { $0.hasSuffix(".json") }) { return }
@@ -463,7 +527,9 @@ final class LibraryStore: ObservableObject {
            let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let id = d["id"] as? String {
             let copy = Self.storiesDir.appendingPathComponent(id + ".json")
-            try? data.write(to: copy, options: .atomic)
+            if (try? data.write(to: copy, options: .atomic)) != nil {
+                defaults.set(id, forKey: "lantern.seedStoryID")
+            }
         }
     }
 
@@ -819,7 +885,13 @@ final class LibraryStore: ObservableObject {
                 let isPreset = !e.preset.isEmpty && e.preset != "custom"
                 if isPreset && seenPresets.contains(e.preset) { duplicate = true }
                 if duplicate {
-                    try? fm.removeItem(at: e.url)
+                    // Never destroy a duplicate copy: move it to Documents/Quarantine so it is
+                    // hidden from the list but stays recoverable if it was the wrong pick.
+                    let q = Self.docs.appendingPathComponent("Quarantine", isDirectory: true)
+                    try? fm.createDirectory(at: q, withIntermediateDirectories: true)
+                    let tag = String(UUID().uuidString.prefix(6))
+                    let dest = q.appendingPathComponent(e.url.deletingPathExtension().lastPathComponent + "-dup-" + tag + ".json")
+                    try? fm.moveItem(at: e.url, to: dest)
                     continue
                 }
                 seenIDs.insert(e.id)
@@ -854,8 +926,11 @@ final class LibraryStore: ObservableObject {
     /// Delete one saved story from the phone and push the same deletion to the PC in the background.
     func deleteStory(id: String) {
         guard !id.isEmpty else { return }
+        pushGen[id] = (pushGen[id] ?? 0) + 1
+        pushTasks[id]?.cancel()
+        pushTasks[id] = nil
         try? FileManager.default.removeItem(at: Self.storiesDir.appendingPathComponent(id + ".json"))
-        if hasSyncCredentials {
+        if !savedBase.isEmpty && !savedToken.isEmpty {
             addPendingDelete(id)
             Task { await flushPendingDeletes() }
         }
@@ -865,13 +940,16 @@ final class LibraryStore: ObservableObject {
     /// Windows Saved stories toolbar "Delete all" (also clears every story on the PC when synced).
     func deleteAllStories() {
         let fm = FileManager.default
+        pushTasks.values.forEach { $0.cancel() }
+        pushTasks.removeAll()
+        for k in pushGen.keys { pushGen[k] = (pushGen[k] ?? 0) + 1 }
         if let files = try? fm.contentsOfDirectory(at: Self.storiesDir, includingPropertiesForKeys: nil) {
             for u in files where u.pathExtension.lowercased() == "json" {
                 try? fm.removeItem(at: u)
             }
         }
         defaults.removeObject(forKey: "lantern.lastStoryID")
-        if hasSyncCredentials {
+        if !savedBase.isEmpty && !savedToken.isEmpty {
             var set = pendingDeletes
             set.insert("__ALL__")
             pendingDeletes = set
@@ -894,8 +972,14 @@ final class LibraryStore: ObservableObject {
         error = nil
         status = "Signing in to your PC…"
         defer { busy = false }
-        let base = normalize(rawBase.isEmpty ? (savedBase.isEmpty ? "http://192.168.1.186:7777" : savedBase) : rawBase)
-        guard let baseURL = URL(string: base) else { error = "That server address doesn't look right."; return }
+        let rawInput = rawBase.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pick = rawInput.isEmpty ? savedBase : rawInput
+        guard !pick.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            error = "Enter your PC's address (for example http://192.168.1.x:7777)."
+            return
+        }
+        let base = normalize(pick)
+        guard let baseURL = URL(string: base), baseURL.host != nil else { error = "That server address doesn't look right."; return }
         var token = ""
         do {
             // First ask whether the PC has a passcode at all. Without one the server lets LAN
@@ -940,7 +1024,9 @@ final class LibraryStore: ObservableObject {
         } catch {
             self.error = error.localizedDescription
             status = ""
-            self.syncNeedsRepair = true
+            // A network drop must not disable pushes/tombstones or hide automatic sync:
+            // only a rejected passcode / auth failure needs the pairing card to reappear.
+            if isPairingFailure(error) { self.syncNeedsRepair = true }
             return
         }
         let previousBase = savedBase
@@ -951,8 +1037,9 @@ final class LibraryStore: ObservableObject {
             defaults.removeObject(forKey: "lantern.profileUpdated")
         }
         defaults.set(base, forKey: "lantern.base")
-        defaults.set(token, forKey: "lantern.token")
+        SyncKeychain.saveToken(token)
         SyncKeychain.save(passcode)
+        syncNeedsRepair = false
         await flushPendingDeletes()
         await fetchProfile(force: false)
 
@@ -1045,6 +1132,9 @@ final class LibraryStore: ObservableObject {
                 if pcIDs.contains(lid) || pending.contains(lid) || pending.contains("__ALL__") { continue }
                 guard let ld = try? Data(contentsOf: file),
                       let lo = try? JSONSerialization.jsonObject(with: ld) as? [String: Any] else { continue }
+                if lid == defaults.string(forKey: "lantern.seedStoryID") {
+                    continue // bundled demo story stays local-only; never auto-upload it
+                }
                 if previouslySynced.contains(lid) {
                     try? FileManager.default.removeItem(at: file)
                     removedLocal += 1
@@ -1106,7 +1196,7 @@ final class LibraryStore: ObservableObject {
         } catch {
             self.error = error.localizedDescription
             status = ""
-            syncNeedsRepair = true
+            if isPairingFailure(error) { syncNeedsRepair = true }
         }
     }
 

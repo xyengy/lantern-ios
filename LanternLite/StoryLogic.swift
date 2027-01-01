@@ -6,13 +6,13 @@ import Foundation
 /// story extras (outfit, event cut, relationships, inventory, skills), story state context and memory.
 enum StoryLogic {
 
-    static let promptVersion = 13
+    static let promptVersion = 14
     static let textMax = 3
     static let textChars = 240
     static let phoneMaxMessages = 300
     static let maxGuests = 6
     static let saveLimit = 12
-    static let statusKeys = ["location", "weather", "money", "condition"]
+    static let statusKeys = ["location", "weather", "money", "condition", "mood", "pose", "goal", "thought"]
     static let moodValues = ["calm", "happy", "angry", "surprised", "sad"]
 
     // MARK: - Small helpers
@@ -498,10 +498,10 @@ enum StoryLogic {
         }
         if f["status"] == true {
             blocks.append("STATUS WINDOW - \"status\"\n"
-                + "- The player sees a small HUD showing location, weather, money and condition (the clock lives in \"calendar\"). Every beat send \"status\": {\"location\": \"where the player is right now, short (e.g. 'Ranger Station')\", \"weather\": \"current weather, short (e.g. 'Cold drizzle', 'Clear')\", \"money\": \"what the player is carrying (e.g. '$14.20', '12 silver crowns', 'Empty pockets')\", \"condition\": \"the player's physical or mental state in a word or two (e.g. 'Tired', 'Soaked and shivering', 'Fine')\"}.\n"
-                + "- On the first beat establish all four values from the setting. After that keep the previous value whenever nothing changed, and update a field the moment the story changes it: a new place, weather turning, money spent or earned, an injury, exhaustion or fear.")
+                + "- The player sees a HUD showing location, weather, money and condition, plus an optional expandable character panel (mood, pose, current goal, inner thought). The clock lives in \"calendar\". Every beat send \"status\": {\"location\": \"where the player is right now, short (e.g. 'Ranger Station')\", \"weather\": \"current weather, short (e.g. 'Cold drizzle', 'Clear')\", \"money\": \"what the player is carrying (e.g. '$14.20', '12 silver crowns', 'Empty pockets')\", \"condition\": \"the player's physical or mental state in a word or two (e.g. 'Tired', 'Soaked and shivering', 'Fine')\", \"mood\": \"\(cname)'s current feeling in one or two words\", \"pose\": \"\(cname)'s current body language/pose in 1-4 words\", \"goal\": \"what \(cname) wants right now in one short phrase\", \"thought\": \"a short unspoken thought or worry (under 12 words) if useful\"}.\n"
+                + "- On the first beat establish the values from the setting. After that keep the previous value whenever nothing changed, and update a field the moment the story changes it: a new place, weather turning, money spent or earned, an injury, exhaustion or fear. Optional fields may be omitted when unchanged.")
         } else {
-            blocks.append("STATUS WINDOW is OFF for this story: always send \"status\": {\"location\": \"\", \"weather\": \"\", \"money\": \"\", \"condition\": \"\"}.")
+            blocks.append("STATUS WINDOW is OFF for this story: always send \"status\": {\"location\": \"\", \"weather\": \"\", \"money\": \"\", \"condition\": \"\", \"mood\": \"\", \"pose\": \"\", \"goal\": \"\", \"thought\": \"\"}.")
         }
         return blocks.joined(separator: "\n\n").replacingOccurrences(of: "{char_name}", with: cname)
     }
@@ -511,6 +511,9 @@ enum StoryLogic {
     STORY EXTRAS (always include these keys in the beat JSON)
     - "outfit": current outfit of {char_name} in 1-3 words (e.g. "red raincoat", "tavern dress"). On the opening set it from the scene; otherwise keep the previous outfit when unchanged and change it only when the story has them change clothes.
     - "event_cut": "" on normal beats. Rarely - at most once every 8-10 beats - when a beat is a truly iconic, screenshot-worthy moment (a kiss, a duel, a dramatic reveal, a striking tableau with the characters in frame), set it to a vivid one-sentence illustration brief: who is in frame, what they are doing, where, lighting and mood. The app paints it as a collectible CG. Never mention "event cut" in the story text.
+    - "guest_moods": optional list for guests present in this beat who visibly emote: [{"name": "guest name", "mood": "calm|happy|angry|surprised|sad"}]. Omit or [] when guests keep their current expression.
+    - "bgm": "" unless the [BGM] note lists available local tracks and the scene's mood clearly calls for a different track; then return the exact track filename. Never invent track names.
+    - "gauge_delta": 0 unless a [SUDDEN EVENT] note is active; then an integer from -3 to 3 showing how strongly this beat's outcome moved the gauge toward the goal (positive) or away (negative).
     - "relationships": list for {char_name} and any other person in the cast whose bond with the player matters: [{"name": "character name", "trust": 0-100, "affection": 0-100, "tension": 0-100, "note": "short note on how they feel about the player"}]. Start from the previous values, move them only a little per beat (about -10..+10) unless something big happens, and always send the current values for {char_name}.
     - "inventory": the player's carried items as up to 8 short strings (e.g. "brass key", "3 silver"). Carry them over every beat; add or remove only when the story does.
     - "skills": object of the player's notable skills with levels 1-5 (e.g. {"Lockpicking": 2, "Persuasion": 3}). Carry them over every beat and raise a skill only when the player clearly uses or learns it. A dice check's "trait" may name one of these skills.
@@ -572,7 +575,7 @@ enum StoryLogic {
     - "bg_tier": "standard" for almost everything. "advanced" only for a truly grand, epic, wide establishing shot (vast landscape, sweeping skyline, colossal architecture, battlefield, dramatic vista) and only when the scene changes; never for ordinary rooms, stalls, alleys, streets, corridors, taverns, cafes, markets, small interiors or character-focused beats.
     - "mood": {char_name}'s visible emotion in THIS beat, exactly one of: calm, happy, angry, surprised, sad. Judge it from what {char_name} says and does in the beat you just wrote. Use calm for ordinary talk or level tone; happy for warmth, relief or humour; angry for threats or confrontation; surprised for sudden shocks; sad for grief, guilt or loss. Vary it as the scene shifts instead of repeating the same mood every beat; use calm when {char_name} is not speaking or the emotion is unclear.
 
-    Reply with ONLY a JSON object with the keys: narration, player_say, speaker, dialogue, arrive, check, texts, status, calendar, choices, scene_tag, scene_name, bg_prompt, bg_tier, mood, outfit, event_cut, relationships, inventory, skills.
+    Reply with ONLY a JSON object with the keys: narration, player_say, speaker, dialogue, arrive, check, texts, status, calendar, choices, scene_tag, scene_name, bg_prompt, bg_tier, mood, outfit, event_cut, guest_moods, bgm, gauge_delta, relationships, inventory, skills.
     """
 
     static func buildSystemPrompt(title: String, premise: String, charName: String, charRole: String,
@@ -647,6 +650,9 @@ enum StoryLogic {
         let stateLines = storyStateContext(story)
         if !stateLines.isEmpty {
             sys += "\n\n[STORY STATE - keep consistent with this]\n" + stateLines.joined(separator: "\n")
+        }
+        for note in [roleplayStyleContext(story), lorebookContext(story, action: nil, history: []), suddenEventContext(story)] where !note.isEmpty {
+            sys += "\n\n" + note
         }
         let user = calNote + "\n" + openingInstruction(story)
         return (sys, user)
@@ -765,8 +771,11 @@ enum StoryLogic {
         if !stateLines.isEmpty {
             sys += "\n\n[STORY STATE - keep consistent with this]\n" + stateLines.joined(separator: "\n")
         }
-        var messages: [(String, String)] = [("system", sys)]
         let history = (story["turns"] as? [[String: Any]]) ?? []
+        for note in [roleplayStyleContext(story), lorebookContext(story, action: llmAction ?? action, history: history), suddenEventContext(story)] where !note.isEmpty {
+            sys += "\n\n" + note
+        }
+        var messages: [(String, String)] = [("system", sys)]
         let keep = 24
         let recent = history.count > keep ? Array(history.suffix(keep)) : history
         for (i, t) in recent.enumerated() {
@@ -949,8 +958,11 @@ enum StoryLogic {
             // Whole-word phrase match only (short quotes like "No." must not vanish inside
             // "Nobody"), and keep quotes with no ASCII words instead of dropping them.
             if !qn.isEmpty && phraseIn(dlgNorm, qn) { continue }
-            extra.append(q.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-                .trimmingCharacters(in: .whitespacesAndNewlines))
+            // Keep the pulled speech marked as spoken (curly quotes) so the bubble renders it white
+            // instead of as dim unquoted action when dialogue already contains quoted speech.
+            let cleaned = q.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            extra.append("\u{201C}" + cleaned + "\u{201D}")
         }
         var dlg = dialogue.trimmingCharacters(in: .whitespacesAndNewlines)
         if !extra.isEmpty {
@@ -1220,6 +1232,21 @@ enum StoryLogic {
         }
         let outfit = cleanLine(obj["outfit"], 40)
         let eventCut = cleanLine(obj["event_cut"], 200)
+        let bgm = cleanLine(obj["bgm"], 120)
+        let gaugeDelta = max(-3, min(3, intVal(obj["gauge_delta"]) ?? 0))
+        var guestMoods: [[String: Any]] = []
+        if let rawGM = obj["guest_moods"] as? [Any] {
+            var seenGM = Set<String>()
+            for item in rawGM {
+                guard let gm = item as? [String: Any] else { continue }
+                let gn = cleanLine(gm["name"], 40)
+                if gn.isEmpty || seenGM.contains(gn.lowercased()) { continue }
+                seenGM.insert(gn.lowercased())
+                let rawMood = str(gm["mood"]).lowercased().filter { $0.isLetter }
+                guestMoods.append(["name": gn, "mood": moodValues.contains(rawMood) ? rawMood : "calm"])
+            }
+            guestMoods = Array(guestMoods.prefix(6))
+        }
         // Optional fields stay nil when the model left the key out (or sent the wrong type), so
         // applyTurnFeatures can fall back to the previous story state.
         var relationships: [Any]? = nil
@@ -1280,6 +1307,9 @@ enum StoryLogic {
             "calendar": cal,
             "outfit": outfit,
             "event_cut": eventCut,
+            "bgm": bgm,
+            "gauge_delta": gaugeDelta,
+            "guest_moods": guestMoods,
             "player_action": NSNull(),
             "ts": Int(Date().timeIntervalSince1970),
         ]
@@ -1404,6 +1434,73 @@ enum StoryLogic {
         turn["outfit"] = outfit
         if !outfit.isEmpty { story["current_outfit"] = outfit }
         turn["event_cut"] = cleanLine(turn["event_cut"], 200)
+        if str(turn["event_cut"]).isEmpty, let rules = story["event_cut_rules"] as? [Any] {
+            let hay = ["narration", "dialogue", "player_say", "player_action"].map { str(turn[$0]) }.joined(separator: " ").lowercased()
+            for rawRule in rules {
+                let rule = str(rawRule)
+                if rule.isEmpty { continue }
+                let parts = rule.components(separatedBy: "|")
+                let hasBrief = parts.count > 1
+                let key = (hasBrief ? parts[0] : rule).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let desc = String((hasBrief ? parts.dropFirst().joined(separator: "|") : rule).trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+                if !key.isEmpty && !desc.isEmpty && hay.contains(key) {
+                    turn["event_cut"] = desc
+                    break
+                }
+            }
+        }
+        // Guest expressions: apply per-guest mood hints onto the guest registry.
+        if let gms = turn["guest_moods"] as? [[String: Any]], var guests = story["guests"] as? [[String: Any]] {
+            for gm in gms {
+                let gn = str(gm["name"]).lowercased()
+                if gn.isEmpty { continue }
+                for i in guests.indices where str(guests[i]["name"]).lowercased() == gn {
+                    guests[i]["mood"] = str(gm["mood"])
+                }
+            }
+            story["guests"] = guests
+        }
+        // Local BGM: accept only a plain filename; "" keeps the current track.
+        let wantedBgm = str(turn["bgm"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeBgm = wantedBgm.range(of: "^[A-Za-z0-9][A-Za-z0-9 ._()\\-]{0,100}\\.[A-Za-z0-9]{2,5}$", options: .regularExpression) != nil ? wantedBgm : ""
+        turn["bgm_before"] = str(story["current_bgm"])
+        if !safeBgm.isEmpty && safeBgm != str(story["current_bgm"]) {
+            story["current_bgm"] = safeBgm
+        }
+        turn["bgm"] = safeBgm
+        // Sudden event gauge: optional timed goal resolved from the model's gauge_delta.
+        if var ev = story["sudden_event"] as? [String: Any], !str(ev["goal"]).isEmpty {
+            let statusNow = str(ev["status"]).isEmpty ? "active" : str(ev["status"])
+            if statusNow == "active" {
+                turn["sudden_before"] = ev
+                let delta = max(-3, min(3, intVal(turn["gauge_delta"]) ?? 0))
+                let cur = max(0, min(100, (intVal(ev["current"]) ?? intVal(ev["start"]) ?? 0) + delta))
+                let left = max(0, (intVal(ev["turns_left"]) ?? 0) - 1)
+                let start = intVal(ev["start"]) ?? 0
+                let target = intVal(ev["target"]) ?? 100
+                ev["current"] = cur
+                ev["turns_left"] = left
+                let won = target >= start ? cur >= target : cur <= target
+                if won {
+                    ev["status"] = "won"
+                    ev["outcome"] = "\(str(ev["goal"])) - achieved with \(str(ev["gauge_name"])) at \(cur)."
+                } else if left <= 0 {
+                    ev["status"] = "lost"
+                    ev["outcome"] = "\(str(ev["goal"])) - ran out of turns with \(str(ev["gauge_name"])) at \(cur)."
+                }
+                turn["gauge_delta"] = delta
+                story["sudden_event"] = ev
+                turn["sudden_event"] = ["goal": ev["goal"] ?? "", "gauge_name": ev["gauge_name"] ?? "", "current": cur,
+                                        "target": target, "turns_left": left, "status": ev["status"] ?? "active",
+                                        "outcome": ev["outcome"] ?? ""]
+            } else {
+                turn["gauge_delta"] = 0
+                turn["sudden_event"] = ["goal": ev["goal"] ?? "", "gauge_name": ev["gauge_name"] ?? "",
+                                        "current": intVal(ev["current"]) ?? 0, "target": intVal(ev["target"]) ?? 100,
+                                        "turns_left": intVal(ev["turns_left"]) ?? 0, "status": ev["status"] ?? "",
+                                        "outcome": ev["outcome"] ?? ""]
+            }
+        }
         if let rawInv = turn["inventory"] as? [Any] {
             var inv: [String] = []
             for item in rawInv {
@@ -1515,8 +1612,134 @@ enum StoryLogic {
 
     /// server.py _story_state_context: compact running state fed to the model with every beat so
     /// a small local model stays consistent (outfit, relationships, inventory, skills, pinned canon, memory).
+    // MARK: - Story direction context (server.py _roleplay_style_context / _lorebook_context / _sudden_event_context)
+
+    static let roleplayStyleDefaults: [String: String] = [
+        "pov": "second", "tense": "present", "length": "auto", "emphasis": "balanced",
+        "pacing": "normal", "difficulty": "normal", "genre": "", "voice": "",
+    ]
+    static let roleplayStyleOptions: [String: [String]] = [
+        "pov": ["first", "second", "third"], "tense": ["present", "past"],
+        "length": ["auto", "short", "medium", "long"], "emphasis": ["balanced", "dialogue", "action"],
+        "pacing": ["normal", "slow", "fast"], "difficulty": ["normal", "easy", "hard"],
+    ]
+
+    static func normalizeRoleplayStyle(_ raw: Any?) -> [String: String] {
+        var out = roleplayStyleDefaults
+        guard let d = raw as? [String: Any] else { return out }
+        for (k, opts) in roleplayStyleOptions {
+            let v = str(d[k]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if opts.contains(v) { out[k] = v }
+        }
+        for k in ["genre", "voice"] {
+            let v = replace(str(d[k]), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            out[k] = String(v.prefix(120))
+        }
+        return out
+    }
+
+    static func roleplayStyleContext(_ story: [String: Any]) -> String {
+        let st = normalizeRoleplayStyle(story["roleplay_style"])
+        if st == roleplayStyleDefaults { return "" }
+        let povMap = ["first": "first person ('I') for the player's voice and narration centered on the player",
+                      "second": "second person ('you') as the default interactive style",
+                      "third": "third person ('he/she/they') for narration about the player"]
+        let pov = povMap[st["pov"] ?? ""] ?? (st["pov"] ?? "")
+        let lengthMap = ["short": "Keep each beat short (1-2 sentences per field).",
+                         "medium": "Use a balanced medium beat (2-3 sentences per field).",
+                         "long": "Write richer, longer beats (3-5 sentences per field) when the scene earns it.",
+                         "auto": ""]
+        let emphMap = ["dialogue": "Emphasize spoken dialogue and emotional exchange over action.",
+                       "action": "Emphasize physical action, staging and environmental detail; keep dialogue terser.",
+                       "balanced": ""]
+        let pacingMap = ["slow": "Pace the story slowly: linger on mood and small details.",
+                         "fast": "Pace the story briskly: keep events moving every beat.",
+                         "normal": ""]
+        let diffMap = ["easy": "World difficulty: forgiving; let clever player ideas usually work.",
+                       "hard": "World difficulty: harsh and consequential; setbacks are real and costs stick.",
+                       "normal": ""]
+        var bits = ["STYLE PROFILE (apply to every beat): narration POV/voice: \(pov)."]
+        if (st["tense"] ?? "present") != "present" { bits.append("Use past tense narration consistently.") }
+        let genre = st["genre"] ?? ""
+        let voice = st["voice"] ?? ""
+        let extras: [String] = [
+            lengthMap[st["length"] ?? ""] ?? "",
+            emphMap[st["emphasis"] ?? ""] ?? "",
+            pacingMap[st["pacing"] ?? ""] ?? "",
+            diffMap[st["difficulty"] ?? ""] ?? "",
+            genre.isEmpty ? "" : "Genre/tone flavour: \(genre).",
+            voice.isEmpty ? "" : "Narrator voice: \(voice).",
+        ]
+        for extra in extras where !extra.isEmpty { bits.append(extra) }
+        return bits.joined(separator: "\n")
+    }
+
+    static func normalizeLorebook(_ raw: Any?) -> [[String: Any]] {
+        guard let arr = raw as? [Any] else { return [] }
+        var out: [[String: Any]] = []
+        for item in arr.prefix(80) {
+            guard let d = item as? [String: Any] else { continue }
+            let content = String(replace(str(d["content"]), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
+            if content.isEmpty { continue }
+            var keys: [String] = []
+            if let ks = d["keys"] as? String {
+                keys = ks.components(separatedBy: CharacterSet(charactersIn: ",;\n"))
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            } else if let kl = d["keys"] as? [Any] {
+                keys = kl.map { str($0).trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            }
+            keys = Array(keys.map { String($0.prefix(60)) }.prefix(12))
+            let rawName = replace(str(d["name"]), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            var name = String(rawName.prefix(60))
+            if name.isEmpty { name = keys.first ?? "Lore" }
+            let givenID = str(d["id"])
+            let id = givenID.isEmpty ? String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(10)) : givenID
+            let enabled: Bool = (d["enabled"] as? Bool) != false
+            out.append(["id": id, "name": name, "keys": keys, "content": content, "enabled": enabled])
+        }
+        return out
+    }
+
+    static func lorebookContext(_ story: [String: Any], action: String?, history: [[String: Any]]) -> String {
+        let entries = normalizeLorebook(story["lorebook"])
+        if entries.isEmpty { return "" }
+        let recent = history.suffix(2).map {
+            str($0["narration"]) + " " + str($0["dialogue"]) + " " + str($0["player_say"])
+        }.joined(separator: " ")
+        let hay = (str(action) + " " + recent).lowercased()
+        var picked: [String] = []
+        let budget = 1800
+        for e in entries {
+            if (e["enabled"] as? Bool) == false { continue }
+            let keys = ((e["keys"] as? [String]) ?? []).map { $0.lowercased() }.filter { !$0.isEmpty }
+            if !keys.isEmpty && !keys.contains(where: { hay.contains($0) }) { continue }
+            let line = "- \(str(e["name"])): \(str(e["content"]))"
+            if picked.reduce(0, { $0 + $1.count }) + line.count > budget { break }
+            picked.append(line)
+        }
+        if picked.isEmpty { return "" }
+        return "[LOREBOOK - world facts that apply to this beat; use naturally, never mention the lorebook]\n" + picked.joined(separator: "\n")
+    }
+
+    static func suddenEventContext(_ story: [String: Any]) -> String {
+        guard let ev = story["sudden_event"] as? [String: Any], (ev["enabled"] as? Bool) != false,
+              !str(ev["goal"]).isEmpty else { return "" }
+        let status = str(ev["status"]).isEmpty ? "active" : str(ev["status"])
+        if status != "active" {
+            let outcome = str(ev["outcome"])
+            return "[SUDDEN EVENT - RESOLVED: \(str(ev["goal"])) -> \(status.uppercased())\(outcome.isEmpty ? "" : ": " + outcome). Do not change gauge_delta (set 0) or replay the result; move on.]"
+        }
+        return "[SUDDEN EVENT - hidden goal: \(str(ev["goal"]))]\nGauge \(str(ev["gauge_name"])): \(intVal(ev["current"]) ?? 0) / target \(intVal(ev["target"]) ?? 100), \(intVal(ev["turns_left"]) ?? 0) turn(s) left.\nReturn \"gauge_delta\" from -3 to 3 for how strongly this beat's outcome moves the gauge toward the goal (positive = closer, negative = setback, 0 = no change). If this beat reaches the target or uses the last turn, narrate the outcome honestly; the app resolves the win/loss."
+    }
+
     static func storyStateContext(_ story: [String: Any]) -> [String] {
         var lines: [String] = []
+        let st = (story["status"] as? [String: Any]) ?? [:]
+        let statusBits = statusKeys.compactMap { k -> String? in
+            let v = str(st[k]).trimmingCharacters(in: .whitespacesAndNewlines)
+            return v.isEmpty ? nil : "\(k)=\(v)"
+        }
+        if !statusBits.isEmpty { lines.append("Status: " + statusBits.joined(separator: ", ")) }
         let outfit = str(story["current_outfit"])
         if !outfit.isEmpty {
             let rawName = str(story["character_name"])
@@ -1640,6 +1863,12 @@ enum StoryLogic {
             story["current_outfit"] = str(p["outfit"])
         } else {
             story["current_outfit"] = ""
+        }
+        if let sb = removed["sudden_before"] as? [String: Any] {
+            story["sudden_event"] = sb
+        }
+        if let bb = removed["bgm_before"] {
+            story["current_bgm"] = str(bb)
         }
         if let p = prev, let inv = p["inventory"] as? [Any] {
             story["inventory"] = inv.map { str($0) }

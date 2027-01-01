@@ -435,8 +435,10 @@ final class StoryPlayer: ObservableObject {
     }
 
     private func beatErrorMessage(_ runner: LlamaRunner, _ text: String, _ error: Error) -> String {
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           let re = runner.error, !re.isEmpty { return re }
+        if let re = runner.error, !re.isEmpty {
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return re }
+            return "\(re) The reply was not a usable story beat: \(error.localizedDescription)"
+        }
         return "The model didn't return a usable story beat: \(error.localizedDescription)"
     }
 
@@ -527,7 +529,8 @@ final class StoryPlayer: ObservableObject {
                 if ((updated["turns"] as? [[String: Any]])?.count ?? 0) != tsCount {
                     throw NSError(domain: "Lantern", code: 20, userInfo: [NSLocalizedDescriptionKey: "The story moved on while the model was writing."])
                 }
-                for k in ["guests", "phone", "status", "calendar", "current_outfit", "inventory", "skills", "relationships"] {
+                for k in ["guests", "phone", "status", "calendar", "current_outfit", "inventory", "skills", "relationships",
+                          "sudden_event", "current_bgm"] {
                     if let v = trimmed[k] { updated[k] = v }
                 }
                 updated["turns"] = remaining
@@ -539,6 +542,7 @@ final class StoryPlayer: ObservableObject {
                 remaining = (updated["turns"] as? [[String: Any]]) ?? []
                 remaining.append(turn)
                 updated["turns"] = remaining
+                StoryLogic.pruneGuests(story: &updated, turns: remaining)
                 // server.py handle_regenerate: after replacing the last beat rebuild relationships from
                 // the full (remaining + rewritten) turn list.
                 StoryLogic.recomputeRelationships(story: &updated)
@@ -609,6 +613,15 @@ final class StoryPlayer: ObservableObject {
             "inventory": inventory,
             "skills": skills,
             "relationships": relationships,
+            "gallery": story["gallery"] ?? [Any](),
+            "pinned_facts": story["pinned_facts"] ?? [Any](),
+            "memory": story["memory"] ?? [String: Any](),
+            "roleplay_style": story["roleplay_style"] ?? [String: Any](),
+            "lorebook": story["lorebook"] ?? [Any](),
+            "event_cut_rules": story["event_cut_rules"] ?? [Any](),
+            "sudden_event": story["sudden_event"] ?? [String: Any](),
+            "current_bgm": StoryLogic.str(story["current_bgm"]),
+            "character_outfits": story["character_outfits"] ?? [String: Any](),
         ]
     }
 
@@ -652,6 +665,17 @@ final class StoryPlayer: ObservableObject {
         } else {
             updated["skills"] = [String: Any]()
         }
+        if let g = entry["gallery"] as? [Any] { updated["gallery"] = g }
+        if let pf = entry["pinned_facts"] as? [Any] { updated["pinned_facts"] = pf }
+        if let mem = entry["memory"] as? [String: Any] {
+            if mem.isEmpty { updated.removeValue(forKey: "memory") } else { updated["memory"] = mem }
+        }
+        if let rs = entry["roleplay_style"] as? [String: Any] { updated["roleplay_style"] = rs }
+        if let lb = entry["lorebook"] as? [Any] { updated["lorebook"] = lb }
+        if let ec = entry["event_cut_rules"] as? [Any] { updated["event_cut_rules"] = ec }
+        if let se = entry["sudden_event"] as? [String: Any] { updated["sudden_event"] = se }
+        updated["current_bgm"] = StoryLogic.str(entry["current_bgm"])
+        if let co = entry["character_outfits"] as? [String: Any] { updated["character_outfits"] = co }
         StoryLogic.recomputeRelationships(story: &updated)
         pruneGalleryForTurns(&updated)
         pruneMemoryForTurns(&updated)
@@ -725,11 +749,37 @@ final class StoryPlayer: ObservableObject {
     func applyCharacterImage(_ url: String, mood: String, guestID: String?, serverStory: [String: Any]?) {
         var updated = story
         if let s = serverStory {
-            if let imgs = s["character_images"] as? [String: Any] { updated["character_images"] = imgs }
-            if let ci = s["character_image"] as? String { updated["character_image"] = ci }
-            if let cm = s["character_mood"] as? String { updated["character_mood"] = cm }
-            if let cp = s["character_prompt"] as? String { updated["character_prompt"] = cp }
-            if let gs = s["guests"] as? [[String: Any]] { updated["guests"] = gs }
+            // Merge rather than clobber: a server repaint response only describes the sprite it
+            // painted, so keeping existing sprites and guest entries makes concurrent paints safe.
+            if let newImgs = s["character_images"] as? [String: Any] {
+                var imgs = (updated["character_images"] as? [String: Any]) ?? [:]
+                for (k, v) in newImgs { imgs[k] = v }
+                updated["character_images"] = imgs
+            }
+            if let ci = s["character_image"] as? String, !ci.isEmpty { updated["character_image"] = ci }
+            if let cm = s["character_mood"] as? String, !cm.isEmpty { updated["character_mood"] = cm }
+            if let cp = s["character_prompt"] as? String, !cp.isEmpty { updated["character_prompt"] = cp }
+            if let gs = s["guests"] as? [[String: Any]], !gs.isEmpty {
+                var guests = (updated["guests"] as? [[String: Any]]) ?? []
+                for incoming in gs {
+                    let gid = StoryLogic.str(incoming["id"])
+                    if gid.isEmpty { continue }
+                    if let i = guests.firstIndex(where: { StoryLogic.str($0["id"]) == gid }) {
+                        let oldImgs = (guests[i]["images"] as? [String: Any]) ?? [:]
+                        var merged = guests[i]
+                        for (k, v) in incoming where !(v is NSNull) { merged[k] = v }
+                        if let newImgs = incoming["images"] as? [String: Any] {
+                            var imgs = oldImgs
+                            for (mk, mv) in newImgs { imgs[mk] = mv }
+                            merged["images"] = imgs
+                        }
+                        guests[i] = merged
+                    } else {
+                        guests.append(incoming)
+                    }
+                }
+                updated["guests"] = guests
+            }
         } else if let gid = guestID, !gid.isEmpty {
             var guests = (updated["guests"] as? [[String: Any]]) ?? []
             if let i = guests.firstIndex(where: { StoryLogic.str($0["id"]) == gid }) {

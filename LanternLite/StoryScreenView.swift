@@ -641,16 +641,8 @@ struct StoryScreenView: View {
         "\(runner.streamingActive)|\(runner.generating)|\(streamReveal.caughtUp)|\(streamFinalReady)|\(player.busy)|\(streamedStamp == beatStamp ? 1 : 0)"
     }
 
-    var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                backdrop(geo)
-                narrationDimmedStage
-                noSpeakerDimOverlay
-                    .opacity(noSpeakerDim ? 1 : 0)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                VStack(alignment: .leading, spacing: 0) {
+    private var storyContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
                     topBar
                     // Windows keeps the calendar/status HUD visible while the player types.
                     calendarAndStatus
@@ -723,6 +715,18 @@ struct StoryScreenView: View {
                     }
                     bottomBar
                 }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                backdrop(geo)
+                narrationDimmedStage
+                noSpeakerDimOverlay
+                    .opacity(noSpeakerDim ? 1 : 0)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                storyContent
             }
             .dismissKeyboardOnTap()
         }

@@ -644,7 +644,15 @@ struct StoryScreenView: View {
             ZStack {
                 backdrop(geo)
                 characterStage
+                    .brightness(noSpeakerPage ? -0.26 : 0)
+                    .saturation(noSpeakerPage ? 0.85 : 1)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: noSpeakerPage)
                     .modifier(StagePresenceModifier(hidden: playerLineOnScreen))
+                noSpeakerDimOverlay
+                    .opacity(noSpeakerPage ? 1 : 0)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: noSpeakerPage)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 0) {
                     topBar
                     // Windows keeps the calendar/status HUD visible while the player types.
@@ -1250,6 +1258,35 @@ struct StoryScreenView: View {
         }
     }
 
+    private func pageSpeakerLabel(say: String, narr: String, dialogue: String, beat: [String: Any]) -> String? {
+        if !say.isEmpty { return playerSpeakerName }
+        let charSpeaker = storyString(beat["speaker"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !charSpeaker.isEmpty && (!narr.isEmpty || !dialogue.isEmpty) { return charSpeaker }
+        return nil
+    }
+
+    /// True when the page on screen has no name tag (narration / action only): drop the glass
+    /// bubble and dim the stage + top/bottom edges, matching Windows.
+    private var noSpeakerPage: Bool {
+        guard let beat = viewedBeat else { return false }
+        let pages = bubblePages(for: beat)
+        guard !pages.isEmpty else { return true }
+        let streamingLive = histIndex == nil && runner.streamingActive
+        let page = streamingLive ? pages.count - 1 : min(max(0, bubblePage), pages.count - 1)
+        let pg = pages[page]
+        return pageSpeakerLabel(say: storyString(pg.say), narr: storyString(pg.narration),
+                                dialogue: storyString(pg.dialogue), beat: beat) == nil
+    }
+
+    private var noSpeakerDimOverlay: some View {
+        LinearGradient(stops: [
+            .init(color: Color.black.opacity(0.52), location: 0.0),
+            .init(color: Color.clear, location: 0.27),
+            .init(color: Color.clear, location: 0.56),
+            .init(color: Color.black.opacity(0.66), location: 1.0)
+        ], startPoint: .top, endPoint: .bottom)
+    }
+
     private func boxView(_ beat: [String: Any], instant: Bool = false) -> some View {
         let isStreaming = (beat["_streaming"] as? Bool) == true
         let bts = StoryLogic.intVal(beat["ts"]) ?? -1
@@ -1271,13 +1308,10 @@ struct StoryScreenView: View {
         let pgSay = storyString(pg.say)
         let pgNarr = storyString(pg.narration)
         let pgDialogue = storyString(pg.dialogue)
-        let charSpeaker = storyString(beat["speaker"])
         // Player keeps a name tag with just their character name (no "You" prefix, no custom
         // player image); a character name tag shows only when that character speaks/narrates.
-        let youName = playerSpeakerName
-        let label: String? = !pgSay.isEmpty
-            ? youName
-            : ((!charSpeaker.isEmpty && (!pgNarr.isEmpty || !pgDialogue.isEmpty)) ? charSpeaker : nil)
+        let label: String? = pageSpeakerLabel(say: pgSay, narr: pgNarr, dialogue: pgDialogue, beat: beat)
+        let hideBubble = label == nil
         return VStack(alignment: .leading, spacing: 0) {
             // Name tab straddles the bubble's top edge (half on, half off), Zeta-style; no profile
             // picture. Undo/redo live just above the text input under the story.
@@ -1295,6 +1329,7 @@ struct StoryScreenView: View {
                 // arrows in its bottom-right corner go back / forward through the rest of the text.
                 bubblePageView(page, pages: pages, beat: beat, speed: speed)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .shadow(color: hideBubble ? Color.black.opacity(0.75) : Color.clear, radius: 8, x: 0, y: 2)
                     .contentShape(Rectangle())
                     .highPriorityGesture(TapGesture().onEnded {
                         // Tap = forward only (never backwards); the arrows handle both ways.
@@ -1350,7 +1385,11 @@ struct StoryScreenView: View {
             .background(Color.clear.contentShape(Rectangle()).onTapGesture {
                 handleBubbleTap(page: page, pageCount: pageCount)
             })
-            .background(DialogueGlassBackground(boxOpacity: boxOpacity))
+            .background {
+                if !hideBubble {
+                    DialogueGlassBackground(boxOpacity: boxOpacity)
+                }
+            }
             // New beat or next bubble page: glide up softly. No opacity/scale pop here because fading
             // a live Material makes the glass flash; a tiny lift keeps the backdrop stable and smooth.
             .beatEntrance(token: "box|\(player.storyID)|\(liveBeatToken)",

@@ -1300,38 +1300,40 @@ struct StoryScreenView: View {
                         // Tap = forward only (never backwards); the arrows handle both ways.
                         handleBubbleTap(page: page, pageCount: pageCount)
                     })
-                if pageCount > 1 || player.turns.count > 1 {
+                if canPrev || canNext {
                     Spacer(minLength: 0)
-                    // Modern glass circle arrows with a generous 56x44 touch target (visual stays 38pt).
+                    // Apple Music-style solid rounded play triangles: dimmed gray, hidden at the
+                    // ends (no previous/next beat), optically centred, 56x44 touch target.
                     HStack(spacing: 0) {
-                        Button {
-                            if page > 0 { withoutAnimation { bubblePage = page - 1 } }
-                            else { stepHistory(-1, landingLastPage: true) }
-                        } label: {
-                            Image(systemName: "play.fill").font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(.white.opacity(canPrev ? 0.96 : 0.26))
-                                .rotationEffect(.degrees(180))
-                                .frame(width: 56, height: 44)
-                                .contentShape(Rectangle())
+                        if canPrev {
+                            Button {
+                                if page > 0 { withoutAnimation { bubblePage = page - 1 } }
+                                else { stepHistory(-1, landingLastPage: true) }
+                            } label: {
+                                PlayTriangleGlyph(pointingRight: false)
+                                    .offset(x: -1)
+                                    .frame(width: 56, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(BrightPressButtonStyle())
+                            .accessibilityLabel(page > 0 ? "Previous bubble" : "Previous beat")
+                            .accessibilityIdentifier("bubble-prev")
                         }
-                        .buttonStyle(BrightPressButtonStyle())
-                        .disabled(!canPrev)
-                        .accessibilityLabel(page > 0 ? "Previous bubble" : "Previous beat")
-                        .accessibilityIdentifier("bubble-prev")
                         Spacer(minLength: 0)
-                        Button {
-                            if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
-                            else { stepHistory(1) }
-                        } label: {
-                            Image(systemName: "play.fill").font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(.white.opacity(canNext ? 0.96 : 0.26))
-                                .frame(width: 56, height: 44)
-                                .contentShape(Rectangle())
+                        if canNext {
+                            Button {
+                                if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
+                                else { stepHistory(1) }
+                            } label: {
+                                PlayTriangleGlyph(pointingRight: true)
+                                    .offset(x: 1)
+                                    .frame(width: 56, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(BrightPressButtonStyle())
+                            .accessibilityLabel("Next bubble")
+                            .accessibilityIdentifier("bubble-next")
                         }
-                        .buttonStyle(BrightPressButtonStyle())
-                        .disabled(!canNext)
-                        .accessibilityLabel("Next bubble")
-                        .accessibilityIdentifier("bubble-next")
                     }
                     .padding(.top, 4)
                     .frame(maxWidth: .infinity)
@@ -2820,6 +2822,37 @@ struct TimelineSheetView: View {
             branchBusy = false
             branchError = "Couldn't create the branch. Branches are made on your PC \u{2014} check that it's connected (phone-only stories need to sync first)."
         }
+    }
+}
+
+/// Solid rounded play triangle (Apple Music style); used for the in-bubble prev/next arrows.
+struct PlayTriangleGlyph: View {
+    let pointingRight: Bool
+    var body: some View {
+        let shape = RoundedTriangleShape(pointingRight: pointingRight)
+        ZStack {
+            shape.fill(Color.white.opacity(0.42))
+            shape.stroke(Color.white.opacity(0.42), style: StrokeStyle(lineWidth: 2.4, lineJoin: .round))
+        }
+        .frame(width: 10, height: 12)
+    }
+}
+
+struct RoundedTriangleShape: Shape {
+    let pointingRight: Bool
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        if pointingRight {
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        } else {
+            p.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        }
+        p.closeSubpath()
+        return p
     }
 }
 

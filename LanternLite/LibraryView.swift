@@ -344,7 +344,7 @@ struct LibraryView: View {
 
     private var hero: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("CHOOSE A STORY \u{00B7} LOCAL VISUAL NOVEL")
+            Text("CHOOSE A STORY")
                 .font(.caption2.weight(.bold)).tracking(1.6).foregroundStyle(accent.opacity(0.9))
             Text("Stories painted on your\nown machine.")
                 .font(.system(size: 34, weight: .heavy))
@@ -503,12 +503,6 @@ struct LibraryView: View {
 
     private var choosePanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Choose a story").font(.headline.weight(.bold)).foregroundStyle(.white)
-                Spacer(minLength: 8)
-                Text(q.isEmpty ? "All \(library.presets.count) starter stories" : "\(filteredPresets.count) match \u{201C}\(search)\u{201D}")
-                    .font(.caption).foregroundStyle(.white.opacity(0.58))
-            }
             if filteredPresets.isEmpty {
                 Text(q.isEmpty ? "Sync from your PC to bring the 25 painted starter cards over."
                                : "No starter stories match \u{201C}\(search)\u{201D}.")

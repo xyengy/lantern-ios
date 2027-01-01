@@ -164,7 +164,8 @@ enum StoryLogic {
                                 openingBrief: String, characterLook: String, features: [String: Bool],
                                 playerPronouns: String = "", coverImage: String = "",
                                 backgroundImage: String = "", characterImage: String = "",
-                                roleplayStyle: [String: String] = [:]) -> [String: Any] {
+                                roleplayStyle: [String: String] = [:],
+                                studio: [String: Any] = [:]) -> [String: Any] {
         let cn = String(charName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
         let t = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
         let clean: (String, Int) -> String = { v, n in
@@ -200,7 +201,91 @@ enum StoryLogic {
             story["character_mood"] = "calm"
         }
         story["roleplay_style"] = normalizeRoleplayStyle(roleplayStyle)
+        // Story Studio (Zeta-style create plot) fields. Mirrors server.py new_story.
+        if !studio.isEmpty {
+            let ws = str(studio["world_setting"])
+            let extra = str(studio["additional_settings"])
+            if !ws.isEmpty { story["world_setting"] = ws }
+            story["additional_settings"] = extra
+            story["sourcebook_id"] = str(studio["sourcebook_id"])
+            if let chars = studio["characters"] as? [[String: Any]], !chars.isEmpty { story["characters"] = chars }
+            if let players = studio["player_characters"] as? [[String: Any]], !players.isEmpty { story["player_characters"] = players }
+            if let bgs = studio["backgrounds"] as? [[String: Any]], !bgs.isEmpty { story["backgrounds"] = bgs }
+            if let turns = studio["intro_turns"] as? [Any], !turns.isEmpty { story["intro_turns"] = turns }
+            let introTitle = String(str(studio["intro_title"]).prefix(40))
+            story["intro_title"] = introTitle
+            story["one_line_intro"] = String(str(studio["one_line_intro"]).prefix(240))
+            story["detailed_intro"] = String(str(studio["detailed_intro"]).prefix(1000))
+            story["hashtags"] = (studio["hashtags"] as? [Any] ?? []).prefix(10).map { String(str($0).prefix(24)) }
+            if let choices = studio["choices"] as? [[String: Any]], !choices.isEmpty { story["choices"] = choices }
+            story["play_settings"] = studio["play_settings"] ?? defaultPlaySettings()
+            // First background image becomes the opening background.
+            if let bgs = story["backgrounds"] as? [[String: Any]] {
+                if let first = bgs.first(where: { !str($0["image"]).isEmpty }), bg.isEmpty {
+                    let u = str(first["image"])
+                    if u.hasPrefix("/media/") { story["background_image"] = u }
+                }
+            }
+            let ctx = studioContext(studio)
+            if !ctx.isEmpty, let sp = story["system_prompt"] as? String {
+                story["system_prompt"] = sp.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + ctx
+            }
+        }
         return story
+    }
+
+    static func defaultPlaySettings() -> [String: Any] {
+        return [
+            "share_lan": true, "input_mode": "choices", "input_assist": true, "dice_event": true,
+            "messages": false, "ending": false, "dreams": false, "diary": false, "tier_list": false,
+            "relationships": true, "live_chat": false, "social_feed": false, "stickers": false,
+            "event_cuts": true, "phone_peek": false, "anonymous_board": false, "status_window": false,
+            "calendar_time": true, "quests": false, "timed_responses": false, "sudden_events": true,
+            "character_display": "one", "character_size": 50,
+        ]
+    }
+
+    /// Mirrors server.py _studio_context: world, supporting cast, alternate players and locations.
+    static func studioContext(_ studio: [String: Any]) -> String {
+        var lines: [String] = []
+        let ws = String(replace(str(studio["world_setting"]), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespaces).prefix(1600))
+        if !ws.isEmpty { lines.append("[WORLD SETTING]\n" + ws) }
+        let extra = String(replace(str(studio["additional_settings"]), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespaces).prefix(800))
+        if !extra.isEmpty { lines.append("[ADDITIONAL SETTINGS]\n" + extra) }
+        if let cast = studio["characters"] as? [[String: Any]], cast.count > 1 {
+            var bits: [String] = []
+            for c in cast.dropFirst().prefix(7) {
+                let desc = str(c["short"]).isEmpty ? (str(c["description"]).isEmpty ? str(c["look"]) : str(c["description"])) : str(c["short"])
+                let n = str(c["name"])
+                if !n.isEmpty { bits.append("- " + n + ": " + String(desc.prefix(180))) }
+            }
+            if !bits.isEmpty {
+                lines.append("[SUPPORTING CAST - bring them in naturally when the scene calls for them]\n" + bits.joined(separator: "\n"))
+            }
+        }
+        if let players = studio["player_characters"] as? [[String: Any]], players.count > 1 {
+            var bits: [String] = []
+            for p in players.dropFirst().prefix(4) {
+                let n = str(p["name"])
+                if n.isEmpty { continue }
+                let desc = str(p["short"]).isEmpty ? str(p["description"]) : str(p["short"])
+                bits.append("- " + n + ": " + String(desc.prefix(160)))
+            }
+            if !bits.isEmpty {
+                lines.append("[OTHER PLAYABLE CHARACTERS IN THIS WORLD]\n" + bits.joined(separator: "\n"))
+            }
+        }
+        if let bgs = studio["backgrounds"] as? [[String: Any]], !bgs.isEmpty {
+            var bits: [String] = []
+            for b in bgs.prefix(12) {
+                let n = str(b["name"]).isEmpty ? "Location" : str(b["name"])
+                let desc = str(b["description"])
+                if str(b["name"]).isEmpty && desc.isEmpty { continue }
+                bits.append("- " + n + ": " + String(desc.prefix(120)))
+            }
+            if !bits.isEmpty { lines.append("[KNOWN LOCATIONS]\n" + bits.joined(separator: "\n")) }
+        }
+        return lines.joined(separator: "\n\n")
     }
 
     static func firstMatch(_ s: String, pattern: String, flags: NSRegularExpression.Options = []) -> String? {
@@ -639,6 +724,10 @@ enum StoryLogic {
         let brief = String(replace(str(story["opening_brief"]), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
         if !brief.isEmpty {
             opening += " Opening brief from the player (weave it in naturally): " + brief
+        }
+        if let turns = story["intro_turns"] as? [Any], !turns.isEmpty {
+            let text = turns.prefix(12).map { str($0) }.joined(separator: " / ")
+            opening += " Follow this planned opening sequence, keeping its beats and tone: " + String(text.prefix(1500))
         }
         return opening
     }

@@ -1,0 +1,324 @@
+import Foundation
+
+/// Codable models mirroring the PC's Story Studio draft (server.py / static/studio.js).
+/// Stored as JSON in UserDefaults under `lantern.draft.studio`; every key uses snake_case on the wire.
+
+struct StudioOutfit: Codable, Identifiable, Equatable {
+    var id: String = StudioID.make()
+    var name: String = ""
+    var description: String = ""
+    var image: String = ""
+}
+
+struct StudioCharacter: Codable, Identifiable, Equatable {
+    var id: String = StudioID.make()
+    var name: String = ""
+    var short: String = ""
+    var description: String = ""
+    var look: String = ""
+    var pronouns: String = ""
+    var image: String = ""
+    var outfits: [StudioOutfit] = [StudioOutfit(name: "Default outfit")]
+    var expressions: [String: String] = [:]
+
+    static func blank(isPlayer: Bool = false, pronoun: String = "") -> StudioCharacter {
+        var c = StudioCharacter()
+        c.pronouns = isPlayer ? pronoun : ""
+        return c
+    }
+
+    var primaryImage: String {
+        if !image.isEmpty { return image }
+        return outfits.first?.image ?? ""
+    }
+}
+
+struct StudioBackground: Codable, Identifiable, Equatable {
+    var id: String = StudioID.make()
+    var name: String = ""
+    var description: String = ""
+    var image: String = ""
+}
+
+struct StudioChoice: Codable, Equatable {
+    var text: String = ""
+    var useDice: Bool = false
+}
+
+struct StudioPlaySettings: Codable, Equatable {
+    var shareLan: Bool = true
+    var inputMode: String = "choices"
+    var inputAssist: Bool = true
+    var diceEvent: Bool = true
+    var messages: Bool = false
+    var ending: Bool = false
+    var dreams: Bool = false
+    var diary: Bool = false
+    var tierList: Bool = false
+    var relationships: Bool = true
+    var liveChat: Bool = false
+    var socialFeed: Bool = false
+    var stickers: Bool = false
+    var eventCuts: Bool = true
+    var phonePeek: Bool = false
+    var anonymousBoard: Bool = false
+    var statusWindow: Bool = false
+    var calendarTime: Bool = true
+    var quests: Bool = false
+    var timedResponses: Bool = false
+    var suddenEvents: Bool = true
+    var characterDisplay: String = "one"
+    var characterSize: Int = 50
+}
+
+struct StudioRoleplayStyle: Codable, Equatable {
+    var pov: String = "second"
+    var tense: String = "present"
+    var length: String = "auto"
+    var emphasis: String = "balanced"
+    var pacing: String = "normal"
+    var difficulty: String = "normal"
+    var genre: String = ""
+    var voice: String = ""
+}
+
+struct StudioDraft: Codable, Equatable {
+    var version: Int = 2
+    var writingMethod: String = "new"
+    var worldSetting: String = ""
+    var additionalSettings: String = ""
+    var sourcebookId: String = ""
+    var sourcebookTitle: String = ""
+    var sourcebookPremise: String = ""
+    var characters: [StudioCharacter] = []
+    var playerCharacters: [StudioCharacter] = []
+    var backgrounds: [StudioBackground] = []
+    var introTurns: [String] = []
+    var choices: [StudioChoice] = []
+    var introTitle: String = ""
+    var title: String = ""
+    var oneLineIntro: String = ""
+    var detailedIntro: String = ""
+    var description: String = ""
+    var hashtags: [String] = []
+    var opening: String = ""
+    var coverImage: String = ""
+    var style: String = ""
+    var tone: String = ""
+    var model: String = ""
+    var playSettings: StudioPlaySettings = StudioPlaySettings()
+    var roleplayStyle: StudioRoleplayStyle = StudioRoleplayStyle()
+    var seededProfile: Bool = false
+
+    var lead: StudioCharacter? { characters.first }
+    var player: StudioCharacter? { playerCharacters.first }
+
+    var effectiveWorld: String {
+        if writingMethod == "sourcebook" {
+            return [sourcebookPremise, additionalSettings]
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: "\n\n")
+        }
+        return worldSetting.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func checklist() -> [String: Bool] {
+        let worldOk = effectiveWorld.count >= 8
+        let charsOk = !characters.isEmpty && characters.contains { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+        let playersOk = !playerCharacters.isEmpty && playerCharacters.contains { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+        let bgOk = backgrounds.contains { !($0.name.isEmpty && $0.description.isEmpty && $0.image.isEmpty) }
+        let introOk = introTurns.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let choicesOk = choices.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count >= 2
+        let aboutOk = !title.trimmingCharacters(in: .whitespaces).isEmpty
+            && !oneLineIntro.trimmingCharacters(in: .whitespaces).isEmpty
+            && !detailedIntro.trimmingCharacters(in: .whitespaces).isEmpty
+        let coverOk = !title.trimmingCharacters(in: .whitespaces).isEmpty && !coverImage.isEmpty
+        let settingsOk = !playSettings.inputMode.isEmpty && !playSettings.characterDisplay.isEmpty
+        return [
+            "world": worldOk, "characters": charsOk, "players": playersOk, "bg": bgOk,
+            "intro": introOk, "choices": choicesOk, "about": aboutOk, "cover": coverOk, "settings": settingsOk,
+        ]
+    }
+
+    var coreValid: Bool {
+        let c = checklist()
+        return (c["world"] ?? false) && (c["characters"] ?? false) && (c["players"] ?? false)
+            && (c["bg"] ?? false) && (c["intro"] ?? false) && (c["choices"] ?? false) && (c["settings"] ?? false)
+    }
+
+    var introCharCount: Int { introTurns.reduce(0) { $0 + $1.count } }
+
+    /// Dictionary for StoryLogic.makeCustomStory(studio:) / PC payloads.
+    func wireDictionary() -> [String: Any] {
+        let enc = JSONEncoder()
+        enc.keyEncodingStrategy = .convertToSnakeCase
+        guard let data = try? enc.encode(self),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        var out = obj
+        // Choices wire objects should expose use_dice; characters need no extra flags.
+        if let chars = out["characters"] as? [[String: Any]] {
+            out["characters"] = chars.map { c in
+                var m = c
+                if m["outfits"] == nil { m["outfits"] = [[String: Any]]() }
+                return m
+            }
+        }
+        return out
+    }
+}
+
+enum StudioID {
+    static func make() -> String {
+        String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(12))
+    }
+}
+
+enum StudioTone {
+    static let options: [(v: String, label: String)] = [
+        ("", "Auto \u{2014} fit the setting"),
+        ("Whimsical and warm", "Whimsical & warm"),
+        ("Dark, tense and dangerous", "Dark & tense"),
+        ("Romantic and yearning", "Romantic & yearning"),
+        ("Mysterious and uncanny", "Mysterious & uncanny"),
+        ("Action-packed and fast", "Action-packed"),
+        ("Cozy and comforting", "Cozy & comforting"),
+        ("Melancholy and bittersweet", "Melancholy & bittersweet"),
+    ]
+}
+
+enum StudioExpression {
+    static let all: [(key: String, label: String, phrase: String)] = [
+        ("joy", "Joy", "joyful"),
+        ("sadness", "Sadness", "sad"),
+        ("anger", "Anger", "angry"),
+        ("concern", "Concern", "worried and concerned"),
+        ("surprise", "Surprise", "surprised"),
+        ("questioning", "Questioning", "curious and questioning"),
+    ]
+}
+
+struct StudioSourcebook: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let premise: String
+    let characterName: String
+    let characterRole: String
+    let characterLook: String
+}
+
+enum StudioSourcebooks {
+    static let builtIn: [StudioSourcebook] = [
+        StudioSourcebook(id: "lantern-emberfall", title: "Emberfall Kingdom",
+            premise: "A once-proud mountain kingdom where lantern-lit towns cling to cliffs above a sea of mist. Magic is drawn from emberstones that warm homes, power wards and remember old oaths. The royal court is fragile, old roads are dangerous, and every traveler carries a story worth trading.",
+            characterName: "Mira Vell", characterRole: "a sharp-eyed ember warden who guards the cliffside gate and hides a forbidden map",
+            characterLook: "braided auburn hair, soot-dark coat, warm amber lantern"),
+        StudioSourcebook(id: "lantern-novaharbor", title: "Nova Harbor Station",
+            premise: "A floating harbor city tethered to the last quiet stretch of ocean on a changing planet. Hex-domed markets, tram lines and repair docks hum under aurora skies. Water is rationed, knowledge is currency, and the station council is about to vote on opening the sealed lower decks.",
+            characterName: "Juno Kade", characterRole: "a resourceful salvage pilot with a faulty navigation core and a talent for finding trouble",
+            characterLook: "short silver hair, patched flight jacket, copper goggles"),
+        StudioSourcebook(id: "lantern-lanternbay", title: "Lantern Bay",
+            premise: "A coastal town of narrow streets, glass workshops and a lighthouse that still burns whale oil. Every autumn the fog rolls in for three weeks and the town keeps its secrets close. Bookshops, tea rooms and old dockside warehouses make ideal places for a mystery to begin.",
+            characterName: "Elias Quill", characterRole: "a quiet bookbinder who notices every detail and keeps a locked drawer of unsent letters",
+            characterLook: "tousled dark hair, ink-stained waistcoat, round spectacles"),
+        StudioSourcebook(id: "lantern-wildcourt", title: "The Wild Court",
+            premise: "A hidden court of forest spirits, wandering knights and moon-marked royalty holds its midsummer revel beneath ancient trees. Bargains have weight here and every guest wears a mask. The border between the human world and the court is thinning, and old promises are coming due.",
+            characterName: "Rowan Thorne", characterRole: "an exiled court knight who owes a dangerous favor and cannot lie outright",
+            characterLook: "long dark hair, ivy-woven cloak, silver antler pin"),
+    ]
+
+    static func all(presets: [[String: Any]]) -> [StudioSourcebook] {
+        var out = builtIn
+        var seen = Set(out.map { $0.id })
+        for p in presets {
+            let pid = StoryLogic.str(p["id"])
+            if pid.isEmpty || seen.contains(pid) { continue }
+            seen.insert(pid)
+            let ch = p["character"] as? [String: Any] ?? [:]
+            out.append(StudioSourcebook(
+                id: pid, title: StoryLogic.str(p["title"]),
+                premise: StoryLogic.str(p["premise"]),
+                characterName: StoryLogic.str(ch["name"]),
+                characterRole: StoryLogic.str(ch["role"]),
+                characterLook: StoryLogic.str(ch["look"])))
+        }
+        return out
+    }
+}
+
+enum StudioStore {
+    static let key = "lantern.draft.studio"
+
+    static func load() -> StudioDraft {
+        let d = UserDefaults.standard
+        if let raw = d.string(forKey: key), let data = raw.data(using: .utf8) {
+            let dec = JSONDecoder()
+            dec.keyDecodingStrategy = .convertFromSnakeCase
+            if let draft = try? dec.decode(StudioDraft.self, from: data) { return draft }
+        }
+        return migrateLegacy()
+    }
+
+    static func save(_ draft: StudioDraft) {
+        let enc = JSONEncoder()
+        enc.keyEncodingStrategy = .convertToSnakeCase
+        if let data = try? enc.encode(draft), let raw = String(data: data, encoding: .utf8) {
+            UserDefaults.standard.set(raw, forKey: key)
+        }
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+
+    /// One-time migration of the old single-card Lantern draft (AppStorage keys).
+    private static func migrateLegacy() -> StudioDraft {
+        let d = UserDefaults.standard
+        func s(_ k: String) -> String { d.string(forKey: "lantern.draft." + k) ?? "" }
+        var draft = StudioDraft()
+        let title = s("title"), desc = s("desc"), setting = s("setting"), opening = s("opening")
+        let charName = s("charName"), charRole = s("charRole"), charLook = s("charLook")
+        let playerName = s("playerName"), playerRole = s("playerRole")
+        if title.isEmpty && desc.isEmpty && setting.isEmpty && charName.isEmpty && playerName.isEmpty {
+            return draft
+        }
+        draft.title = String(title.prefix(40))
+        draft.description = String(desc.prefix(240))
+        draft.oneLineIntro = String(desc.prefix(80))
+        draft.detailedIntro = String(desc.prefix(1000))
+        draft.worldSetting = setting
+        draft.opening = opening
+        draft.style = s("style")
+        draft.tone = s("tone")
+        if !charName.isEmpty {
+            var c = StudioCharacter.blank()
+            c.name = String(charName.prefix(40)); c.short = String(charRole.prefix(80))
+            c.description = String(charRole.prefix(1000)); c.look = String(charLook.prefix(300))
+            c.image = s("char"); c.outfits[0].image = c.image
+            draft.characters = [c]
+        }
+        if !playerName.isEmpty {
+            var p = StudioCharacter.blank(isPlayer: true, pronoun: s("playerPronouns"))
+            p.name = String(playerName.prefix(40)); p.description = String(playerRole.prefix(1000))
+            draft.playerCharacters = [p]
+        }
+        let bg = s("bg")
+        if !bg.isEmpty {
+            draft.backgrounds = [StudioBackground(name: "Opening scene", description: String(setting.prefix(300)), image: bg)]
+        }
+        draft.coverImage = s("cover")
+        draft.playSettings.diceEvent = d.object(forKey: "lantern.draft.dice") == nil ? true : d.bool(forKey: "lantern.draft.dice")
+        draft.playSettings.messages = d.bool(forKey: "lantern.draft.phone")
+        draft.playSettings.statusWindow = d.bool(forKey: "lantern.draft.status")
+        draft.roleplayStyle = StudioRoleplayStyle(
+            pov: s("rpPov").isEmpty ? "second" : s("rpPov"),
+            tense: s("rpTense").isEmpty ? "present" : s("rpTense"),
+            length: s("rpLength").isEmpty ? "auto" : s("rpLength"),
+            emphasis: s("rpEmphasis").isEmpty ? "balanced" : s("rpEmphasis"),
+            pacing: s("rpPacing").isEmpty ? "normal" : s("rpPacing"),
+            difficulty: s("rpDifficulty").isEmpty ? "normal" : s("rpDifficulty"),
+            genre: s("rpGenre"), voice: s("rpVoice"))
+        draft.seededProfile = true
+        return draft
+    }
+}

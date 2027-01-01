@@ -9,6 +9,7 @@ func clearNewStoryDraft() {
                 "setting", "opening", "dice", "phone", "status", "cover", "bg", "char",
                 "rpPov", "rpTense", "rpLength", "rpEmphasis", "rpPacing", "rpDifficulty", "rpGenre", "rpVoice"]
     for key in keys { UserDefaults.standard.removeObject(forKey: "lantern.draft." + key) }
+    UserDefaults.standard.removeObject(forKey: "lantern.draft.studio")
 }
 
 /// Start screen — port of the PC site: hero, status pills, search, purple accordion panels
@@ -217,7 +218,7 @@ struct LibraryView: View {
     private var createRoot: some View {
         ZStack {
             if createEditorOpen {
-                NewStoryView(library: library, onClose: {
+                NewStoryView(library: library, runner: runner, onClose: {
                     setCreateEditor(false)
                 }, onCreated: { story in
                     library.storeStory(story)
@@ -252,7 +253,7 @@ struct LibraryView: View {
             choosePage
         case .create:
             if createEditorOpen {
-                NewStoryView(library: library, onClose: {
+                NewStoryView(library: library, runner: runner, onClose: {
                     setCreateEditor(false)
                 }, onCreated: { story in
                     library.storeStory(story)
@@ -397,6 +398,11 @@ struct LibraryView: View {
 
     private var draftHasContent: Bool {
         _ = draftRevision
+        let sd = StudioStore.load()
+        if !sd.title.trimmingCharacters(in: .whitespaces).isEmpty || !sd.worldSetting.trimmingCharacters(in: .whitespaces).isEmpty
+            || !sd.characters.isEmpty || !sd.playerCharacters.isEmpty || !sd.backgrounds.isEmpty || !sd.introTurns.isEmpty {
+            return true
+        }
         let ud = UserDefaults.standard
         let textKeys = ["title", "desc", "tone", "style", "playerRole", "charName", "charRole", "charLook", "setting", "opening"]
         for k in textKeys {
@@ -419,6 +425,10 @@ struct LibraryView: View {
 
     private var draftInfo: (title: String, charName: String, cover: String) {
         _ = draftRevision
+        let sd = StudioStore.load()
+        if !sd.title.isEmpty || !sd.characters.isEmpty || !sd.coverImage.isEmpty {
+            return (sd.title, sd.characters.first?.name ?? "", sd.coverImage)
+        }
         let ud = UserDefaults.standard
         let title = (ud.string(forKey: "lantern.draft.title") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let char = (ud.string(forKey: "lantern.draft.charName") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

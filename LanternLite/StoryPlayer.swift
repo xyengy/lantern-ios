@@ -261,6 +261,10 @@ final class StoryPlayer: ObservableObject {
                 // Start from the live story so a sprite/background saved while the opening was writing is kept.
                 var updated = self.story
                 updated["turns"] = [[String: Any]]()
+                let studioChoiceTexts = (updated["choices"] as? [[String: Any]] ?? []).compactMap { c -> String in
+                    StoryLogic.str(c["text"]).trimmingCharacters(in: .whitespacesAndNewlines)
+                }.filter { !$0.isEmpty }
+                if !studioChoiceTexts.isEmpty { turn["choices"] = Array(studioChoiceTexts.prefix(4)) }
                 StoryLogic.applyArrival(story: &updated, turn: &turn)
                 if let bg = updated["background_image"] as? String, !bg.isEmpty, (turn["bg_image"] as? String ?? "").isEmpty {
                     turn["bg_image"] = bg
@@ -287,6 +291,10 @@ final class StoryPlayer: ObservableObject {
                             turn["player_action"] = NSNull()
                             var updated = self.story
                             updated["turns"] = [[String: Any]]()
+                            let studioChoiceTexts = (updated["choices"] as? [[String: Any]] ?? []).compactMap { c -> String in
+                                StoryLogic.str(c["text"]).trimmingCharacters(in: .whitespacesAndNewlines)
+                            }.filter { !$0.isEmpty }
+                            if !studioChoiceTexts.isEmpty { turn["choices"] = Array(studioChoiceTexts.prefix(4)) }
                             StoryLogic.applyArrival(story: &updated, turn: &turn)
                             if let bg = updated["background_image"] as? String, !bg.isEmpty, (turn["bg_image"] as? String ?? "").isEmpty {
                                 turn["bg_image"] = bg

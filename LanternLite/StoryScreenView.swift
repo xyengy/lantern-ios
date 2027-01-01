@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import QuartzCore
 
 // MARK: - Story screen — visual port of the PC in-game screen (screenshot 4)
 
@@ -99,13 +100,29 @@ struct StoryScreenView: View {
         runner.streamingActive && !runner.generating && !player.busy &&
             streamedStamp != 0 && streamedStamp == beatStamp
     }
+    /// Same quote normalization the final saved beat gets, applied to live partials too so the
+    /// streamed text never rewrites itself or reflows when the beat completes.
+    private func streamTargets() -> (narr: String, dial: String) {
+        let finalReady = streamFinalReady
+        let rawN = finalReady ? storyString(player.beat?["narration"]) : runner.streamNarration
+        let rawD = finalReady ? storyString(player.beat?["dialogue"]) : runner.streamDialogue
+        let pulled = StoryLogic.pullNarrationQuotes(rawN, rawD)
+        return (pulled.0, pulled.1)
+    }
+
+    private func syncStreamReveal() {
+        let t = streamTargets()
+        streamReveal.update(narr: t.narr, dial: t.dial)
+    }
+
     /// Partial beat while the model/PC is still writing: only the revealed prefix is shown so the
     /// text types smoothly with no blinking cursor, matching the PC stream reveal.
     private var liveStreamBeat: [String: Any]? {
         guard histIndex == nil, runner.streamingActive else { return nil }
         let finalReady = streamFinalReady
-        let targetN = finalReady ? storyString(player.beat?["narration"]) : runner.streamNarration
-        let targetD = finalReady ? storyString(player.beat?["dialogue"]) : runner.streamDialogue
+        let targets = streamTargets()
+        let targetN = targets.narr
+        let targetD = targets.dial
         guard !targetN.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
               !targetD.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let n = streamReveal.prefixNarr(targetN)
@@ -609,7 +626,7 @@ struct StoryScreenView: View {
     }
 
     private var streamDrainKey: String {
-        "\(runner.streamingActive)|\(runner.generating)|\(streamReveal.caughtUp)"
+        "\(runner.streamingActive)|\(runner.generating)|\(streamReveal.caughtUp)|\(streamFinalReady)|\(player.busy)|\(streamedStamp == beatStamp ? 1 : 0)"
     }
 
     var body: some View {
@@ -709,7 +726,7 @@ struct StoryScreenView: View {
                 if runner.generating {
                     if streamBaseStory == nil { streamBaseStory = player.story }
                     streamReveal.reset()
-                    streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
+                    syncStreamReveal()
                 } else {
                     runner.cancelStream()
                     streamedStamp = 0
@@ -740,22 +757,24 @@ struct StoryScreenView: View {
             loadPhoneSeen()
         }
         .onChange(of: runner.streamNarration) { _, _ in
-            streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
+            syncStreamReveal()
         }
         .onChange(of: runner.streamDialogue) { _, _ in
-            streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
+            syncStreamReveal()
         }
         .onChange(of: runner.streamingActive) { _, active in
             if active {
                 streamBaseStory = player.story
                 streamReveal.reset()
-                streamReveal.update(narr: runner.streamNarration, dial: runner.streamDialogue)
+                syncStreamReveal()
             } else {
                 streamBaseStory = nil
             }
         }
         .onChange(of: streamDrainKey) { _, _ in
-            if runner.streamingActive && streamReveal.caughtUp && !runner.generating {
+            // Only hand off to the final beat once the real beat is installed AND its text has
+            // finished revealing - otherwise falling back early flashes the previous/next beat.
+            if runner.streamingActive && streamFinalReady && streamReveal.caughtUp {
                 runner.streamingActive = false
                 streamBaseStory = nil
                 if streamedStamp != 0 {
@@ -793,6 +812,7 @@ struct StoryScreenView: View {
         .onDisappear {
             // The PC soundscape only plays in-game: silence it when the story screen closes.
             ambientUpdate(forceOff: true)
+            streamReveal.reset()
         }
         .onChange(of: beatStamp) { _, stamp in
             pendingTyped = nil
@@ -805,8 +825,7 @@ struct StoryScreenView: View {
                 // page, and defer new-beat side effects until typing settles.
                 streamedStamp = stamp
                 bubblePage = 999
-                streamReveal.update(narr: storyString(player.beat?["narration"]),
-                                    dial: storyString(player.beat?["dialogue"]))
+                syncStreamReveal()
                 return
             }
             streamedStamp = 0
@@ -2780,23 +2799,24 @@ struct TimelineSheetView: View {
     }
 }
 
-/// Smooth 60 fps streaming reveal: follows the model's growing partial narration/dialogue and
-/// shows a prefix that catches up smoothly (no blinking caret, no token-size jumps).
-final class StreamRevealModel: ObservableObject {
+/// Smooth display-link streaming reveal: follows the model's growing partial narration/dialogue
+/// and shows a prefix that catches up smoothly (no blinking caret, no token-size jumps).
+/// Driven by CADisplayLink so characters advance in sync with the screen instead of a jittery timer.
+final class StreamRevealModel: NSObject, ObservableObject {
     @Published private(set) var shownNarr = 0
     @Published private(set) var shownDial = 0
     @Published private(set) var caughtUp = false
     private var targetNarr = ""
     private var targetDial = ""
-    private var task: Task<Void, Never>?
-    private var taskGen = 0
+    private var link: CADisplayLink?
+    private var lastTs: CFTimeInterval = 0
     private var acc = 0.0
-    private var speed = 55.0
+    private var speed = 26.0
 
     func reset() {
-        taskGen += 1
-        task?.cancel()
-        task = nil
+        link?.invalidate()
+        link = nil
+        lastTs = 0
         targetNarr = ""
         targetDial = ""
         shownNarr = 0
@@ -2808,9 +2828,9 @@ final class StreamRevealModel: ObservableObject {
 
     private func baseCPS() -> Double {
         let sp = UserDefaults.standard.string(forKey: "lantern.textSpeed") ?? "normal"
-        if sp == "slow" { return 22 }
-        if sp == "fast" { return 46 }
-        return 32
+        if sp == "slow" { return 18 }
+        if sp == "fast" { return 38 }
+        return 26
     }
 
     func update(narr: String, dial: String) {
@@ -2823,7 +2843,20 @@ final class StreamRevealModel: ObservableObject {
         if narr.count > beforeN || dial.count > beforeD || shownNarr < narr.count || shownDial < dial.count {
             caughtUp = false
         }
-        if task == nil { start() }
+        let rem = max(0, narr.count - shownNarr) + max(0, dial.count - shownDial)
+        let hasText = !narr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !dial.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if rem > 0 {
+            if link == nil { start() }
+        } else if hasText {
+            if link != nil {
+                link?.invalidate()
+                link = nil
+                lastTs = 0
+                acc = 0
+            }
+            caughtUp = true
+        }
     }
 
     func prefixNarr(_ target: String) -> String {
@@ -2837,47 +2870,47 @@ final class StreamRevealModel: ObservableObject {
     }
 
     private func start() {
-        task?.cancel()
-        taskGen += 1
-        let myGen = taskGen
+        link?.invalidate()
         speed = baseCPS()
-        task = Task { @MainActor [weak self] in
-            var last = Date()
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 16_666_667)
-                guard let self, !Task.isCancelled, self.taskGen == myGen else { return }
-                let now = Date()
-                let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
-                last = now
-                let remN = max(0, self.targetNarr.count - self.shownNarr)
-                let remD = max(0, self.targetDial.count - self.shownDial)
-                let rem = remN + remD
-                if rem <= 0 {
-                    self.acc = 0
-                    if self.taskGen == myGen {
-                        self.task = nil
-                        if !self.targetNarr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                            !self.targetDial.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            self.caughtUp = true
-                        }
-                    }
-                    return
-                }
-                let wanted = self.baseCPS() + min(22.0, Double(rem) * 0.45)
-                self.speed += (wanted - self.speed) * (1 - exp(-dt / 0.21))
-                self.acc += dt * self.speed
-                let take = Int(self.acc)
-                if take >= 1 {
-                    self.acc -= Double(take)
-                    var left = take
-                    let kn = min(left, remN)
-                    if kn > 0 {
-                        self.shownNarr += kn
-                        left -= kn
-                    }
-                    if left > 0 { self.shownDial += min(left, remD) }
-                }
+        acc = 0
+        lastTs = 0
+        let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        if lastTs == 0 { lastTs = link.timestamp }
+        let dt = min(0.1, max(0.0, link.timestamp - lastTs))
+        lastTs = link.timestamp
+        let remN = max(0, targetNarr.count - shownNarr)
+        let remD = max(0, targetDial.count - shownDial)
+        let rem = remN + remD
+        if rem <= 0 {
+            acc = 0
+            link.invalidate()
+            self.link = nil
+            lastTs = 0
+            if !targetNarr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                !targetDial.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                caughtUp = true
             }
+            return
+        }
+        // Slightly slower, gentler catch-up than before: stays readable and never bursts.
+        let wanted = baseCPS() + min(16.0, Double(rem) * 0.32)
+        speed += (wanted - speed) * (1 - exp(-dt / 0.30))
+        acc += dt * speed
+        let take = Int(acc)
+        if take >= 1 {
+            acc -= Double(take)
+            var left = take
+            let kn = min(left, remN)
+            if kn > 0 {
+                shownNarr += kn
+                left -= kn
+            }
+            if left > 0 { shownDial += min(left, remD) }
         }
     }
 }
@@ -3198,9 +3231,9 @@ struct RevealText: View {
     }
     private var charsPerSecond: Double {
         switch speed {
-        case "slow": return 22
-        case "normal": return 32
-        case "fast": return 46
+        case "slow": return 18
+        case "normal": return 26
+        case "fast": return 38
         default: return 0
         }
     }
@@ -3224,7 +3257,8 @@ struct RevealText: View {
                 return
             }
             shown = 0
-            let total = f.characters.count
+            let chars = Array(f.characters)
+            let total = chars.count
             let cps = charsPerSecond
             var acc = 0.0
             var last = Date()
@@ -3235,10 +3269,13 @@ struct RevealText: View {
                 let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
                 last = now
                 acc += dt * cps
-                let add = Int(acc)
-                if add >= 1 {
-                    acc -= Double(add)
-                    shown = min(total, shown + add)
+                while acc >= 1, shown < total {
+                    let ch = chars[shown]
+                    shown += 1
+                    acc -= 1
+                    if ".!?".contains(ch) { acc -= 8 }
+                    else if ",;:-".contains(ch) { acc -= 3 }
+                    else if ch == " " { acc -= 0.35 }
                 }
             }
         }
@@ -3338,9 +3375,9 @@ struct RevealAttributedText: View {
 
     private var charsPerSecond: Double {
         switch speed {
-        case "slow": return 22
-        case "normal": return 32
-        case "fast": return 46
+        case "slow": return 18
+        case "normal": return 26
+        case "fast": return 38
         default: return 0
         }
     }
@@ -3364,7 +3401,8 @@ struct RevealAttributedText: View {
                 return
             }
             shown = 0
-            let total = f.characters.count
+            let chars = Array(f.characters)
+            let total = chars.count
             let cps = charsPerSecond
             var acc = 0.0
             var last = Date()
@@ -3375,10 +3413,13 @@ struct RevealAttributedText: View {
                 let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
                 last = now
                 acc += dt * cps
-                let add = Int(acc)
-                if add >= 1 {
-                    acc -= Double(add)
-                    shown = min(total, shown + add)
+                while acc >= 1, shown < total {
+                    let ch = chars[shown]
+                    shown += 1
+                    acc -= 1
+                    if ".!?".contains(ch) { acc -= 8 }
+                    else if ",;:-".contains(ch) { acc -= 3 }
+                    else if ch == " " { acc -= 0.35 }
                 }
             }
         }

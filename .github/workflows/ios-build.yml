@@ -45,6 +45,15 @@ jobs:
           bash /tmp/xcodegen/xcodegen/install.sh "$HOME/.local"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Select Xcode 26 (iOS 26 SDK)
+        run: |
+          set -euo pipefail
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then echo "No Xcode 26 installed"; ls /Applications | grep -i xcode; exit 1; fi
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
+
       - name: Generate Xcode project
         run: xcodegen generate
 
@@ -56,9 +65,9 @@ jobs:
             build/Build/Products
             build/SourcePackages
             ~/Library/Caches/org.swift.swiftpm
-          key: xcode-release-intel-${{ github.run_id }}-${{ github.run_attempt }}
+          key: xcode26-release-intel-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            xcode-release-intel-
+            xcode26-release-intel-
 
       - name: Build (unsigned)
         run: |
@@ -133,6 +142,14 @@ jobs:
           unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
           bash /tmp/xcodegen/xcodegen/install.sh "$HOME/.local"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Select Xcode 26 (iOS 26 SDK)
+        run: |
+          set -euo pipefail
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then echo "No Xcode 26 installed"; ls /Applications | grep -i xcode; exit 1; fi
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
 
       - name: Generate Xcode project
         run: xcodegen generate

@@ -117,14 +117,24 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            pageContent
-                .id(tab)
-                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 7)),
-                                        removal: .identity))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            tabBar
+        // Native system TabView: on iOS 26/27 this gets the real system Liquid Glass tab bar
+        // (same component Instagram and other system apps use), including scroll-edge behavior.
+        TabView(selection: $tab) {
+            choosePage
+                .tag(StartTab.choose)
+                .tabItem { Label(StartTab.choose.title, systemImage: StartTab.choose.icon) }
+            createRoot
+                .tag(StartTab.create)
+                .tabItem { Label(StartTab.create.title, systemImage: StartTab.create.icon) }
+            savedPage
+                .tag(StartTab.saved)
+                .tabItem { Label(StartTab.saved.title, systemImage: StartTab.saved.icon) }
+                .badge(library.stories.count)
+            profileRoot
+                .tag(StartTab.profile)
+                .tabItem { Label(StartTab.profile.title, systemImage: StartTab.profile.icon) }
         }
+        .tint(accent)
         .confirmationDialog(
             pendingDelete.map { "Delete \u{201C}\($0.title)\u{201D} from this phone and your PC?" } ?? "",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
@@ -148,6 +158,26 @@ struct LibraryView: View {
             if passcode.isEmpty, let stored = SyncKeychain.read(), !stored.isEmpty { passcode = stored }
         }
         .task { refreshStatus() }
+    }
+
+    @ViewBuilder
+    private var createRoot: some View {
+        if createEditorOpen {
+            NewStoryView(library: library, onClose: {
+                createEditorOpen = false
+            }, onCreated: { story in
+                library.storeStory(story)
+                onOpenStory(story)
+            }, embedded: true)
+        } else {
+            createPage
+        }
+    }
+
+    private var profileRoot: some View {
+        ProfileView(library: library, store: store, runner: runner, onClose: {
+            withoutAnimation { tab = .choose }
+        }, embedded: true)
     }
 
     @ViewBuilder
@@ -210,13 +240,13 @@ struct LibraryView: View {
                                 if lanternLiquidGlassOn() {
                                     RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.ultraThinMaterial)
                                 } else {
-                                    RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.20))
+                                    RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.15))
                                 }
                                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                                     .fill(LinearGradient(colors: [accent.opacity(0.36), accent.opacity(0.15)],
                                                          startPoint: .top, endPoint: .bottom))
                                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                    .fill(LinearGradient(colors: [Color.white.opacity(0.26), .clear],
+                                    .fill(LinearGradient(colors: [Color.white.opacity(0.21), .clear],
                                                          startPoint: .top, endPoint: .center))
                             }
                             .shadow(color: accent.opacity(0.22), radius: 10, x: 0, y: 4)
@@ -243,7 +273,7 @@ struct LibraryView: View {
                 } else {
                     Capsule().fill(Color(red: 42.0 / 255.0, green: 39.0 / 255.0, blue: 58.0 / 255.0))
                 }
-                Capsule().fill(LinearGradient(colors: [Color.white.opacity(0.19), Color.white.opacity(0.05)],
+                Capsule().fill(LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.05)],
                                               startPoint: .top, endPoint: .bottom))
                 Capsule().fill(accent.opacity(0.07))
             }
@@ -270,7 +300,7 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 4)
-            .padding(.bottom, 104)
+            .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.immediately)
     }
@@ -290,7 +320,7 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 6)
-            .padding(.bottom, 104)
+            .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.immediately)
     }
@@ -342,7 +372,7 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 6)
-            .padding(.bottom, 108)
+            .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.immediately)
     }
@@ -368,7 +398,7 @@ struct LibraryView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32).padding(.horizontal, 16)
-        .staticGlass(radius: 24, tintOpacity: 0.3, border: Color.white.opacity(0.23),
+        .staticGlass(radius: 24, tintOpacity: 0.3, border: Color.white.opacity(0.18),
                       shadowOpacity: 0.2, shadowRadius: 16, shadowY: 8, topHighlight: true)
     }
 
@@ -394,7 +424,7 @@ struct LibraryView: View {
                             }
                         }
                         .frame(width: 42, height: 42)
-                        .background(Color.white.opacity(0.22))
+                        .background(Color.white.opacity(0.17))
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(d.title.isEmpty ? (d.charName.isEmpty ? "Untitled draft" : d.charName) : d.title)
@@ -510,7 +540,7 @@ struct LibraryView: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
-        .staticGlass(radius: 16, tintOpacity: 0.3, border: Color.white.opacity(0.23),
+        .staticGlass(radius: 16, tintOpacity: 0.3, border: Color.white.opacity(0.18),
                       shadowOpacity: 0.16, shadowRadius: 12, shadowY: 5)
     }
 
@@ -617,7 +647,7 @@ struct LibraryView: View {
             Text(text).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.93)).lineLimit(1)
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
-        .staticGlassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.23),
+        .staticGlassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.18),
                       shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
         .fixedSize()
     }
@@ -643,7 +673,7 @@ struct LibraryView: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .staticGlass(radius: 16, tintOpacity: 0.3, border: Color.white.opacity(0.23),
+        .staticGlass(radius: 16, tintOpacity: 0.3, border: Color.white.opacity(0.18),
                       shadowOpacity: 0.16, shadowRadius: 12, shadowY: 5)
     }
 
@@ -675,11 +705,11 @@ struct LibraryView: View {
         // backdrop's hue stays the same and only lifts slightly in brightness.
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         return ZStack {
-            shape.fill(Color.white.opacity(0.2))
-            shape.fill(LinearGradient(colors: [Color.white.opacity(0.2), Color.clear],
+            shape.fill(Color.white.opacity(0.15))
+            shape.fill(LinearGradient(colors: [Color.white.opacity(0.15), Color.clear],
                                       startPoint: .top, endPoint: .center))
         }
-        .overlay(shape.strokeBorder(Color.white.opacity(0.27), lineWidth: 1))
+        .overlay(shape.strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
         .compositingGroup()
         .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 10)
     }
@@ -731,7 +761,7 @@ struct LibraryView: View {
         }
         .frame(height: 118)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.23), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 1))
         .overlay(alignment: .topLeading) { starterCardBadge(count) }
     }
 
@@ -777,7 +807,7 @@ struct LibraryView: View {
         .foregroundStyle(.white.opacity(1))
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(Capsule().fill(Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.55)))
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.19), lineWidth: 1))
         .padding(7)
     }
 
@@ -921,7 +951,7 @@ struct LibraryView: View {
                 }
                 .foregroundStyle(.white.opacity(0.88))
                 .padding(.horizontal, 13).padding(.vertical, 8)
-                .staticGlassCapsule(tintOpacity: 0.3, border: Color.white.opacity(0.23),
+                .staticGlassCapsule(tintOpacity: 0.3, border: Color.white.opacity(0.18),
                               shadowOpacity: 0.16, shadowRadius: 8, shadowY: 3)
             }
             .buttonStyle(PressableButtonStyle())
@@ -1012,7 +1042,7 @@ struct LibraryView: View {
     private var syncCard: some View {
         syncCardContent
             .padding(16)
-            .background(StaticGlassSurface(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.23),
+            .background(StaticGlassSurface(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.18),
                                            shadowOpacity: 0.22, shadowRadius: 16, shadowY: 8, topHighlight: true))
             .appearRise()
     }
@@ -1059,8 +1089,8 @@ struct LibraryView: View {
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(serverURL == url ? Color.white : Color.white.opacity(0.83))
                                     .padding(.horizontal, 10).padding(.vertical, 6)
-                                    .background(Capsule().fill(serverURL == url ? accent.opacity(0.5) : Color.white.opacity(0.22)))
-                                    .overlay(Capsule().stroke(Color.white.opacity(0.26), lineWidth: 1))
+                                    .background(Capsule().fill(serverURL == url ? accent.opacity(0.5) : Color.white.opacity(0.17)))
+                                    .overlay(Capsule().stroke(Color.white.opacity(0.21), lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                         }

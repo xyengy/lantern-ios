@@ -150,8 +150,8 @@ struct NewStoryView: View {
                     }
                     .foregroundStyle(.white.opacity(0.9))
                     .padding(.horizontal, 11).padding(.vertical, 7)
-                    .background(Capsule().fill(Color.white.opacity(0.215)))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
+                    .background(Capsule().fill(Color.white.opacity(0.165)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.19), lineWidth: 1))
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityIdentifier("newstory-back")
@@ -182,7 +182,7 @@ struct NewStoryView: View {
         VStack(alignment: .leading, spacing: 11) { content() }
             .padding(15)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassSurface(radius: 20, tintOpacity: 0.36, border: Color.white.opacity(0.225),
+            .glassSurface(radius: 20, tintOpacity: 0.36, border: Color.white.opacity(0.175),
                           shadowOpacity: 0.2, shadowRadius: 14, shadowY: 7, topHighlight: true)
     }
 
@@ -229,7 +229,7 @@ struct NewStoryView: View {
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
             .overlay(tileContent(ref: ref, kind: kind, emptyTitle: emptyTitle, emptySub: emptySub))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.24), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.19), lineWidth: 1))
     }
 
     private func portraitTile(ref: String, kind: String) -> some View {
@@ -238,7 +238,7 @@ struct NewStoryView: View {
         }
         .frame(width: 96, height: 128)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.24), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.19), lineWidth: 1))
     }
 
     @ViewBuilder
@@ -266,7 +266,7 @@ struct NewStoryView: View {
         Button(action: action) {
             Text(label).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(disabled ? 0.4 : 0.92))
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.22)))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.17)))
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -277,7 +277,7 @@ struct NewStoryView: View {
             PhotosPicker(selection: item, matching: .images) {
                 Text("Upload\u{2026}").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(1))
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.22)))
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.17)))
             }
             .buttonStyle(.plain)
             .disabled(!busyKind.isEmpty)
@@ -288,7 +288,7 @@ struct NewStoryView: View {
                 Button { ref.wrappedValue = "" } label: {
                     Text("Remove").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.78))
                         .padding(.horizontal, 10).padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.19)))
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.14)))
                 }
                 .buttonStyle(.plain)
                 .disabled(!busyKind.isEmpty)
@@ -500,8 +500,8 @@ struct NewStoryView: View {
                     Button { onClose() } label: {
                         Text("Cancel").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
                             .padding(.horizontal, 14).padding(.vertical, 9)
-                            .background(Capsule().fill(Color.white.opacity(0.215)))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
+                            .background(Capsule().fill(Color.white.opacity(0.165)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.19), lineWidth: 1))
                     }
                     .buttonStyle(PressableButtonStyle())
                     .accessibilityIdentifier("newstory-cancel")

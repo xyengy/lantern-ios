@@ -360,11 +360,12 @@ struct StudioChipsView: View {
                 .buttonStyle(.plain)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 }
 
-/// Left-aligned wrapping flow for the checklist pills: natural pill widths, even gaps, no grid truncation.
+/// Centered wrapping flow for the checklist pills: natural pill widths, even gaps, each row
+/// centered horizontally like the Zeta completion chips.
 struct StudioFlowLayout: Layout {
     var spacing: CGFloat = 6
     var lineSpacing: CGFloat = 6
@@ -388,17 +389,29 @@ struct StudioFlowLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let maxWidth = bounds.width
-        var x: CGFloat = bounds.minX, y: CGFloat = bounds.minY, rowHeight: CGFloat = 0
-        for view in subviews {
+        var rows: [[(Int, CGSize)]] = [[]]
+        var x: CGFloat = 0, rowHeight: CGFloat = 0
+        for (i, view) in subviews.enumerated() {
             let size = view.sizeThatFits(.unspecified)
-            if x > bounds.minX && x + size.width > bounds.minX + maxWidth {
-                x = bounds.minX
-                y += rowHeight + lineSpacing
+            if !rows[rows.count - 1].isEmpty && x + size.width > maxWidth {
+                rows.append([])
+                x = 0
                 rowHeight = 0
             }
-            view.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
+            rows[rows.count - 1].append((i, size))
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
+        }
+        var y = bounds.minY
+        for row in rows where !row.isEmpty {
+            let rowWidth = row.reduce(0) { $0 + $1.1.width } + spacing * CGFloat(max(0, row.count - 1))
+            let h = row.map { $0.1.height }.max() ?? 0
+            var rx = bounds.minX + max(0, (maxWidth - rowWidth) / 2)
+            for (i, size) in row {
+                subviews[i].place(at: CGPoint(x: rx, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
+                rx += size.width + spacing
+            }
+            y += h + lineSpacing
         }
     }
 }

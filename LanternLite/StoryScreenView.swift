@@ -1285,21 +1285,19 @@ struct StoryScreenView: View {
                     })
                 if pageCount > 1 || player.turns.count > 1 {
                     Spacer(minLength: 0)
-                    // Compact 38x32 capsule arrows with a visible pill fill: bigger/easier to hit than
-                    // the old bare 28x26 caption2 chevrons, but not the oversized 48x42 pills. Pressing
-                    // only brightens the button instantly (no scale/fade animation) and the page swap
-                    // itself runs withoutAnimation so nothing glides between positions.
+                    // Modern glass circle arrows with a generous 56x44 touch target (visual stays 38pt).
                     HStack(spacing: 0) {
                         Button {
                             if page > 0 { withoutAnimation { bubblePage = page - 1 } }
                             else { stepHistory(-1, landingLastPage: true) }
                         } label: {
-                            Image(systemName: "chevron.left").font(.footnote.weight(.bold))
+                            Image(systemName: "arrow.left").font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(.white.opacity(canPrev ? 0.95 : 0.28))
-                                .frame(width: 38, height: 32)
-                                .background(Capsule().fill(Color.white.opacity(canPrev ? 0.11 : 0.035)))
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(canPrev ? 0.14 : 0.05), lineWidth: 1))
-                                .contentShape(Capsule())
+                                .frame(width: 38, height: 38)
+                                .background(Circle().fill(Color.white.opacity(canPrev ? 0.11 : 0.035)))
+                                .overlay(Circle().strokeBorder(Color.white.opacity(canPrev ? 0.16 : 0.05), lineWidth: 1))
+                                .frame(width: 56, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(BrightPressButtonStyle())
                         .disabled(!canPrev)
@@ -1310,28 +1308,27 @@ struct StoryScreenView: View {
                             if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
                             else { stepHistory(1) }
                         } label: {
-                            Image(systemName: "chevron.right").font(.footnote.weight(.bold))
+                            Image(systemName: "arrow.right").font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(.white.opacity(canNext ? 0.95 : 0.28))
-                                .frame(width: 38, height: 32)
-                                .background(Capsule().fill(Color.white.opacity(canNext ? 0.11 : 0.035)))
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(canNext ? 0.14 : 0.05), lineWidth: 1))
-                                .contentShape(Capsule())
+                                .frame(width: 38, height: 38)
+                                .background(Circle().fill(Color.white.opacity(canNext ? 0.11 : 0.035)))
+                                .overlay(Circle().strokeBorder(Color.white.opacity(canNext ? 0.16 : 0.05), lineWidth: 1))
+                                .frame(width: 56, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(BrightPressButtonStyle())
                         .disabled(!canNext)
                         .accessibilityLabel("Next bubble")
                         .accessibilityIdentifier("bubble-next")
                     }
-                    .padding(.top, 6)
+                    .padding(.top, 4)
                     .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.horizontal, 18).padding(.top, 24).padding(.bottom, 12)
+            .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Fixed bubble height so every beat uses the same decent-size box (never full-screen,
-            // never tiny); the extra room above the page arrows keeps them pinned to the bottom.
-            // Natural height: the bubble hugs its text and arrows with no dead space below.
-            .fixedSize(horizontal: false, vertical: true)
+            // Fixed height for every beat: comfortable, stable, never jumps when text length changes.
+            .frame(height: bubbleBoxHeight, alignment: .topLeading)
             .clipped()
             // Empty area of the fixed-height bubble is tappable too (text has its own gesture).
             .background(Color.clear.contentShape(Rectangle()).onTapGesture {
@@ -1350,12 +1347,11 @@ struct StoryScreenView: View {
     /// chunks in reading order, then the character's spoken dialogue (the last narration chunk shares
     /// a page with the first dialogue chunk when both exist). Never dialogue before narration.
     private func bubblePages(for beat: [String: Any]) -> [(say: String?, narration: String?, dialogue: String?)] {
-        // Generous single-bubble capacity: most beats (like the PC bubble) stay whole on one page
-        // instead of being sliced into 3-line pages. Only genuinely long beats paginate.
-        let maxLines = 9.0
+        // Fixed-height bubble fits up to ~6 lines whole; only genuinely longer beats paginate.
+        let maxLines = 6.0
         let say = chunkText(beat["player_say"] as? String, lines: 5, charsPerLine: 42)
-        let narr = chunkText(beat["narration"] as? String, lines: 8, charsPerLine: 42)
-        let dialog = chunkText(beat["dialogue"] as? String, lines: 8, charsPerLine: 40)
+        let narr = chunkText(beat["narration"] as? String, lines: 6, charsPerLine: 42)
+        let dialog = chunkText(beat["dialogue"] as? String, lines: 6, charsPerLine: 40)
         var pages: [(say: String?, narration: String?, dialogue: String?)] = []
         for s in say { pages.append((say: s, narration: nil, dialogue: nil)) }
         let narrRaw = (beat["narration"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -1426,7 +1422,7 @@ struct StoryScreenView: View {
                 RevealAttributedText(text: beatSpeechAttributed(narration: narration, dialogue: dialogue), speed: speed)
                     .font(dialogueFont)
                     .lineSpacing(4)
-                    .lineLimit(12)
+                    .lineLimit(6)
                     .truncationMode(.tail)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("story-dialogue")
@@ -1576,7 +1572,9 @@ struct StoryScreenView: View {
             .shadow(color: .black.opacity(0.28), radius: 7, x: 0, y: 3)
     }
 
-    // Bubble height is computed per page by bubbleHeight(pages:page:).
+    /// Fixed height for the whole text bubble (including arrows): comfortable for ~6 lines at the
+    /// default font and scales with the reader font.
+    private var bubbleBoxHeight: CGFloat { 122 + bodyPoint * 6.0 }
 
     /// Tap on the chat bubble: next page first, then the next older beat when browsing history.
     /// It never writes/continues the story; only the Continue button does that.

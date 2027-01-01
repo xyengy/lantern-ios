@@ -82,7 +82,8 @@ struct StudioCharacterEditorView: View {
                 StudioTopBar(title: e?.data.name.isEmpty == false ? (e?.data.name ?? "Character") : "Character",
                              trailing: editorCount,
                              onBack: { studio.charEditor = nil },
-                             onConfirm: { studio.confirmCharEditor() })
+                             onConfirm: { studio.confirmCharEditor() },
+                             confirmEnabled: !studio.isBusy("charImage") && !studio.isBusy("expr") && !studio.isBusy("photo"))
                 ScrollView {
                     if let ce = e {
                         VStack(alignment: .leading, spacing: 12) {
@@ -348,7 +349,8 @@ struct StudioBackgroundEditorView: View {
                 StudioTopBar(title: e?.data.name.isEmpty == false ? (e?.data.name ?? "Background") : "Background",
                              trailing: bgCount,
                              onBack: { studio.bgEditor = nil },
-                             onConfirm: { studio.confirmBgEditor() })
+                             onConfirm: { studio.confirmBgEditor() },
+                             confirmEnabled: !studio.isBusy("bgImage") && !studio.isBusy("photo"))
                 ScrollView {
                     if let be = e {
                         StudioCard {

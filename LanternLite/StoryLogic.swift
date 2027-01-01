@@ -226,6 +226,32 @@ enum StoryLogic {
                     if u.hasPrefix("/media/") { story["background_image"] = u }
                 }
             }
+            // Lead expression images map onto runtime moods; first outfit image becomes the base
+            // calm sprite when no separate character image was supplied.
+            if let chars = story["characters"] as? [[String: Any]], let lead = chars.first {
+                let exprMap = [("joy", "happy"), ("sadness", "sad"), ("anger", "angry"), ("surprise", "surprised")]
+                var cimgs = story["character_images"] as? [String: Any] ?? [:]
+                if let exprs = lead["expressions"] as? [String: Any] {
+                    for (ek, mk) in exprMap {
+                        if let eu = exprs[ek] as? String, eu.hasPrefix("/media/") { cimgs[mk] = eu }
+                    }
+                }
+                if let outfits = lead["outfits"] as? [[String: Any]],
+                   let firstOutfit = outfits.first,
+                   let oi = firstOutfit["image"] as? String, oi.hasPrefix("/media/characters/"),
+                   cimgs["calm"] == nil {
+                    cimgs["calm"] = oi
+                }
+                if !cimgs.isEmpty {
+                    story["character_images"] = cimgs
+                    if story["character_image"] == nil {
+                        if let base = cimgs["calm"] as? String ?? (cimgs.values.first as? String) {
+                            story["character_image"] = base
+                            story["character_mood"] = cimgs["calm"] != nil ? "calm" : (cimgs.keys.first ?? "calm")
+                        }
+                    }
+                }
+            }
             let ctx = studioContext(studio)
             if !ctx.isEmpty, let sp = story["system_prompt"] as? String {
                 story["system_prompt"] = sp.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + ctx
@@ -236,12 +262,12 @@ enum StoryLogic {
 
     static func defaultPlaySettings() -> [String: Any] {
         return [
-            "share_lan": true, "input_mode": "choices", "input_assist": true, "dice_event": true,
+            "share_lan": false, "input_mode": "", "input_assist": false, "dice_event": false,
             "messages": false, "ending": false, "dreams": false, "diary": false, "tier_list": false,
-            "relationships": true, "live_chat": false, "social_feed": false, "stickers": false,
-            "event_cuts": true, "phone_peek": false, "anonymous_board": false, "status_window": false,
-            "calendar_time": true, "quests": false, "timed_responses": false, "sudden_events": true,
-            "character_display": "one", "character_size": 50,
+            "relationships": false, "live_chat": false, "social_feed": false, "stickers": false,
+            "event_cuts": false, "phone_peek": false, "anonymous_board": false, "status_window": false,
+            "calendar_time": false, "quests": false, "timed_responses": false, "sudden_events": false,
+            "character_display": "", "character_size": 50,
         ]
     }
 
@@ -284,6 +310,29 @@ enum StoryLogic {
                 bits.append("- " + n + ": " + String(desc.prefix(120)))
             }
             if !bits.isEmpty { lines.append("[KNOWN LOCATIONS]\n" + bits.joined(separator: "\n")) }
+        }
+        if let cast = studio["characters"] as? [[String: Any]] {
+            var outfitLines: [String] = []
+            for c in cast.prefix(8) {
+                let outfits = (c["outfits"] as? [[String: Any]]) ?? []
+                let named = outfits.filter { !str($0["name"]).isEmpty || !str($0["description"]).isEmpty }
+                let hasDesc = !(named.first.map { str($0["description"]).isEmpty } ?? true)
+                if named.count > 1 || (named.count == 1 && hasDesc) {
+                    var bits: [String] = []
+                    for o in named.prefix(10) {
+                        let nm = str(o["name"]).isEmpty ? "Outfit" : str(o["name"])
+                        let ds = String(str(o["description"]).prefix(120))
+                        bits.append(ds.isEmpty ? "- " + nm : "- " + nm + ": " + ds)
+                    }
+                    if !bits.isEmpty {
+                        let cn = str(c["name"]).isEmpty ? "Character" : str(c["name"])
+                        outfitLines.append(cn + ":\n" + bits.joined(separator: "\n"))
+                    }
+                }
+            }
+            if !outfitLines.isEmpty {
+                lines.append("[CHARACTER OUTFITS - when a character changes clothes, set \"outfit\" to one of these exact names]\n" + outfitLines.joined(separator: "\n"))
+            }
         }
         return lines.joined(separator: "\n\n")
     }

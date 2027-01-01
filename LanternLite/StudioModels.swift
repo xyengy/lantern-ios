@@ -8,6 +8,20 @@ struct StudioOutfit: Codable, Identifiable, Equatable {
     var name: String = ""
     var description: String = ""
     var image: String = ""
+
+    init(id: String = StudioID.make(), name: String = "", description: String = "", image: String = "") {
+        self.id = id; self.name = name; self.description = description; self.image = image
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, description, image }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? StudioID.make()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        image = try c.decodeIfPresent(String.self, forKey: .image) ?? ""
+    }
 }
 
 struct StudioCharacter: Codable, Identifiable, Equatable {
@@ -21,10 +35,36 @@ struct StudioCharacter: Codable, Identifiable, Equatable {
     var outfits: [StudioOutfit] = [StudioOutfit(name: "Default outfit")]
     var expressions: [String: String] = [:]
 
+    init(id: String = StudioID.make(), name: String = "", short: String = "", description: String = "",
+         look: String = "", pronouns: String = "", image: String = "",
+         outfits: [StudioOutfit] = [StudioOutfit(name: "Default outfit")], expressions: [String: String] = [:]) {
+        self.id = id; self.name = name; self.short = short; self.description = description
+        self.look = look; self.pronouns = pronouns; self.image = image
+        self.outfits = outfits; self.expressions = expressions
+    }
+
     static func blank(isPlayer: Bool = false, pronoun: String = "") -> StudioCharacter {
         var c = StudioCharacter()
         c.pronouns = isPlayer ? pronoun : ""
         return c
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, short, description, look, pronouns, image, outfits, expressions
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? StudioID.make()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        short = try c.decodeIfPresent(String.self, forKey: .short) ?? ""
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        look = try c.decodeIfPresent(String.self, forKey: .look) ?? ""
+        pronouns = try c.decodeIfPresent(String.self, forKey: .pronouns) ?? ""
+        image = try c.decodeIfPresent(String.self, forKey: .image) ?? ""
+        let os = try c.decodeIfPresent([StudioOutfit].self, forKey: .outfits) ?? []
+        outfits = os.isEmpty ? [StudioOutfit(name: "Default outfit")] : os
+        expressions = try c.decodeIfPresent([String: String].self, forKey: .expressions) ?? [:]
     }
 
     var primaryImage: String {
@@ -38,11 +78,37 @@ struct StudioBackground: Codable, Identifiable, Equatable {
     var name: String = ""
     var description: String = ""
     var image: String = ""
+
+    init(id: String = StudioID.make(), name: String = "", description: String = "", image: String = "") {
+        self.id = id; self.name = name; self.description = description; self.image = image
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, description, image }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? StudioID.make()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        image = try c.decodeIfPresent(String.self, forKey: .image) ?? ""
+    }
 }
 
 struct StudioChoice: Codable, Equatable {
     var text: String = ""
     var useDice: Bool = false
+
+    init(text: String = "", useDice: Bool = false) {
+        self.text = text; self.useDice = useDice
+    }
+
+    private enum CodingKeys: String, CodingKey { case text, useDice }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        useDice = try c.decodeIfPresent(Bool.self, forKey: .useDice) ?? false
+    }
 }
 
 struct StudioPlaySettings: Codable, Equatable {
@@ -69,6 +135,41 @@ struct StudioPlaySettings: Codable, Equatable {
     var suddenEvents: Bool = false
     var characterDisplay: String = ""
     var characterSize: Int = 50
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case shareLan, inputMode, inputAssist, diceEvent, messages, ending, dreams, diary, tierList,
+             relationships, liveChat, socialFeed, stickers, eventCuts, phonePeek, anonymousBoard,
+             statusWindow, calendarTime, quests, timedResponses, suddenEvents, characterDisplay, characterSize
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        shareLan = try c.decodeIfPresent(Bool.self, forKey: .shareLan) ?? false
+        inputMode = try c.decodeIfPresent(String.self, forKey: .inputMode) ?? ""
+        inputAssist = try c.decodeIfPresent(Bool.self, forKey: .inputAssist) ?? false
+        diceEvent = try c.decodeIfPresent(Bool.self, forKey: .diceEvent) ?? false
+        messages = try c.decodeIfPresent(Bool.self, forKey: .messages) ?? false
+        ending = try c.decodeIfPresent(Bool.self, forKey: .ending) ?? false
+        dreams = try c.decodeIfPresent(Bool.self, forKey: .dreams) ?? false
+        diary = try c.decodeIfPresent(Bool.self, forKey: .diary) ?? false
+        tierList = try c.decodeIfPresent(Bool.self, forKey: .tierList) ?? false
+        relationships = try c.decodeIfPresent(Bool.self, forKey: .relationships) ?? false
+        liveChat = try c.decodeIfPresent(Bool.self, forKey: .liveChat) ?? false
+        socialFeed = try c.decodeIfPresent(Bool.self, forKey: .socialFeed) ?? false
+        stickers = try c.decodeIfPresent(Bool.self, forKey: .stickers) ?? false
+        eventCuts = try c.decodeIfPresent(Bool.self, forKey: .eventCuts) ?? false
+        phonePeek = try c.decodeIfPresent(Bool.self, forKey: .phonePeek) ?? false
+        anonymousBoard = try c.decodeIfPresent(Bool.self, forKey: .anonymousBoard) ?? false
+        statusWindow = try c.decodeIfPresent(Bool.self, forKey: .statusWindow) ?? false
+        calendarTime = try c.decodeIfPresent(Bool.self, forKey: .calendarTime) ?? false
+        quests = try c.decodeIfPresent(Bool.self, forKey: .quests) ?? false
+        timedResponses = try c.decodeIfPresent(Bool.self, forKey: .timedResponses) ?? false
+        suddenEvents = try c.decodeIfPresent(Bool.self, forKey: .suddenEvents) ?? false
+        characterDisplay = try c.decodeIfPresent(String.self, forKey: .characterDisplay) ?? ""
+        characterSize = try c.decodeIfPresent(Int.self, forKey: .characterSize) ?? 50
+    }
 }
 
 struct StudioRoleplayStyle: Codable, Equatable {
@@ -80,6 +181,26 @@ struct StudioRoleplayStyle: Codable, Equatable {
     var difficulty: String = "normal"
     var genre: String = ""
     var voice: String = ""
+
+    init(pov: String = "second", tense: String = "present", length: String = "auto", emphasis: String = "balanced",
+         pacing: String = "normal", difficulty: String = "normal", genre: String = "", voice: String = "") {
+        self.pov = pov; self.tense = tense; self.length = length; self.emphasis = emphasis
+        self.pacing = pacing; self.difficulty = difficulty; self.genre = genre; self.voice = voice
+    }
+
+    private enum CodingKeys: String, CodingKey { case pov, tense, length, emphasis, pacing, difficulty, genre, voice }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pov = try c.decodeIfPresent(String.self, forKey: .pov) ?? "second"
+        tense = try c.decodeIfPresent(String.self, forKey: .tense) ?? "present"
+        length = try c.decodeIfPresent(String.self, forKey: .length) ?? "auto"
+        emphasis = try c.decodeIfPresent(String.self, forKey: .emphasis) ?? "balanced"
+        pacing = try c.decodeIfPresent(String.self, forKey: .pacing) ?? "normal"
+        difficulty = try c.decodeIfPresent(String.self, forKey: .difficulty) ?? "normal"
+        genre = try c.decodeIfPresent(String.self, forKey: .genre) ?? ""
+        voice = try c.decodeIfPresent(String.self, forKey: .voice) ?? ""
+    }
 }
 
 struct StudioDraft: Codable, Equatable {
@@ -110,6 +231,45 @@ struct StudioDraft: Codable, Equatable {
     var roleplayStyle: StudioRoleplayStyle = StudioRoleplayStyle()
     var seededProfile: Bool = false
 
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case version, writingMethod, worldSetting, additionalSettings, sourcebookId, sourcebookTitle, sourcebookPremise
+        case characters, playerCharacters, backgrounds, introTurns, choices, introTitle, title
+        case oneLineIntro, detailedIntro, description, hashtags, opening, coverImage, style, tone, model
+        case playSettings, roleplayStyle, seededProfile
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 2
+        writingMethod = try c.decodeIfPresent(String.self, forKey: .writingMethod) ?? "new"
+        worldSetting = try c.decodeIfPresent(String.self, forKey: .worldSetting) ?? ""
+        additionalSettings = try c.decodeIfPresent(String.self, forKey: .additionalSettings) ?? ""
+        sourcebookId = try c.decodeIfPresent(String.self, forKey: .sourcebookId) ?? ""
+        sourcebookTitle = try c.decodeIfPresent(String.self, forKey: .sourcebookTitle) ?? ""
+        sourcebookPremise = try c.decodeIfPresent(String.self, forKey: .sourcebookPremise) ?? ""
+        characters = try c.decodeIfPresent([StudioCharacter].self, forKey: .characters) ?? []
+        playerCharacters = try c.decodeIfPresent([StudioCharacter].self, forKey: .playerCharacters) ?? []
+        backgrounds = try c.decodeIfPresent([StudioBackground].self, forKey: .backgrounds) ?? []
+        introTurns = try c.decodeIfPresent([String].self, forKey: .introTurns) ?? []
+        choices = try c.decodeIfPresent([StudioChoice].self, forKey: .choices) ?? []
+        introTitle = try c.decodeIfPresent(String.self, forKey: .introTitle) ?? ""
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        oneLineIntro = try c.decodeIfPresent(String.self, forKey: .oneLineIntro) ?? ""
+        detailedIntro = try c.decodeIfPresent(String.self, forKey: .detailedIntro) ?? ""
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        hashtags = try c.decodeIfPresent([String].self, forKey: .hashtags) ?? []
+        opening = try c.decodeIfPresent(String.self, forKey: .opening) ?? ""
+        coverImage = try c.decodeIfPresent(String.self, forKey: .coverImage) ?? ""
+        style = try c.decodeIfPresent(String.self, forKey: .style) ?? ""
+        tone = try c.decodeIfPresent(String.self, forKey: .tone) ?? ""
+        model = try c.decodeIfPresent(String.self, forKey: .model) ?? ""
+        playSettings = try c.decodeIfPresent(StudioPlaySettings.self, forKey: .playSettings) ?? StudioPlaySettings()
+        roleplayStyle = try c.decodeIfPresent(StudioRoleplayStyle.self, forKey: .roleplayStyle) ?? StudioRoleplayStyle()
+        seededProfile = try c.decodeIfPresent(Bool.self, forKey: .seededProfile) ?? false
+    }
+
     var lead: StudioCharacter? { characters.first }
     var player: StudioCharacter? { playerCharacters.first }
 
@@ -123,17 +283,28 @@ struct StudioDraft: Codable, Equatable {
         return worldSetting.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    var hasContent: Bool {
+        if writingMethod != "new" { return true }
+        let text = [title, oneLineIntro, detailedIntro, description, opening, coverImage,
+                    worldSetting, additionalSettings, sourcebookId, sourcebookTitle, sourcebookPremise, tone, model]
+        if text.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { return true }
+        if !characters.isEmpty || !playerCharacters.isEmpty || !backgrounds.isEmpty || !introTurns.isEmpty
+            || !choices.isEmpty || !hashtags.isEmpty { return true }
+        if playSettings != StudioPlaySettings() { return true }
+        if roleplayStyle != StudioRoleplayStyle() { return true }
+        return false
+    }
+
     func checklist() -> [String: Bool] {
+        func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
         let worldOk = effectiveWorld.count >= 8
-        let charsOk = !characters.isEmpty && characters.contains { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
-        let playersOk = !playerCharacters.isEmpty && playerCharacters.contains { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
-        let bgOk = backgrounds.contains { !($0.name.isEmpty && $0.description.isEmpty && $0.image.isEmpty) }
-        let introOk = introTurns.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let choicesOk = choices.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count >= 2
-        let aboutOk = !title.trimmingCharacters(in: .whitespaces).isEmpty
-            && !oneLineIntro.trimmingCharacters(in: .whitespaces).isEmpty
-            && !detailedIntro.trimmingCharacters(in: .whitespaces).isEmpty
-        let coverOk = !title.trimmingCharacters(in: .whitespaces).isEmpty && !coverImage.isEmpty
+        let charsOk = characters.contains { !clean($0.name).isEmpty }
+        let playersOk = playerCharacters.contains { !clean($0.name).isEmpty }
+        let bgOk = backgrounds.contains { !(clean($0.name).isEmpty && clean($0.description).isEmpty && $0.image.isEmpty) }
+        let introOk = introTurns.contains { !clean($0).isEmpty }
+        let choicesOk = choices.filter { !clean($0.text).isEmpty }.count >= 2
+        let aboutOk = !clean(title).isEmpty && !clean(oneLineIntro).isEmpty && !clean(detailedIntro).isEmpty
+        let coverOk = !clean(title).isEmpty && !coverImage.isEmpty
         let settingsOk = !playSettings.inputMode.isEmpty && !playSettings.characterDisplay.isEmpty
         return [
             "world": worldOk, "characters": charsOk, "players": playersOk, "bg": bgOk,
@@ -156,7 +327,12 @@ struct StudioDraft: Codable, Equatable {
         guard let data = try? enc.encode(self),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
         var out = obj
-        // Choices wire objects should expose use_dice; characters need no extra flags.
+        // Server/PC custom-story shape expects world_setting + additional_settings; sourcebook text
+        // lives in sourcebookPremise, so expose it as world_setting when that mode is selected.
+        if writingMethod == "sourcebook" {
+            out["world_setting"] = sourcebookPremise
+            out["additional_settings"] = additionalSettings
+        }
         if let chars = out["characters"] as? [[String: Any]] {
             out["characters"] = chars.map { c in
                 var m = c
@@ -263,7 +439,13 @@ enum StudioStore {
         let enc = JSONEncoder()
         enc.keyEncodingStrategy = .convertToSnakeCase
         if let data = try? enc.encode(draft), let raw = String(data: data, encoding: .utf8) {
-            UserDefaults.standard.set(raw, forKey: key)
+            let d = UserDefaults.standard
+            d.set(raw, forKey: key)
+            // The new draft is stored under `key`; drop any leftover legacy per-field draft keys
+            // so they cannot keep the Create page showing a draft after the user clears it.
+            for oldKey in d.dictionaryRepresentation().keys where oldKey.hasPrefix("lantern.draft.") && oldKey != key {
+                d.removeObject(forKey: oldKey)
+            }
         }
     }
 
@@ -307,7 +489,7 @@ enum StudioStore {
             draft.backgrounds = [StudioBackground(name: "Opening scene", description: String(setting.prefix(300)), image: bg)]
         }
         draft.coverImage = s("cover")
-        draft.playSettings.diceEvent = d.object(forKey: "lantern.draft.dice") == nil ? true : d.bool(forKey: "lantern.draft.dice")
+        draft.playSettings.diceEvent = d.bool(forKey: "lantern.draft.dice")
         draft.playSettings.messages = d.bool(forKey: "lantern.draft.phone")
         draft.playSettings.statusWindow = d.bool(forKey: "lantern.draft.status")
         draft.roleplayStyle = StudioRoleplayStyle(

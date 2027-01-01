@@ -161,7 +161,7 @@ final class StudioController: ObservableObject {
         let name = e.data.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { show("Give this character a name first."); return }
         e.data.name = String(name.prefix(40))
-        if let first = e.data.outfits.first, !first.image.isEmpty { e.data.image = first.image }
+        e.data.image = e.data.outfits.first?.image ?? ""
         if e.data.outfits.count > 1 {
             let names = e.data.outfits.map { $0.name.trimmingCharacters(in: .whitespaces).lowercased() }
             if names.contains(where: { $0.isEmpty }) { show("Name each outfit so the AI can tell them apart."); return }
@@ -262,7 +262,7 @@ final class StudioController: ObservableObject {
 
     func confirmBgEditor() {
         guard var e = bgEditor else { return }
-        e.data.name = String(e.data.name.prefix(40))
+        e.data.name = String(e.data.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
         e.data.description = String(e.data.description.prefix(300))
         if e.data.name.isEmpty && e.data.description.isEmpty && e.data.image.isEmpty {
             show("Describe or paint this background first."); return
@@ -442,7 +442,12 @@ final class StudioController: ObservableObject {
                 let od = StoryLogic.str(c["outfit_description"])
                 if !od.isEmpty { e.data.outfits[0].description = String(od.prefix(60)) }
             }
-            charEditor = e
+            if !e.data.name.trimmingCharacters(in: .whitespaces).isEmpty {
+                // Only refresh the editor if it is still open (user may have backed out while waiting).
+                if charEditor != nil { charEditor = e }
+            } else if charEditor != nil {
+                charEditor = e
+            }
             show("Character info generated.")
         } catch { show(error.localizedDescription) }
     }
@@ -505,7 +510,7 @@ final class StudioController: ObservableObject {
             let bg = res["background"] as? [String: Any] ?? [:]
             if e.data.name.trimmingCharacters(in: .whitespaces).isEmpty, !StoryLogic.str(bg["name"]).isEmpty { e.data.name = String(StoryLogic.str(bg["name"]).prefix(40)) }
             if !StoryLogic.str(bg["description"]).isEmpty { e.data.description = String(StoryLogic.str(bg["description"]).prefix(300)) }
-            bgEditor = e
+            if bgEditor != nil { bgEditor = e }
         } catch { show(error.localizedDescription) }
     }
 
@@ -568,6 +573,7 @@ final class StudioController: ObservableObject {
                     throw StudioError.message(StoryLogic.str(r["error"]).isEmpty ? "Your PC couldn't paint that expression right now." : StoryLogic.str(r["error"]))
                 }
                 _ = await ImageStore.shared.downloadRef(url)
+                guard charEditor != nil else { return }
                 data.expressions[item.key] = url
                 var cur = e
                 cur.data = data
@@ -813,10 +819,12 @@ enum StudioAI {
             user = "World setting: \(world)\nTone: \(tone)\nCast:\n\(cast.isEmpty ? "- lead character and player" : cast)\nUser opening idea: \(seed.isEmpty ? "(open with a hook, a striking image and a reason to act)" : seed)\nWrite the opening intro for an interactive visual novel as 4-6 short narration turns (each 1-2 sentences) and 3 opening choices. Return ONLY JSON: {\"turns\":[\"...\"],\"choices\":[{\"text\":\"<=140 chars\",\"use_dice\":false}]}."
         case "choices":
             maxTokens = 260
-            user = "World: \(world)\nCast: \(cast.isEmpty ? "(lead and player)" : cast)\nOpening: \(seed.isEmpty ? "(a striking encounter)" : seed)\nWrite 3 distinct opening choices the player can click or say, each <=140 chars. Mark use_dice true only for a risky physical or skill attempt. Return ONLY JSON: {\"choices\":[{\"text\":\"...\",\"use_dice\":false}]}."
+            let introSeed = StoryLogic.str(body["intro"])
+            user = "World: \(world)\nCast: \(cast.isEmpty ? "(lead and player)" : cast)\nOpening: \(introSeed.isEmpty ? (seed.isEmpty ? "(a striking encounter)" : seed) : introSeed)\nWrite 3 distinct opening choices the player can click or say, each <=140 chars. Mark use_dice true only for a risky physical or skill attempt. Return ONLY JSON: {\"choices\":[{\"text\":\"...\",\"use_dice\":false}]}."
         case "about":
             maxTokens = 420
-            user = "World: \(world)\nCast: \(cast.isEmpty ? "(lead)" : cast)\nOpening: \(seed)\nCreate story metadata. Return ONLY JSON: {\"title\":\"<=40 chars\",\"one_line\":\"catchy one-sentence intro <=80 chars\",\"detailed\":\"engaging overview <=600 chars\",\"hashtags\":[\"tag1\",\"tag2\",\"tag3\"]}."
+            let introSeed = StoryLogic.str(body["intro"])
+            user = "World: \(world)\nCast: \(cast.isEmpty ? "(lead)" : cast)\nOpening: \(introSeed.isEmpty ? (seed.isEmpty ? "(use the world)" : seed) : introSeed)\nCreate story metadata. Return ONLY JSON: {\"title\":\"<=40 chars\",\"one_line\":\"catchy one-sentence intro <=80 chars\",\"detailed\":\"engaging overview <=600 chars\",\"hashtags\":[\"tag1\",\"tag2\",\"tag3\"]}."
         default:
             throw StudioError.message("Unknown generator.")
         }

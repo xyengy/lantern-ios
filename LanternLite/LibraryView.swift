@@ -390,44 +390,15 @@ struct LibraryView: View {
 
     private var draftHasContent: Bool {
         _ = draftRevision
-        let sd = StudioStore.load()
-        if !sd.title.trimmingCharacters(in: .whitespaces).isEmpty || !sd.worldSetting.trimmingCharacters(in: .whitespaces).isEmpty
-            || !sd.characters.isEmpty || !sd.playerCharacters.isEmpty || !sd.backgrounds.isEmpty || !sd.introTurns.isEmpty {
-            return true
-        }
-        let ud = UserDefaults.standard
-        let textKeys = ["title", "desc", "tone", "style", "playerRole", "charName", "charRole", "charLook", "setting", "opening"]
-        for k in textKeys {
-            if !(ud.string(forKey: "lantern.draft." + k) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return true
-            }
-        }
-        for k in ["cover", "bg", "char"] {
-            if !(ud.string(forKey: "lantern.draft." + k) ?? "").isEmpty { return true }
-        }
-        let profileName = (ud.string(forKey: "lantern.playerName") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let profilePronouns = ud.string(forKey: "lantern.pronouns") ?? ""
-        // Only treat a missing key as empty, never as a difference from the profile (otherwise a
-        // cleared draft compares "" != profile name and can never be deleted).
-        if let n = ud.string(forKey: "lantern.draft.playerName")?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !n.isEmpty, n != profileName { return true }
-        if let p = ud.string(forKey: "lantern.draft.playerPronouns"), !p.isEmpty, p != profilePronouns { return true }
-        if ud.object(forKey: "lantern.draft.dice") != nil, !ud.bool(forKey: "lantern.draft.dice") { return true }
-        if ud.bool(forKey: "lantern.draft.phone") || ud.bool(forKey: "lantern.draft.status") { return true }
-        return false
+        return StudioStore.load().hasContent
     }
 
     private var draftInfo: (title: String, charName: String, cover: String) {
         _ = draftRevision
         let sd = StudioStore.load()
-        if !sd.title.isEmpty || !sd.characters.isEmpty || !sd.coverImage.isEmpty {
-            return (sd.title, sd.characters.first?.name ?? "", sd.coverImage)
-        }
-        let ud = UserDefaults.standard
-        let title = (ud.string(forKey: "lantern.draft.title") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let char = (ud.string(forKey: "lantern.draft.charName") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let cover = ud.string(forKey: "lantern.draft.cover") ?? ""
-        return (title, char, cover)
+        let charName = sd.characters.first(where: { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty })?.name
+            ?? sd.playerCharacters.first(where: { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty })?.name ?? ""
+        return (sd.title, charName, sd.coverImage)
     }
 
     private var customStories: [StorySummary] {

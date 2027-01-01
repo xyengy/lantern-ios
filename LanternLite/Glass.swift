@@ -354,13 +354,23 @@ struct AppearRiseModifier: ViewModifier {
     }
 }
 
-/// Instant press feedback for the bubble pager arrows: no scale/fade animation at all, only a
-/// slight brighten while the finger is down. Also avoids the lingering animation transaction of
-/// `PressableButtonStyle` that made the bubble resize / pager reposition animate after a tap.
+/// Instant press feedback for the bubble pager arrows: no scale/animation at all that could
+/// make the bubble resize or pager reposition animate after a tap — just a small glassy circle
+/// bubble behind the pressed arrow and a slight brighten.
 struct BrightPressButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .brightness(configuration.isPressed ? 0.16 : 0)
+            .background(
+                Circle()
+                    .fill(Color.white.opacity(configuration.isPressed ? 0.14 : 0))
+                    .frame(width: 30, height: 30)
+                    .overlay(
+                        Circle().strokeBorder(Color.white.opacity(configuration.isPressed ? 0.16 : 0),
+                                               lineWidth: 0.8)
+                    )
+            )
+            .brightness(configuration.isPressed ? 0.12 : 0)
+            .animation(.easeOut(duration: 0.10), value: configuration.isPressed)
     }
 }
 

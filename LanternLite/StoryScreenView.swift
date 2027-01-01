@@ -1335,8 +1335,10 @@ struct StoryScreenView: View {
                             .accessibilityIdentifier("bubble-next")
                         }
                     }
-                    .padding(.top, 4)
+                    .padding(.top, 0)
+                    .padding(.bottom, 7)
                     .frame(maxWidth: .infinity)
+                    .padding(.horizontal, -7)
                 }
             }
             .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 8)
@@ -2826,15 +2828,18 @@ struct TimelineSheetView: View {
 }
 
 /// Solid rounded play triangle (Apple Music style); used for the in-bubble prev/next arrows.
+/// Opacity is applied AFTER compositing so the fill/stroke seam never shows as an outline.
 struct PlayTriangleGlyph: View {
     let pointingRight: Bool
     var body: some View {
         let shape = RoundedTriangleShape(pointingRight: pointingRight)
         ZStack {
-            shape.fill(Color.white.opacity(0.42))
-            shape.stroke(Color.white.opacity(0.42), style: StrokeStyle(lineWidth: 2.4, lineJoin: .round))
+            shape.fill(Color.white)
+            shape.stroke(Color.white, style: StrokeStyle(lineWidth: 2.8, lineJoin: .round))
         }
-        .frame(width: 10, height: 12)
+        .frame(width: 8.5, height: 10.5)
+        .compositingGroup()
+        .opacity(0.46)
     }
 }
 

@@ -645,10 +645,7 @@ struct StoryScreenView: View {
         GeometryReader { geo in
             ZStack {
                 backdrop(geo)
-                characterStage
-                    .brightness(noSpeakerDim ? -0.10 : 0)
-                    .saturation(noSpeakerDim ? 0.92 : 1)
-                    .modifier(StagePresenceModifier(hidden: playerLineOnScreen))
+                narrationDimmedStage
                 noSpeakerDimOverlay
                     .opacity(noSpeakerDim ? 1 : 0)
                     .ignoresSafeArea()
@@ -1282,6 +1279,14 @@ struct StoryScreenView: View {
         let pg = pages[page]
         return pageSpeakerLabel(say: storyString(pg.say), narr: storyString(pg.narration),
                                 dialogue: storyString(pg.dialogue), beat: beat) == nil
+    }
+
+    /// Character sprite with the narration-only dim applied as an animatable modifier.
+    private var narrationDimmedStage: some View {
+        characterStage
+            .brightness(noSpeakerDim ? -0.10 : 0)
+            .saturation(noSpeakerDim ? 0.92 : 1)
+            .modifier(StagePresenceModifier(hidden: playerLineOnScreen))
     }
 
     private var noSpeakerDimOverlay: some View {

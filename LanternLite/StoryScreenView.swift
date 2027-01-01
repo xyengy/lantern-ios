@@ -2863,8 +2863,8 @@ final class StreamRevealModel: ObservableObject {
                     }
                     return
                 }
-                let wanted = self.baseCPS() + min(32.0, Double(rem) * 0.55)
-                self.speed += (wanted - self.speed) * (1 - exp(-dt / 0.18))
+                let wanted = self.baseCPS() + min(22.0, Double(rem) * 0.45)
+                self.speed += (wanted - self.speed) * (1 - exp(-dt / 0.21))
                 self.acc += dt * self.speed
                 let take = Int(self.acc)
                 if take >= 1 {
@@ -3198,9 +3198,9 @@ struct RevealText: View {
     }
     private var charsPerSecond: Double {
         switch speed {
-        case "slow": return 18
-        case "normal": return 34
-        case "fast": return 65
+        case "slow": return 22
+        case "normal": return 32
+        case "fast": return 46
         default: return 0
         }
     }
@@ -3338,9 +3338,9 @@ struct RevealAttributedText: View {
 
     private var charsPerSecond: Double {
         switch speed {
-        case "slow": return 18
-        case "normal": return 34
-        case "fast": return 65
+        case "slow": return 22
+        case "normal": return 32
+        case "fast": return 46
         default: return 0
         }
     }

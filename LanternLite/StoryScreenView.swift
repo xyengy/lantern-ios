@@ -715,6 +715,18 @@ struct StoryScreenView: View {
                     }
                     bottomBar
                 }
+        .onChange(of: noSpeakerPage) { _, dim in
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.38)) {
+                noSpeakerDim = dim
+            }
+        }
+    }
+
+    private var animatedDimOverlay: some View {
+        noSpeakerDimOverlay
+            .opacity(noSpeakerDim ? 1 : 0)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
     }
 
     var body: some View {
@@ -722,10 +734,7 @@ struct StoryScreenView: View {
             ZStack {
                 backdrop(geo)
                 narrationDimmedStage
-                noSpeakerDimOverlay
-                    .opacity(noSpeakerDim ? 1 : 0)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
+                animatedDimOverlay
                 storyContent
             }
             .dismissKeyboardOnTap()
@@ -859,11 +868,6 @@ struct StoryScreenView: View {
             // A failed send restores the typed line so it doesn't have to be retyped.
             if err != nil, let t = pendingTyped, actionText.isEmpty { actionText = t }
             pendingTyped = nil
-        }
-        .onChange(of: noSpeakerPage) { _, dim in
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.38)) {
-                noSpeakerDim = dim
-            }
         }
         .onChange(of: showPhone) { _, _ in
             // Mark seen on open AND close: a text that arrives while the sheet is open was already read.

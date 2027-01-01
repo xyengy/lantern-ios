@@ -233,7 +233,7 @@ final class ImageStore: ObservableObject {
 
     /// Remove a plain white backdrop from an on-device character sprite: flood-fill near-white pixels
     /// from the image border (same idea as the PC/website cutout, simplified for generated sprites).
-    static func matteWhiteBackground(_ image: UIImage) -> UIImage? {
+    nonisolated static func matteWhiteBackground(_ image: UIImage) -> UIImage? {
         guard let cg = image.cgImage else { return nil }
         let w = cg.width, h = cg.height
         guard w > 0, h > 0, w * h < 6_000_000 else { return nil }

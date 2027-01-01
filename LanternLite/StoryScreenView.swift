@@ -2,6 +2,47 @@ import SwiftUI
 import PhotosUI
 import UIKit
 import QuartzCore
+import AVFoundation
+
+/// On-device read-aloud (AVSpeechSynthesizer) for the current beat. No network, no external voice service.
+final class StorySpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+    static let shared = StorySpeech()
+    @Published private(set) var speaking = false
+    private let synth = AVSpeechSynthesizer()
+
+    override init() {
+        super.init()
+        synth.delegate = self
+    }
+
+    func toggle(_ text: String) {
+        if speaking || synth.isSpeaking {
+            synth.stopSpeaking(at: .immediate)
+            speaking = false
+            return
+        }
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        let u = AVSpeechUtterance(string: String(clean.prefix(4000)))
+        u.voice = AVSpeechSynthesisVoice(language: "en-US")
+        u.rate = AVSpeechUtteranceDefaultSpeechRate
+        speaking = true
+        synth.speak(u)
+    }
+
+    func stop() {
+        if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
+        if speaking { speaking = false }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { if !synthesizer.isSpeaking { self.speaking = false } }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { if !synthesizer.isSpeaking { self.speaking = false } }
+    }
+}
 
 // MARK: - Story screen — visual port of the PC in-game screen (screenshot 4)
 
@@ -60,6 +101,7 @@ struct StoryScreenView: View {
     @State private var readInitialized = false
     @State private var readStoryID = ""
     @ObservedObject private var typingHub = StoryTypingHub.shared
+    @ObservedObject private var speech = StorySpeech.shared
 
     init(player: StoryPlayer, runner: LlamaRunner, library: LibraryStore, store: ModelStore,
          inStory: Binding<Bool>, onOpenProfile: @escaping () -> Void) {
@@ -256,6 +298,20 @@ struct StoryScreenView: View {
             return raw.reduce(into: [:]) { $0[$1.key] = StoryLogic.str($1.value) }
         }
         return player.status
+    }
+    private func readAloudText() -> String {
+        guard let b = viewedBeat else { return "" }
+        var parts: [String] = []
+        let narr = storyString(b["narration"])
+        if !narr.isEmpty { parts.append(narr) }
+        let ps = storyString(b["player_say"])
+        if !ps.isEmpty { parts.append(ps) }
+        let dlg = storyString(b["dialogue"])
+        if !dlg.isEmpty {
+            let sp = storyString(b["speaker"])
+            parts.append((sp.isEmpty ? "" : sp + ": ") + dlg)
+        }
+        return parts.joined(separator: "\n\n")
     }
     private var uiSuddenEvent: [String: Any]? {
         if let i = histIndex, i >= 0, i < player.turns.count,
@@ -1052,6 +1108,7 @@ struct StoryScreenView: View {
     /// Leave the story with a zoom + fade (ContentView animates the start screen back in).
     private func closeStory() {
         inputFocused = false
+        speech.stop()
         withAnimation(.easeInOut(duration: 0.36)) { inStory = false }
     }
 
@@ -2382,6 +2439,10 @@ struct StoryScreenView: View {
                             showMenu = false
                             if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
                             else { player.regenerate(using: runner) }
+                        }
+                        menuButton(speech.speaking ? "Stop reading aloud" : "Read this beat aloud", icon: "speaker.wave.2", id: "menu-tts") {
+                            showMenu = false
+                            speech.toggle(readAloudText())
                         }
                         menuButton("Edit title & description", icon: "pencil", id: "menu-settings") { showMenu = false; showSettings = true }
                         menuButton("Character, bonds & recap", icon: "sparkle", id: "menu-sheet") { showMenu = false; showSheet = true }

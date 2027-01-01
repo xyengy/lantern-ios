@@ -650,20 +650,23 @@ struct StudioSettingsTabView: View {
     ]
 
     private var placement: some View {
-        StudioCard {
+        let hasChars = !studio.draft.characters.isEmpty || !studio.draft.playerCharacters.isEmpty
+        return StudioCard {
             StudioHeader(title: "Character placement")
             StudioLabel(text: "Character display")
             HStack(spacing: 8) {
                 displayButton("One at a time", icon: "person.fill", "one")
                 displayButton("Two together", icon: "person.2.fill", "two")
             }
-            Text("Choose how characters appear on screen")
+            Text(hasChars ? "Choose how characters appear on screen" : "Add a character to choose how they appear on screen")
                 .font(.caption2).foregroundStyle(.white.opacity(0.56))
             StudioLabel(text: "Character size", hint: "\(d.playSettings.characterSize)%")
             Slider(value: Binding(get: { Double(studio.draft.playSettings.characterSize) },
                                   set: { studio.draft.playSettings.characterSize = Int($0) }), in: 20...100, step: 5)
                 .tint(accent)
         }
+        .disabled(!hasChars)
+        .opacity(hasChars ? 1 : 0.45)
     }
 
     private var roleplayStyle: some View {

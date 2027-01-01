@@ -1286,7 +1286,7 @@ struct StoryScreenView: View {
                     .accessibilityIdentifier(label == playerSpeakerName ? "player-chip" : "speaker-chip")
                     .padding(.leading, 16)
                     .padding(.bottom, -12)
-                    .beatEntrance(token: "speaker|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(animPage)|\(label)",
+                    .beatEntrance(token: "speaker|\(player.storyID)|\(liveBeatToken)|\(label)",
                                   distance: 4, scale: 0.94, delay: 0.03, anchor: .leading)
                     .zIndex(2)
             }
@@ -1353,7 +1353,7 @@ struct StoryScreenView: View {
             .background(DialogueGlassBackground(boxOpacity: boxOpacity))
             // New beat or next bubble page: glide up softly. No opacity/scale pop here because fading
             // a live Material makes the glass flash; a tiny lift keeps the backdrop stable and smooth.
-            .beatEntrance(token: "box|\(player.storyID)|\(liveBeatToken)|\(histIndex ?? -1)|\(animPage)",
+            .beatEntrance(token: "box|\(player.storyID)|\(liveBeatToken)",
                           distance: 12, scale: 0.992, anchor: .bottom, fade: false)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1428,7 +1428,7 @@ struct StoryScreenView: View {
             }
             ForEach(say.indices, id: \.self) { i in
                 playerSayBubble(say[i], speed: speed,
-                                token: "say|\(liveBeatToken)|\(histIndex ?? -1)|\(say[i])")
+                                token: "say|\(liveBeatToken)|\(say[i])")
             }
             let hasNarration = !(narration ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let hasDialogue = !(dialogue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

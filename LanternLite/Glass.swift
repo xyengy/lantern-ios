@@ -363,14 +363,15 @@ struct BrightPressButtonStyle: ButtonStyle {
             .background(
                 Circle()
                     .fill(Color.white.opacity(configuration.isPressed ? 0.14 : 0))
-                    .frame(width: 30, height: 30)
+                    .frame(width: 38, height: 38)
                     .overlay(
                         Circle().strokeBorder(Color.white.opacity(configuration.isPressed ? 0.16 : 0),
-                                               lineWidth: 0.8)
+                                               lineWidth: 1)
                     )
+                    .scaleEffect(configuration.isPressed ? 1 : 0.82)
             )
             .brightness(configuration.isPressed ? 0.12 : 0)
-            .animation(.easeOut(duration: 0.10), value: configuration.isPressed)
+            .animation(.easeInOut(duration: 0.30), value: configuration.isPressed)
     }
 }
 

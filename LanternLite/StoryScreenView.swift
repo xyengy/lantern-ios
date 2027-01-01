@@ -1308,11 +1308,9 @@ struct StoryScreenView: View {
                             if page > 0 { withoutAnimation { bubblePage = page - 1 } }
                             else { stepHistory(-1, landingLastPage: true) }
                         } label: {
-                            Image(systemName: "arrow.left").font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white.opacity(canPrev ? 0.95 : 0.28))
-                                .frame(width: 38, height: 38)
-                                .background(Circle().fill(Color.white.opacity(canPrev ? 0.11 : 0.035)))
-                                .overlay(Circle().strokeBorder(Color.white.opacity(canPrev ? 0.16 : 0.05), lineWidth: 1))
+                            Image(systemName: "play.fill").font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.white.opacity(canPrev ? 0.96 : 0.26))
+                                .rotationEffect(.degrees(180))
                                 .frame(width: 56, height: 44)
                                 .contentShape(Rectangle())
                         }
@@ -1325,11 +1323,8 @@ struct StoryScreenView: View {
                             if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
                             else { stepHistory(1) }
                         } label: {
-                            Image(systemName: "arrow.right").font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white.opacity(canNext ? 0.95 : 0.28))
-                                .frame(width: 38, height: 38)
-                                .background(Circle().fill(Color.white.opacity(canNext ? 0.11 : 0.035)))
-                                .overlay(Circle().strokeBorder(Color.white.opacity(canNext ? 0.16 : 0.05), lineWidth: 1))
+                            Image(systemName: "play.fill").font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.white.opacity(canNext ? 0.96 : 0.26))
                                 .frame(width: 56, height: 44)
                                 .contentShape(Rectangle())
                         }

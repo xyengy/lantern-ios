@@ -218,7 +218,7 @@ struct ProfileView: View {
                 Button {
                     dismissDialog()
                 } label: {
-                    Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                    Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(1))
                         .staticGlassCircle(size: 32, tintOpacity: 0.36)
                 }
                 .buttonStyle(PressableButtonStyle())
@@ -251,14 +251,14 @@ struct ProfileView: View {
                 // Solid-ish dark panel: one blur layer (the backdrop) is enough, a second live
                 // material behind the scrolling settings list would re-blur every frame.
                 Color(red: 24.0 / 255.0, green: 24.0 / 255.0, blue: 30.0 / 255.0).opacity(0.90)
-                LinearGradient(colors: [Color.white.opacity(0.055), Color.clear],
+                LinearGradient(colors: [Color.white.opacity(0.195), Color.clear],
                                startPoint: .top, endPoint: .center)
             }
         )
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                .strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
         )
         .background(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -292,7 +292,7 @@ struct ProfileView: View {
         // backdrop through each tile so the profile reads like the PC's glass sheet.
         // Static glass (no live material): the card scales/fades in as a group, and a material
         // inside a fading group loses its backdrop and changes color when the animation ends.
-        StaticGlassSurface(radius: 16, tintOpacity: 0.34, border: Color.white.opacity(0.075),
+        StaticGlassSurface(radius: 16, tintOpacity: 0.34, border: Color.white.opacity(0.215),
                            shadowOpacity: 0.14, shadowRadius: 10, shadowY: 5)
     }
 
@@ -303,7 +303,7 @@ struct ProfileView: View {
             HStack(alignment: .center, spacing: 12) {
                 avatarCircle(size: 52, fontSize: 26)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Name stories call you by default").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                    Text("Name stories call you by default").font(.caption2).foregroundStyle(.white.opacity(0.68))
                     TextField("Your name", text: $playerName)
                         .textInputAutocapitalization(.words)
                         .font(.footnote.weight(.semibold))
@@ -314,7 +314,7 @@ struct ProfileView: View {
                         .onChange(of: playerName) { _, _ in syncActivePersona() }
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Your pronouns").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                    Text("Your pronouns").font(.caption2).foregroundStyle(.white.opacity(0.68))
                     Menu {
                         ForEach(pronounOptions, id: \.self) { p in
                             Button(p.isEmpty ? "None" : p) { pronouns = p; syncActivePersona() }
@@ -323,21 +323,21 @@ struct ProfileView: View {
                         HStack {
                             Text(pronouns.isEmpty ? "Pronouns" : pronouns).font(.footnote.weight(.semibold)).foregroundStyle(.white)
                             Spacer()
-                            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
+                            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.78))
                         }
                         .padding(.horizontal, 9).padding(.vertical, 9)
                         .glassField(radius: 10)
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.24), lineWidth: 1))
                     }
                 }
                 .frame(width: 104)
             }
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+            Rectangle().fill(.white.opacity(0.22)).frame(height: 1)
             HStack(spacing: 8) {
                 PhotosPicker(selection: $profilePhotoItem, matching: .images) {
                     Text("Upload photo\u{2026}").font(.caption.weight(.semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(Capsule().fill(.white.opacity(0.09)))
+                        .background(Capsule().fill(.white.opacity(0.23)))
                 }
                 .buttonStyle(.plain)
                 Button {
@@ -432,11 +432,11 @@ struct ProfileView: View {
             HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(t.title).font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
-                    Text(t.sub).font(.caption2).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    Text(t.sub).font(.caption2).foregroundStyle(.white.opacity(0.67)).lineLimit(1)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.5))
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.62))
             }
             .padding(11)
             .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
@@ -456,7 +456,7 @@ struct ProfileView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(meta.title).font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                        Text(meta.sub).font(.caption).foregroundStyle(.white.opacity(0.55))
+                        Text(meta.sub).font(.caption).foregroundStyle(.white.opacity(0.67))
                     }
                     Spacer()
                     Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(accent)
@@ -467,7 +467,7 @@ struct ProfileView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("tile-collapse")
-            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+            Rectangle().fill(Color.white.opacity(0.22)).frame(height: 1)
             VStack(alignment: .leading, spacing: 11) {
                 switch openTile {
                 case "character": characterPanel
@@ -630,9 +630,9 @@ struct ProfileView: View {
                                         Text(String((p["name"] ?? "?").prefix(1)).uppercased())
                                             .font(.caption2.weight(.bold)).foregroundStyle(.white)
                                             .frame(width: 20, height: 20)
-                                            .background(Circle().fill(active ? accent : .white.opacity(0.25)))
+                                            .background(Circle().fill(active ? accent : .white.opacity(0.37)))
                                         Text(p["name"] ?? "").font(.caption.weight(.semibold))
-                                            .foregroundStyle(active ? accent : .white.opacity(0.85)).lineLimit(1)
+                                            .foregroundStyle(active ? accent : .white.opacity(0.93)).lineLimit(1)
                                     }
                                     .padding(.leading, 9).padding(.vertical, 5)
                                     .contentShape(Rectangle())
@@ -650,8 +650,8 @@ struct ProfileView: View {
                                 }
                             }
                             .padding(.trailing, active && personas.count > 1 ? 4 : 9)
-                            .background(Capsule().fill(active ? accent.opacity(0.18) : .white.opacity(0.06)))
-                            .overlay(Capsule().strokeBorder(active ? accent.opacity(0.85) : .white.opacity(0.12), lineWidth: 1))
+                            .background(Capsule().fill(active ? accent.opacity(0.18) : .white.opacity(0.2)))
+                            .overlay(Capsule().strokeBorder(active ? accent.opacity(0.85) : .white.opacity(0.26), lineWidth: 1))
                             .clipShape(Capsule())
                         }
                     }
@@ -661,7 +661,7 @@ struct ProfileView: View {
                 } label: {
                     Text("+ New character").font(.caption.weight(.semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Capsule().fill(.white.opacity(0.09)))
+                        .background(Capsule().fill(.white.opacity(0.23)))
                 }
                 .buttonStyle(.plain)
             }
@@ -679,11 +679,11 @@ struct ProfileView: View {
                         }
                     }
                     .frame(width: 96, height: 128)
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white.opacity(0.28), lineWidth: 1))
                     PhotosPicker(selection: $portraitItem, matching: .images) {
                         Text("Upload image\u{2026}").font(.caption2.weight(.semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 10).padding(.vertical, 7)
-                            .background(Capsule().fill(.white.opacity(0.09)))
+                            .background(Capsule().fill(.white.opacity(0.23)))
                     }
                     .buttonStyle(.plain)
                     if let active = personas.first(where: { $0["id"] == activeID }), !(active["image"] ?? "").isEmpty {
@@ -698,7 +698,7 @@ struct ProfileView: View {
                                 }
                             }
                         } label: {
-                            Text("Remove image").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
+                            Text("Remove image").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.68))
                                 .padding(.horizontal, 10).padding(.vertical, 6)
                         }
                         .buttonStyle(.plain)
@@ -708,9 +708,9 @@ struct ProfileView: View {
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack {
-                                Text("Character name").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                                Text("Character name").font(.caption2).foregroundStyle(.white.opacity(0.67))
                                 Spacer()
-                                Text("\(charName.count)/100").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+                                Text("\(charName.count)/100").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.52))
                             }
                             TextField("Character name", text: $charName)
                                 .font(.footnote.weight(.semibold))
@@ -724,7 +724,7 @@ struct ProfileView: View {
                                 }
                         }
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Pronouns").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                            Text("Pronouns").font(.caption2).foregroundStyle(.white.opacity(0.67))
                             Menu {
                                 ForEach(pronounOptions, id: \.self) { p in
                                     Button(p.isEmpty ? "None" : p) { charPronouns = p; updateActivePersona() }
@@ -733,20 +733,20 @@ struct ProfileView: View {
                                 HStack {
                                     Text(charPronouns.isEmpty ? "Pronouns" : charPronouns).font(.footnote).foregroundStyle(.white)
                                     Spacer()
-                                    Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
+                                    Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.78))
                                 }
                                 .padding(.horizontal, 8).padding(.vertical, 9)
                                 .glassField(radius: 9)
-                                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(.white.opacity(0.24), lineWidth: 1))
                             }
                         }
                         .frame(width: 92)
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
-                            Text("Character description").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                            Text("Character description").font(.caption2).foregroundStyle(.white.opacity(0.67))
                             Spacer()
-                            Text("\(charDesc.count)/2000").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+                            Text("\(charDesc.count)/2000").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.52))
                         }
                         TextField("Who are you? Background, personality, appearance, what you're carrying, what you want\u{2026}",
                                   text: $charDesc, axis: .vertical)
@@ -763,7 +763,7 @@ struct ProfileView: View {
                 }
             }
             Text("The selected character is used for \u{201C}You play\u{201D} when you create your own story.")
-                .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                .font(.caption2).foregroundStyle(.white.opacity(0.67))
                 .frame(maxWidth: .infinity, alignment: .center)
         }
     }
@@ -785,12 +785,12 @@ struct ProfileView: View {
 
     private func selectBox<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption2).foregroundStyle(.white.opacity(0.55))
+            Text(label).font(.caption2).foregroundStyle(.white.opacity(0.67))
             content()
                 .padding(.horizontal, 10).padding(.vertical, 9)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .glassField(radius: 10)
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.24), lineWidth: 1))
                 .foregroundStyle(.white)
         }
     }
@@ -814,7 +814,7 @@ struct ProfileView: View {
                         HStack {
                             Text(chatModelLabel).font(.footnote.weight(.semibold)).lineLimit(1)
                             Spacer()
-                            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
+                            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.78))
                         }
                     }
                 }
@@ -825,11 +825,11 @@ struct ProfileView: View {
                 } label: {
                     Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold)).foregroundStyle(.white)
                         .frame(width: 34, height: 34)
-                        .background(Circle().fill(.white.opacity(0.08)))
+                        .background(Circle().fill(.white.opacity(0.22)))
                 }
                 .buttonStyle(.plain)
                 Text(textEngine == "pc" ? "PC mode: beats follow your PC's text engine (cloud pool: Groq, Gemini, NVIDIA, Cohere); falls back to the phone if the PC is off." : "Phone mode: beats run on this phone. Pick PC over Wi-Fi for speed while at home.")
-                    .font(.caption2).foregroundStyle(.white.opacity(0.5))
+                    .font(.caption2).foregroundStyle(.white.opacity(0.62))
             }
             modelManager
             toggleRow("Multiple-choice buttons", "Show 2-4 suggested actions after each beat. Off = simply type what you do (default)", isOn: $showChoices)
@@ -840,7 +840,7 @@ struct ProfileView: View {
             toggleRow("Show full-body character", "Generate and display the character sprite over the scene", isOn: $autoCharacters)
             toggleRow("Weather & time-of-day look", "Scene light shifts with the story clock; rain, snow, fog and fireflies drift over the backdrop", isOn: $weatherFx)
             toggleRow("Subtle background motion", "Slowly drift the painted scene behind the dialogue", isOn: $bgMotion)
-            Text("Text speed").font(.caption2).foregroundStyle(.white.opacity(0.55))
+            Text("Text speed").font(.caption2).foregroundStyle(.white.opacity(0.67))
             Picker("Text speed", selection: $textSpeed) {
                 Text("Slow").tag("slow")
                 Text("Normal").tag("normal")
@@ -862,16 +862,16 @@ struct ProfileView: View {
     private var modelManager: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Model manager").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                Text("Model manager").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(1))
                 Spacer()
                 Circle().fill(comfyOn ? Color.green : Color.gray).frame(width: 7, height: 7)
-                Text("ComfyUI \(comfyOn ? "on" : "off")").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                Text("ComfyUI \(comfyOn ? "on" : "off")").font(.caption2).foregroundStyle(.white.opacity(0.67))
                 Button {
                     Task { await startComfy() }
                 } label: {
                     Text("Start").font(.caption.weight(.semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(Capsule().fill(.white.opacity(0.1)))
+                        .background(Capsule().fill(.white.opacity(0.24)))
                 }
                 .buttonStyle(.plain)
             }
@@ -883,7 +883,7 @@ struct ProfileView: View {
             }
             if store.busy, let p = store.progress { ProgressView(value: p).tint(accent) }
             if !store.status.isEmpty {
-                Text(store.status).font(.caption2).foregroundStyle(.white.opacity(0.55))
+                Text(store.status).font(.caption2).foregroundStyle(.white.opacity(0.67))
             }
             HStack(spacing: 8) {
                 TextField("Model name \u{2014} e.g. qwen3:8b", text: $pullName)
@@ -904,13 +904,13 @@ struct ProfileView: View {
                 } label: {
                     Text("Pull").font(.caption.weight(.semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(Capsule().fill(.white.opacity(0.12)))
+                        .background(Capsule().fill(.white.opacity(0.26)))
                 }
                 .buttonStyle(.plain)
                 .disabled(store.busy)
             }
             if !pullMsg.isEmpty {
-                Text(pullMsg).font(.caption2).foregroundStyle(.white.opacity(0.6))
+                Text(pullMsg).font(.caption2).foregroundStyle(.white.opacity(0.68))
             }
             Button {
                 showModelList.toggle()
@@ -926,7 +926,7 @@ struct ProfileView: View {
                 }
             }
             Text("Browse the Ollama library or GGUF models on Hugging Face, copy a name and pull. Pulling happens on your PC's Ollama; the phone downloads the GGUF once over Wi-Fi.")
-                .font(.caption2).foregroundStyle(.white.opacity(0.45))
+                .font(.caption2).foregroundStyle(.white.opacity(0.57))
         }
     }
 
@@ -947,13 +947,13 @@ struct ProfileView: View {
         let isDefault = isDefaultModel(name)
         return HStack(spacing: 6) {
             if active { Circle().fill(.white).frame(width: 5, height: 5) }
-            Text(prettyModelName(name)).font(.caption.weight(isDefault ? .bold : .semibold)).foregroundStyle(.white.opacity(0.92)).lineLimit(1)
+            Text(prettyModelName(name)).font(.caption.weight(isDefault ? .bold : .semibold)).foregroundStyle(.white.opacity(1)).lineLimit(1)
             Spacer(minLength: 4)
-            Text(String(format: "%.1f GB", Double(size) / 1_000_000_000.0)).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
+            Text(String(format: "%.1f GB", Double(size) / 1_000_000_000.0)).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.67))
             if isDefault && active {
-                Text("Default").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.5))
+                Text("Default").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.62))
                     .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(Capsule().fill(.white.opacity(0.07)))
+                    .background(Capsule().fill(.white.opacity(0.21)))
             } else {
                 Button {
                     if active {
@@ -965,9 +965,9 @@ struct ProfileView: View {
                         if let url = store.modelURL { runner.load(path: url.path) }
                     }
                 } label: {
-                    Text(active ? "Delete" : "Use").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                    Text(active ? "Delete" : "Use").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.93))
                         .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(Capsule().fill(.white.opacity(0.1)))
+                        .background(Capsule().fill(.white.opacity(0.24)))
                 }
                 .buttonStyle(.plain)
                 .disabled(store.busy)
@@ -984,9 +984,9 @@ struct ProfileView: View {
             : (model.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") + ".gguf")
         let downloaded = store.downloadedModels().contains { $0.name == guess }
         return HStack(spacing: 6) {
-            Text(prettyModelName(guess)).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+            Text(prettyModelName(guess)).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.93)).lineLimit(1)
             Spacer(minLength: 4)
-            Text(size > 0 ? String(format: "%.1f GB", Double(size) / 1_000_000_000.0) : "").font(.caption2).foregroundStyle(.white.opacity(0.5))
+            Text(size > 0 ? String(format: "%.1f GB", Double(size) / 1_000_000_000.0) : "").font(.caption2).foregroundStyle(.white.opacity(0.62))
             Button {
                 Task {
                     await store.downloadModel(model)
@@ -1031,7 +1031,7 @@ struct ProfileView: View {
     private var interfacePanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             previewCard
-            Text("Accent colour").font(.caption2).foregroundStyle(.white.opacity(0.55))
+            Text("Accent colour").font(.caption2).foregroundStyle(.white.opacity(0.67))
             HStack(spacing: 10) {
                 ForEach(swatches, id: \.self) { hex in
                     Button {
@@ -1045,13 +1045,13 @@ struct ProfileView: View {
                 }
             }
             HStack {
-                Text("Custom colour").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                Text("Custom colour").font(.caption2).foregroundStyle(.white.opacity(0.67))
                 Spacer()
                 Circle().fill(accent).frame(width: 11, height: 11)
-                Text(accentHex.lowercased()).font(.caption2.monospaced()).foregroundStyle(.white.opacity(0.6))
+                Text(accentHex.lowercased()).font(.caption2.monospaced()).foregroundStyle(.white.opacity(0.68))
             }
             RainbowSlider(hex: $accentHex)
-            Text("Backdrop mood").font(.caption2).foregroundStyle(.white.opacity(0.55))
+            Text("Backdrop mood").font(.caption2).foregroundStyle(.white.opacity(0.67))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
                     ForEach(Array(moods.enumerated()), id: \.offset) { item in
@@ -1061,10 +1061,10 @@ struct ProfileView: View {
                             mood = m.id
                             theme = (m.id == "gray" || m.id == "black") ? m.id : "glass"
                         } label: {
-                            Text(m.label).font(.caption.weight(.semibold)).foregroundStyle(active ? .white : .white.opacity(0.75))
+                            Text(m.label).font(.caption.weight(.semibold)).foregroundStyle(active ? .white : .white.opacity(0.83))
                                 .padding(.horizontal, 11).padding(.vertical, 6)
                                 .background(Capsule().fill(active ? m.color.opacity(0.85) : m.color.opacity(0.35)))
-                                .overlay(Capsule().strokeBorder(active ? .white.opacity(0.32) : .white.opacity(0.10), lineWidth: 1))
+                                .overlay(Capsule().strokeBorder(active ? .white.opacity(0.44) : .white.opacity(0.24), lineWidth: 1))
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -1074,7 +1074,7 @@ struct ProfileView: View {
             toggleRow("Stories recolour the interface", "Each story sets its own accent & mood. Off = keep your theme", isOn: $storyColors)
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Text size").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    Text("Text size").font(.caption2).foregroundStyle(.white.opacity(0.67))
                     Picker("Text size", selection: Binding(get: { textSize }, set: { v in
                         textSize = v
                         fontSize = v == "small" ? 14 : (v == "large" ? 19 : 16)
@@ -1087,7 +1087,7 @@ struct ProfileView: View {
                     .font(.footnote.weight(.semibold))
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Reading font").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    Text("Reading font").font(.caption2).foregroundStyle(.white.opacity(0.67))
                     Picker("Reading font", selection: $fontDesign) {
                         Text("Bold").tag("bold")
                         Text("Sans").tag("sans")
@@ -1100,9 +1100,9 @@ struct ProfileView: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text("Dialogue box opacity").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    Text("Dialogue box opacity").font(.caption2).foregroundStyle(.white.opacity(0.67))
                     Spacer()
-                    Text("\(Int(boxOpacity * 100))%").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
+                    Text("\(Int(boxOpacity * 100))%").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.67))
                 }
                 Slider(value: $boxOpacity, in: 0.35...0.96).tint(accent)
             }
@@ -1113,20 +1113,20 @@ struct ProfileView: View {
     private var previewCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("\u{25CF} Moonlit Courtyard").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                Text("\u{25CF} Moonlit Courtyard").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.93))
                     .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(Capsule().fill(.white.opacity(0.08)))
+                    .background(Capsule().fill(.white.opacity(0.22)))
                 Spacer()
-                Text("\u{201C}Tell me what happened.\u{201D}").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
+                Text("\u{201C}Tell me what happened.\u{201D}").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(1))
                     .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(Capsule().fill(.white.opacity(0.08)))
-                    .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
+                    .background(Capsule().fill(.white.opacity(0.22)))
+                    .overlay(Capsule().stroke(.white.opacity(0.32), lineWidth: 1))
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(playerName.uppercased()).font(.caption2.weight(.bold)).tracking(0.5).foregroundStyle(.white)
                     .padding(.horizontal, 7).padding(.vertical, 2)
                     .background(Capsule().fill(accent.opacity(0.75)))
-                Text("Rain softly taps the lantern glass.").font(previewFont).foregroundStyle(.white.opacity(0.85))
+                Text("Rain softly taps the lantern glass.").font(previewFont).foregroundStyle(.white.opacity(0.93))
                 Text("\u{201C}Looks like our story is just beginning.\u{201D}").font(previewFont.weight(.bold)).foregroundStyle(.white)
             }
             .padding(10)
@@ -1163,7 +1163,7 @@ struct ProfileView: View {
         let nbSteps = StoryLogic.intVal(nb["steps"]) ?? 28
         let noobaiOn = selEngine == "noobai"
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Image model").font(.caption2).foregroundStyle(.white.opacity(0.55))
+            Text("Image model").font(.caption2).foregroundStyle(.white.opacity(0.67))
             HStack(spacing: 6) {
                 imageEngineButton("anima", "Anima Turbo")
                 imageEngineButton("noobai", "NoobAI-XL")
@@ -1171,7 +1171,7 @@ struct ProfileView: View {
             Text(noobaiOn
                  ? "NoobAI-XL: Danbooru-tag anime model with broad copyright-character knowledge. 28 steps, 1344\u{00D7}768 backgrounds (~35\u{2013}45 s). Reference images use img2img."
                  : "Anima Turbo: fast local anime model (8 steps, 1920\u{00D7}1080). Best for painterly backgrounds and original characters.")
-                .font(.caption2).foregroundStyle(.white.opacity(0.58))
+                .font(.caption2).foregroundStyle(.white.opacity(0.7))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top) {
                 Text(noobaiOn
@@ -1179,7 +1179,7 @@ struct ProfileView: View {
                                 : "NoobAI-XL checkpoint not installed. Put NoobAI-XL-v1.1.safetensors in ComfyUI/models/checkpoints, then Refresh.")
                      : (o.isEmpty ? "Connect to your PC to list its ComfyUI models."
                                   : "Found \(unets.count) diffusion model(s), \(clips.count) text encoder(s), \(vaes.count) VAE(s). High-detail pass: \(advW)\u{00D7}\(advH)."))
-                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    .font(.caption2).foregroundStyle(.white.opacity(0.67))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button {
@@ -1191,7 +1191,7 @@ struct ProfileView: View {
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 9).padding(.vertical, 5)
-                    .background(Capsule().fill(.white.opacity(0.1)))
+                    .background(Capsule().fill(.white.opacity(0.24)))
                 }
                 .buttonStyle(.plain)
             }
@@ -1205,12 +1205,12 @@ struct ProfileView: View {
             HStack(spacing: 8) {
                 Circle().fill(images.canPaint ? Color.green : Color.gray).frame(width: 7, height: 7)
                 Text(images.canPaint ? "PC painting ready \u{2014} \(images.base)" : "PC painting: sync from your PC first")
-                    .font(.caption2).foregroundStyle(.white.opacity(0.6))
+                    .font(.caption2).foregroundStyle(.white.opacity(0.68))
             }
             HStack(spacing: 8) {
                 Circle().fill(onDevice.isInstalled ? Color.green : Color.gray).frame(width: 7, height: 7)
                 Text(onDevice.isInstalled ? "On-device Core ML fallback installed" : "On-device Core ML fallback: not installed")
-                    .font(.caption2).foregroundStyle(.white.opacity(0.6))
+                    .font(.caption2).foregroundStyle(.white.opacity(0.68))
                 Spacer()
                 Button {
                     Task { engineMsg = await onDevice.downloadFromPC() }
@@ -1223,8 +1223,8 @@ struct ProfileView: View {
                 .disabled(onDevice.busy || !images.canPaint)
             }
             if onDevice.busy { ProgressView(value: onDevice.progress).tint(accent) }
-            if !onDevice.status.isEmpty { Text(onDevice.status).font(.caption2).foregroundStyle(.white.opacity(0.55)) }
-            if !engineMsg.isEmpty { Text(engineMsg).font(.caption2).foregroundStyle(.white.opacity(0.55)) }
+            if !onDevice.status.isEmpty { Text(onDevice.status).font(.caption2).foregroundStyle(.white.opacity(0.67)) }
+            if !engineMsg.isEmpty { Text(engineMsg).font(.caption2).foregroundStyle(.white.opacity(0.67)) }
         }
     }
 
@@ -1232,12 +1232,12 @@ struct ProfileView: View {
         let on = selEngine == id
         return Button { selEngine = id } label: {
             Text(title).font(.caption.weight(.semibold))
-                .foregroundStyle(on ? Color.white : Color.white.opacity(0.65))
+                .foregroundStyle(on ? Color.white : Color.white.opacity(0.73))
                 .frame(maxWidth: .infinity).padding(.vertical, 9)
                 .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(on ? accent.opacity(0.28) : Color.white.opacity(0.05)))
+                    .fill(on ? accent.opacity(0.28) : Color.white.opacity(0.19)))
                 .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(on ? accent.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1))
+                    .strokeBorder(on ? accent.opacity(0.55) : Color.white.opacity(0.22), lineWidth: 1))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("image-engine-\(id)")
@@ -1245,7 +1245,7 @@ struct ProfileView: View {
 
     private func optionMenu(_ label: String, selection: Binding<String>, options: [String], autoName: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption2).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+            Text(label).font(.caption2).foregroundStyle(.white.opacity(0.67)).lineLimit(1)
             Menu {
                 Button("Auto (\(autoName.isEmpty ? "default" : autoName))") { selection.wrappedValue = "" }
                 ForEach(options, id: \.self) { name in
@@ -1256,11 +1256,11 @@ struct ProfileView: View {
                     Text(selection.wrappedValue.isEmpty ? "Auto (\(autoName.isEmpty ? "default" : autoName))" : selection.wrappedValue)
                         .font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
+                    Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.78))
                 }
                 .padding(.horizontal, 8).padding(.vertical, 9)
                 .glassField(radius: 9)
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(.white.opacity(0.24), lineWidth: 1))
             }
         }
     }
@@ -1337,7 +1337,7 @@ struct ProfileView: View {
                 } label: {
                     Text("Export all stories (JSON)").font(.caption.weight(.semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Capsule().fill(.white.opacity(0.1)))
+                        .background(Capsule().fill(.white.opacity(0.24)))
                 }
                 .buttonStyle(.plain)
                 if let url = exportURL {
@@ -1353,7 +1353,7 @@ struct ProfileView: View {
                     Text(String(format: "Clean up unused images (%.1f MB)", Double(mediaOrphanBytes) / 1_048_576.0))
                         .font(.caption.weight(.semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Capsule().fill(.white.opacity(0.1)))
+                        .background(Capsule().fill(.white.opacity(0.24)))
                 }
                 .buttonStyle(.plain)
                 .confirmationDialog("Remove unused cached images from the phone?", isPresented: $showClearConfirm) {
@@ -1362,9 +1362,9 @@ struct ProfileView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Open Lantern on your PC").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                Text("Open Lantern on your PC").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(1))
                 Text("Same Wi-Fi as this phone. Start Lantern on your PC to paint art and write beats over Wi-Fi.")
-                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    .font(.caption2).foregroundStyle(.white.opacity(0.67))
                 HStack(spacing: 8) {
                     Text(urlStr).font(.caption.monospaced()).foregroundStyle(.white).lineLimit(1)
                         .padding(.horizontal, 10).padding(.vertical, 8)
@@ -1380,18 +1380,18 @@ struct ProfileView: View {
                     } label: {
                         Text("Copy").font(.caption.weight(.semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(Capsule().fill(.white.opacity(0.1)))
+                            .background(Capsule().fill(.white.opacity(0.24)))
                     }
                     .buttonStyle(.plain)
                 }
-                if !copiedMsg.isEmpty { Text(copiedMsg).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
+                if !copiedMsg.isEmpty { Text(copiedMsg).font(.caption2).foregroundStyle(.white.opacity(0.68)) }
             }
             .padding(10)
             .innerCard(radius: 12)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Sign-in passcode").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                Text("Sign-in passcode").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(1))
                 Text("Passcode protects your PC's Lantern on Wi-Fi. Change it here (saved on the PC).")
-                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    .font(.caption2).foregroundStyle(.white.opacity(0.67))
                 SecureField("Current passcode", text: $passCurrent)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(.horizontal, 10).padding(.vertical, 8)
@@ -1416,7 +1416,7 @@ struct ProfileView: View {
                     } label: {
                         Text("Change passcode").font(.caption.weight(.semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(Capsule().fill(.white.opacity(0.1)))
+                            .background(Capsule().fill(.white.opacity(0.24)))
                     }
                     .buttonStyle(.plain)
                     Button {
@@ -1432,7 +1432,7 @@ struct ProfileView: View {
                     } label: {
                         Text("Turn off").font(.caption.weight(.semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(Capsule().fill(.white.opacity(0.1)))
+                            .background(Capsule().fill(.white.opacity(0.24)))
                     }
                     .buttonStyle(.plain)
                     Button {
@@ -1441,11 +1441,11 @@ struct ProfileView: View {
                     } label: {
                         Text("Sign out this device").font(.caption.weight(.semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(Capsule().fill(.white.opacity(0.1)))
+                            .background(Capsule().fill(.white.opacity(0.24)))
                     }
                     .buttonStyle(.plain)
                 }
-                if !passMsg.isEmpty { Text(passMsg).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
+                if !passMsg.isEmpty { Text(passMsg).font(.caption2).foregroundStyle(.white.opacity(0.68)) }
             }
             .padding(10)
             .innerCard(radius: 12)
@@ -1455,12 +1455,12 @@ struct ProfileView: View {
     private func statTile(_ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {
             Text(value).font(.title3.weight(.bold)).foregroundStyle(accent)
-            Text(label).font(.system(size: 9, weight: .semibold)).tracking(0.5).foregroundStyle(.white.opacity(0.5))
+            Text(label).font(.system(size: 9, weight: .semibold)).tracking(0.5).foregroundStyle(.white.opacity(0.62))
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .innerCard(radius: 11)
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(.white.opacity(0.22), lineWidth: 1))
     }
 
     private func exportAll() {
@@ -1502,11 +1502,11 @@ struct ProfileView: View {
                 Text(a.isEmpty ? "Lite 4.46" : "v\(storyString(a["version"]))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Capsule().fill(.white.opacity(0.12)))
+                    .background(Capsule().fill(.white.opacity(0.26)))
             }
             if a.isEmpty {
                 Text("Your PC isn't reachable right now. Phone app: Lantern Lite 4.46 \u{00B7} on-device qwen35rp:q4 GGUF / PC text over Wi-Fi.")
-                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    .font(.caption2).foregroundStyle(.white.opacity(0.67))
             } else {
                 infoRow("Phone app", "LanternLite.ipa \u{00B7} v4.46")
                 if let exeMtime {
@@ -1535,21 +1535,21 @@ struct ProfileView: View {
             } label: {
                 Text("Check for updates").font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 11).padding(.vertical, 6)
-                    .background(Capsule().fill(.white.opacity(0.1)))
+                    .background(Capsule().fill(.white.opacity(0.24)))
             }
             .buttonStyle(.plain)
             Text(updateMsg.isEmpty ? "Press \u{201C}Check for updates\u{201D}." : updateMsg)
-                .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                .font(.caption2).foregroundStyle(.white.opacity(0.67))
             Text("Stories, settings and models stay on your devices. Phone updates are installed by sideloading the new LanternLite.ipa (stories stay).")
-                .font(.caption2).foregroundStyle(.white.opacity(0.45))
+                .font(.caption2).foregroundStyle(.white.opacity(0.57))
         }
     }
 
     private func infoRow(_ k: String, _ v: String) -> some View {
         HStack(alignment: .top) {
-            Text(k).font(.caption2).foregroundStyle(.white.opacity(0.55))
+            Text(k).font(.caption2).foregroundStyle(.white.opacity(0.67))
             Spacer()
-            Text(v).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.9)).multilineTextAlignment(.trailing)
+            Text(v).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(1)).multilineTextAlignment(.trailing)
         }
     }
 
@@ -1560,10 +1560,10 @@ struct ProfileView: View {
             Button {
                 showResetConfirm = true
             } label: {
-                Text("Reset to defaults").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
+                Text("Reset to defaults").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.78))
                     .padding(.horizontal, 14).padding(.vertical, 9)
-                    .background(Capsule().fill(Color.white.opacity(0.075)))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                    .background(Capsule().fill(Color.white.opacity(0.215)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
             }
             .buttonStyle(PressableButtonStyle())
             .accessibilityIdentifier("profile-reset")
@@ -1580,9 +1580,9 @@ struct ProfileView: View {
             } label: {
                 Text(embedded ? "Confirm" : "Done")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(confirmDisabled ? Color.white.opacity(0.42) : Color(red: 0.09, green: 0.07, blue: 0.04))
+                    .foregroundStyle(confirmDisabled ? Color.white.opacity(0.54) : Color(red: 0.09, green: 0.07, blue: 0.04))
                     .padding(.horizontal, 22).padding(.vertical, 10)
-                    .background(Capsule().fill(confirmDisabled ? Color.white.opacity(0.12) : accent))
+                    .background(Capsule().fill(confirmDisabled ? Color.white.opacity(0.26) : accent))
                     .shadow(color: confirmDisabled ? .clear : accent.opacity(0.3), radius: 12, x: 0, y: 6)
             }
             .buttonStyle(PressableButtonStyle())

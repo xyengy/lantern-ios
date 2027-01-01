@@ -176,8 +176,9 @@ struct LibraryView: View {
     }
 
     private var tabBar: some View {
-        // Matches the Windows `.bottom-nav`: opaque dark glass, 4 equal edge-to-edge segments.
-        HStack(spacing: 0) {
+        // iOS 26/27-style floating Liquid Glass tab bar: translucent material, bright specular rim,
+        // and a glass capsule highlight behind the active tab.
+        HStack(spacing: 4) {
             ForEach(StartTab.allCases, id: \.self) { t in
                 Button {
                     guard tab != t else { return }
@@ -185,8 +186,9 @@ struct LibraryView: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: t.icon)
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(tab == t ? accent : Color.white.opacity(0.52))
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(tab == t ? accent : Color.white.opacity(0.82))
+                            .shadow(color: tab == t ? accent.opacity(0.45) : .clear, radius: 7)
                             .overlay(alignment: .topTrailing) {
                                 if t == .saved && !library.stories.isEmpty {
                                     Text("\(library.stories.count)")
@@ -199,31 +201,60 @@ struct LibraryView: View {
                             }
                         Text(t.title)
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(tab == t ? Color.white : Color.white.opacity(0.55))
+                            .foregroundStyle(tab == t ? Color.white : Color.white.opacity(0.80))
                     }
                     .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .fill(tab == t ? accent.opacity(0.22) : Color.clear)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .strokeBorder(tab == t ? accent.opacity(0.42) : Color.clear, lineWidth: 1)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background {
+                        if tab == t {
+                            ZStack {
+                                if lanternLiquidGlassOn() {
+                                    RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.ultraThinMaterial)
+                                } else {
+                                    RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.20))
+                                }
+                                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                    .fill(LinearGradient(colors: [accent.opacity(0.36), accent.opacity(0.15)],
+                                                         startPoint: .top, endPoint: .bottom))
+                                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                    .fill(LinearGradient(colors: [Color.white.opacity(0.26), .clear],
+                                                         startPoint: .top, endPoint: .center))
+                            }
+                            .shadow(color: accent.opacity(0.22), radius: 10, x: 0, y: 4)
+                        }
+                    }
+                    .overlay {
+                        if tab == t {
+                            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.58), accent.opacity(0.48)],
+                                                             startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                        }
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 }
                 .buttonStyle(PressableButtonStyle(scale: 0.98))
                 .accessibilityIdentifier("tab-\(t.rawValue)")
             }
         }
         .padding(6)
-        .background(
-            StaticGlassSurface(radius: 26,
-                               tint: Color(red: 22.0 / 255.0, green: 21.0 / 255.0, blue: 34.0 / 255.0),
-                               tintOpacity: 0.78, border: Color.white.opacity(0.12),
-                               shadowOpacity: 0.48, shadowRadius: 22, shadowY: 14, topHighlight: true)
-        )
-        .padding(.horizontal, 8)
+        .background {
+            ZStack {
+                if lanternLiquidGlassOn() {
+                    Capsule().fill(.ultraThinMaterial)
+                } else {
+                    Capsule().fill(Color(red: 42.0 / 255.0, green: 39.0 / 255.0, blue: 58.0 / 255.0))
+                }
+                Capsule().fill(LinearGradient(colors: [Color.white.opacity(0.19), Color.white.opacity(0.05)],
+                                              startPoint: .top, endPoint: .bottom))
+                Capsule().fill(accent.opacity(0.07))
+            }
+            .overlay(
+                Capsule().strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(0.52), Color.white.opacity(0.14)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.42), radius: 24, x: 0, y: 14)
+        }
+        .padding(.horizontal, 18)
         .padding(.bottom, 6)
     }
 
@@ -337,7 +368,7 @@ struct LibraryView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32).padding(.horizontal, 16)
-        .staticGlass(radius: 24, tintOpacity: 0.3, border: Color.white.opacity(0.09),
+        .staticGlass(radius: 24, tintOpacity: 0.3, border: Color.white.opacity(0.23),
                       shadowOpacity: 0.2, shadowRadius: 16, shadowY: 8, topHighlight: true)
     }
 
@@ -347,7 +378,7 @@ struct LibraryView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Drafts").font(.subheadline.weight(.bold)).foregroundStyle(.white)
                 Spacer(minLength: 8)
-                Text("1").font(.caption).foregroundStyle(.white.opacity(0.55))
+                Text("1").font(.caption).foregroundStyle(.white.opacity(0.67))
             }
             HStack(spacing: 10) {
                 Button {
@@ -359,17 +390,17 @@ struct LibraryView: View {
                                 Image(uiImage: img).resizable().scaledToFill()
                             } else {
                                 Text(String((d.title.isEmpty ? (d.charName.isEmpty ? "D" : d.charName) : d.title).prefix(1)).uppercased())
-                                    .font(.headline.weight(.bold)).foregroundStyle(.white.opacity(0.82))
+                                    .font(.headline.weight(.bold)).foregroundStyle(.white.opacity(0.9))
                             }
                         }
                         .frame(width: 42, height: 42)
-                        .background(Color.white.opacity(0.08))
+                        .background(Color.white.opacity(0.22))
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(d.title.isEmpty ? (d.charName.isEmpty ? "Untitled draft" : d.charName) : d.title)
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
                             Text((d.charName.isEmpty ? "No character yet" : d.charName) + " \u{00B7} Draft \u{00B7} not started")
-                                .font(.caption2).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                                .font(.caption2).foregroundStyle(.white.opacity(0.67)).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                     }
@@ -380,7 +411,7 @@ struct LibraryView: View {
                 Button {
                     showDiscardDraft = true
                 } label: {
-                    Image(systemName: "trash").font(.footnote).foregroundStyle(.white.opacity(0.62))
+                    Image(systemName: "trash").font(.footnote).foregroundStyle(.white.opacity(0.7))
                         .staticGlassCircle(size: 32, tintOpacity: 0.3)
                 }
                 .buttonStyle(.plain)
@@ -403,7 +434,7 @@ struct LibraryView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Your stories").font(.subheadline.weight(.bold)).foregroundStyle(.white)
                 Spacer(minLength: 8)
-                Text("\(customStories.count)").font(.caption).foregroundStyle(.white.opacity(0.55))
+                Text("\(customStories.count)").font(.caption).foregroundStyle(.white.opacity(0.67))
             }
             ForEach(customStories) { s in storyRow(s) }
         }
@@ -414,7 +445,7 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(kicker).font(.caption2.weight(.bold)).tracking(1.8).foregroundStyle(accent.opacity(0.9))
             Text(title).font(.system(size: 28, weight: .heavy)).foregroundStyle(.white)
-            Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.62))
+            Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.7))
         }
         .padding(.top, 2)
     }
@@ -424,7 +455,7 @@ struct LibraryView: View {
         if filteredStories.isEmpty {
             Text(sq.isEmpty ? "No stories on this phone yet. Start one from the Choose tab."
                             : "No saved stories match \u{201C}\(savedSearch)\u{201D}.")
-                .font(.footnote).foregroundStyle(.white.opacity(0.65))
+                .font(.footnote).foregroundStyle(.white.opacity(0.73))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 12)
         } else {
@@ -435,7 +466,7 @@ struct LibraryView: View {
                 storyRow(s)
             }
             if !exportMsg.isEmpty {
-                Text(exportMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
+                Text(exportMsg).font(.caption).foregroundStyle(.white.opacity(0.68))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if sq.isEmpty && !library.stories.isEmpty {
@@ -464,7 +495,7 @@ struct LibraryView: View {
 
     private var savedSearchBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.footnote).foregroundStyle(.white.opacity(0.5))
+            Image(systemName: "magnifyingglass").font(.footnote).foregroundStyle(.white.opacity(0.62))
             TextField("Search saved stories\u{2026}", text: $savedSearch)
                 .font(.footnote)
                 .textInputAutocapitalization(.never)
@@ -473,13 +504,13 @@ struct LibraryView: View {
                 .accessibilityIdentifier("saved-search")
             if !savedSearch.isEmpty {
                 Button { savedSearch = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.footnote).foregroundStyle(.white.opacity(0.45))
+                    Image(systemName: "xmark.circle.fill").font(.footnote).foregroundStyle(.white.opacity(0.57))
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
-        .staticGlass(radius: 16, tintOpacity: 0.3, border: Color.white.opacity(0.09),
+        .staticGlass(radius: 16, tintOpacity: 0.3, border: Color.white.opacity(0.23),
                       shadowOpacity: 0.16, shadowRadius: 12, shadowY: 5)
     }
 
@@ -506,7 +537,7 @@ struct LibraryView: View {
                 .lineLimit(2)
             Text("A local model writes every beat. A local image model paints the scene. Nothing leaves your PC.")
                 .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.66))
+                .foregroundStyle(.white.opacity(0.74))
                 .lineSpacing(2)
         }
         .padding(.top, 4)
@@ -535,7 +566,7 @@ struct LibraryView: View {
                     refreshStatus(forceProfile: true)
                 } label: {
                     Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.78))
+                        .foregroundStyle(.white.opacity(0.86))
                         .staticGlassCircle(size: 32, tintOpacity: 0.36)
                 }
                 .buttonStyle(PressableButtonStyle())
@@ -583,10 +614,10 @@ struct LibraryView: View {
     private func statusPill(dot: Color, text: String) -> some View {
         HStack(spacing: 6) {
             Circle().fill(dot).frame(width: 7, height: 7)
-            Text(text).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+            Text(text).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.93)).lineLimit(1)
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
-        .staticGlassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09),
+        .staticGlassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.23),
                       shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
         .fixedSize()
     }
@@ -595,7 +626,7 @@ struct LibraryView: View {
 
     private var searchBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.footnote).foregroundStyle(.white.opacity(0.5))
+            Image(systemName: "magnifyingglass").font(.footnote).foregroundStyle(.white.opacity(0.62))
             TextField("Search stories \u{2014} title, character, setting\u{2026}", text: $search)
                 .font(.footnote)
                 .textInputAutocapitalization(.never)
@@ -606,13 +637,13 @@ struct LibraryView: View {
                 Button {
                     search = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill").font(.footnote).foregroundStyle(.white.opacity(0.45))
+                    Image(systemName: "xmark.circle.fill").font(.footnote).foregroundStyle(.white.opacity(0.57))
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .staticGlass(radius: 16, tintOpacity: 0.3, border: Color.white.opacity(0.09),
+        .staticGlass(radius: 16, tintOpacity: 0.3, border: Color.white.opacity(0.23),
                       shadowOpacity: 0.16, shadowRadius: 12, shadowY: 5)
     }
 
@@ -622,16 +653,16 @@ struct LibraryView: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.62)).lineLimit(2)
+                Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
             Spacer(minLength: 8)
             if let open {
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.83))
                     .rotationEffect(.degrees(open ? 90 : 0))
             } else if let chevron {
-                Image(systemName: chevron).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
+                Image(systemName: chevron).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.83))
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
@@ -644,11 +675,11 @@ struct LibraryView: View {
         // backdrop's hue stays the same and only lifts slightly in brightness.
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         return ZStack {
-            shape.fill(Color.white.opacity(0.06))
-            shape.fill(LinearGradient(colors: [Color.white.opacity(0.06), Color.clear],
+            shape.fill(Color.white.opacity(0.2))
+            shape.fill(LinearGradient(colors: [Color.white.opacity(0.2), Color.clear],
                                       startPoint: .top, endPoint: .center))
         }
-        .overlay(shape.strokeBorder(Color.white.opacity(0.13), lineWidth: 1))
+        .overlay(shape.strokeBorder(Color.white.opacity(0.27), lineWidth: 1))
         .compositingGroup()
         .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 10)
     }
@@ -658,7 +689,7 @@ struct LibraryView: View {
             if filteredPresets.isEmpty {
                 Text(q.isEmpty ? "Sync from your PC to bring the 25 painted starter cards over."
                                : "No starter stories match \u{201C}\(search)\u{201D}.")
-                    .font(.footnote).foregroundStyle(.white.opacity(0.6))
+                    .font(.footnote).foregroundStyle(.white.opacity(0.68))
                     .padding(.vertical, 10)
             } else {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
@@ -700,7 +731,7 @@ struct LibraryView: View {
         }
         .frame(height: 118)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.09), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.23), lineWidth: 1))
         .overlay(alignment: .topLeading) { starterCardBadge(count) }
     }
 
@@ -730,7 +761,7 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.footnote.weight(.bold)).foregroundStyle(.white).lineLimit(1)
             if !tagline.isEmpty {
-                Text(tagline).font(.caption2).foregroundStyle(.white.opacity(0.78)).lineLimit(2)
+                Text(tagline).font(.caption2).foregroundStyle(.white.opacity(0.86)).lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
         }
@@ -743,10 +774,10 @@ struct LibraryView: View {
             Image(systemName: "bubble.left").font(.system(size: 8, weight: .semibold))
             Text("\(count)").font(.caption2.weight(.semibold))
         }
-        .foregroundStyle(.white.opacity(0.9))
+        .foregroundStyle(.white.opacity(1))
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(Capsule().fill(Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 16.0 / 255.0).opacity(0.55)))
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
         .padding(7)
     }
 
@@ -761,7 +792,7 @@ struct LibraryView: View {
                     Text("CONTINUE").font(.caption2.weight(.bold)).tracking(1.2).foregroundStyle(accent)
                     Text(s.title).font(.headline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
                     Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                        .font(.caption).foregroundStyle(.white.opacity(0.6))
+                        .font(.caption).foregroundStyle(.white.opacity(0.68))
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(tint)
@@ -786,10 +817,10 @@ struct LibraryView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
                         if let desc = s.description, !desc.isEmpty {
-                            Text(desc).font(.caption2).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                            Text(desc).font(.caption2).foregroundStyle(.white.opacity(0.62)).lineLimit(1)
                         }
                         Text([s.character_name, "\(s.turns ?? 0) beat\(s.turns == 1 ? "" : "s")", savedDateText(s)].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                            .font(.caption).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                            .font(.caption).foregroundStyle(.white.opacity(0.67)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
@@ -798,7 +829,7 @@ struct LibraryView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("saved-row-\(s.id)")
             ShareLink(item: fileURL) {
-                Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.white.opacity(0.72))
+                Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.white.opacity(0.8))
                     .staticGlassCircle(size: 32, tintOpacity: 0.3)
             }
             .accessibilityLabel("Export story JSON")
@@ -817,7 +848,7 @@ struct LibraryView: View {
                 if exportBusyKey.hasPrefix(s.id + ":") {
                     ProgressView().controlSize(.small).frame(width: 32, height: 32)
                 } else {
-                    Image(systemName: "ellipsis").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
+                    Image(systemName: "ellipsis").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
                         .staticGlassCircle(size: 32, tintOpacity: 0.3)
                 }
             }
@@ -825,7 +856,7 @@ struct LibraryView: View {
             Button {
                 pendingDelete = s
             } label: {
-                Image(systemName: "trash").font(.footnote).foregroundStyle(.white.opacity(0.62))
+                Image(systemName: "trash").font(.footnote).foregroundStyle(.white.opacity(0.7))
                     .staticGlassCircle(size: 32, tintOpacity: 0.3)
             }
             .buttonStyle(.plain)
@@ -888,16 +919,16 @@ struct LibraryView: View {
                     }
                     Text(importBusy ? "Importing story pack\u{2026}" : "Import story (JSON or .zip pack)").font(.footnote.weight(.medium))
                 }
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(.white.opacity(0.88))
                 .padding(.horizontal, 13).padding(.vertical, 8)
-                .staticGlassCapsule(tintOpacity: 0.3, border: Color.white.opacity(0.09),
+                .staticGlassCapsule(tintOpacity: 0.3, border: Color.white.opacity(0.23),
                               shadowOpacity: 0.16, shadowRadius: 8, shadowY: 3)
             }
             .buttonStyle(PressableButtonStyle())
             .disabled(importBusy)
             .accessibilityIdentifier("import-json")
             if !importMsg.isEmpty {
-                Text(importMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
+                Text(importMsg).font(.caption).foregroundStyle(.white.opacity(0.68))
             }
         }
     }
@@ -970,7 +1001,7 @@ struct LibraryView: View {
                 Spacer()
                 Image(systemName: showSyncCard ? "chevron.up" : "chevron.down").font(.caption2)
             }
-            .foregroundStyle(.white.opacity(0.8))
+            .foregroundStyle(.white.opacity(0.88))
             .padding(.horizontal, 13).padding(.vertical, 10)
             .innerCard(radius: 14)
         }
@@ -981,7 +1012,7 @@ struct LibraryView: View {
     private var syncCard: some View {
         syncCardContent
             .padding(16)
-            .background(StaticGlassSurface(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.09),
+            .background(StaticGlassSurface(radius: 20, tintOpacity: 0.44, border: Color.white.opacity(0.23),
                                            shadowOpacity: 0.22, shadowRadius: 16, shadowY: 8, topHighlight: true))
             .appearRise()
     }
@@ -989,7 +1020,7 @@ struct LibraryView: View {
     private var syncCardContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Pulls your saved stories, presets, painted covers and profile (name, accent, fonts) over Wi-Fi. Passcode = your Lantern passcode.")
-                .font(.caption).foregroundStyle(.white.opacity(0.55))
+                .font(.caption).foregroundStyle(.white.opacity(0.67))
             field("PC address") {
                 TextField("http://192.168.1.186:7777", text: $serverURL)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -1015,7 +1046,7 @@ struct LibraryView: View {
             .disabled(findingPC || library.busy)
             .accessibilityIdentifier("find-pc")
             if !discoverMsg.isEmpty {
-                Text(discoverMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
+                Text(discoverMsg).font(.caption).foregroundStyle(.white.opacity(0.68))
             }
             if discoveryCandidates.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -1026,10 +1057,10 @@ struct LibraryView: View {
                             } label: {
                                 Text(url.replacingOccurrences(of: "http://", with: ""))
                                     .font(.caption2.monospaced())
-                                    .foregroundStyle(serverURL == url ? Color.white : Color.white.opacity(0.75))
+                                    .foregroundStyle(serverURL == url ? Color.white : Color.white.opacity(0.83))
                                     .padding(.horizontal, 10).padding(.vertical, 6)
-                                    .background(Capsule().fill(serverURL == url ? accent.opacity(0.5) : Color.white.opacity(0.08)))
-                                    .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
+                                    .background(Capsule().fill(serverURL == url ? accent.opacity(0.5) : Color.white.opacity(0.22)))
+                                    .overlay(Capsule().stroke(Color.white.opacity(0.26), lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                         }
@@ -1053,7 +1084,7 @@ struct LibraryView: View {
             // protected PC reports "enter its passcode" from sync().
             .disabled(library.busy)
             if !library.status.isEmpty {
-                Text(library.status).font(.caption).foregroundStyle(.white.opacity(0.6))
+                Text(library.status).font(.caption).foregroundStyle(.white.opacity(0.68))
             }
             if let err = library.error {
                 Text(err).font(.caption).foregroundStyle(lanternRed)
@@ -1063,7 +1094,7 @@ struct LibraryView: View {
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(label.uppercased()).font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.45))
+            Text(label.uppercased()).font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(.white.opacity(0.57))
             content()
                 .padding(11)
                 .glassField(radius: 12)

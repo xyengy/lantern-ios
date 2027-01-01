@@ -6,8 +6,8 @@ import UIKit
 // override layer in static/style.css (backdrop-filter blur/saturate, dark neutral glass tint,
 // hairline borders, soft shadows and the pop / rise / drift keyframes).
 
-let glassTint = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 34.0 / 255.0)
-let glassDark = Color(red: 30.0 / 255.0, green: 30.0 / 255.0, blue: 36.0 / 255.0)
+let glassTint = Color(red: 40.0 / 255.0, green: 38.0 / 255.0, blue: 54.0 / 255.0)
+let glassDark = Color(red: 38.0 / 255.0, green: 37.0 / 255.0, blue: 48.0 / 255.0)
 
 /// "Interface â†’ Liquid Glass" option (default on). Off = flat tinted glass everywhere: no live
 /// UIVisualEffectView re-sampling the drifting background / floating blobs every frame, which is
@@ -125,10 +125,10 @@ extension View {
     func glassCard(radius: CGFloat = 22, shadowOpacity: Double = 0.24) -> some View {
         background(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(LinearGradient(colors: [Color.white.opacity(0.075), Color.white.opacity(0.025)],
+                .fill(LinearGradient(colors: [Color.white.opacity(0.11), Color.white.opacity(0.04)],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.085), lineWidth: 1))
+                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
                 .compositingGroup()
                 .shadow(color: .black.opacity(shadowOpacity), radius: 14, x: 0, y: 8)
         )
@@ -138,9 +138,9 @@ extension View {
     func glassField(radius: CGFloat = 12) -> some View {
         background(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color.white.opacity(0.06))
+                .fill(Color.white.opacity(0.115))
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 1))
+                    .strokeBorder(Color.white.opacity(0.17), lineWidth: 1))
         )
     }
 
@@ -148,9 +148,9 @@ extension View {
     func innerCard(radius: CGFloat = 16, open: Bool = false) -> some View {
         background(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color.white.opacity(open ? 0.06 : 0.045))
+                .fill(Color.white.opacity(open ? 0.11 : 0.08))
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(open ? 0.12 : 0.07), lineWidth: 1))
+                    .strokeBorder(Color.white.opacity(open ? 0.20 : 0.14), lineWidth: 1))
         )
     }
 
@@ -273,9 +273,11 @@ struct StaticGlassSurface: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack {
-            shape.fill(tint.opacity(min(1, tintOpacity + 0.22)))
+            shape.fill(tint.opacity(min(0.82, max(0.18, tintOpacity * 0.72))))
+            shape.fill(LinearGradient(colors: [Color.white.opacity(0.12), Color.white.opacity(0.045)],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing))
             if topHighlight {
-                shape.fill(LinearGradient(colors: [Color.white.opacity(0.075), Color.clear],
+                shape.fill(LinearGradient(colors: [Color.white.opacity(0.12), Color.clear],
                                           startPoint: .top, endPoint: .center))
             }
         }
@@ -299,9 +301,9 @@ extension View {
                             shadowRadius: CGFloat = 12, shadowY: CGFloat = 5) -> some View {
         background(
             ZStack {
-                Capsule().fill(tint.opacity(min(1, tintOpacity + 0.24)))
-                Capsule().fill(LinearGradient(colors: [Color.white.opacity(0.08), Color.clear],
-                                              startPoint: .top, endPoint: .center))
+                Capsule().fill(tint.opacity(min(0.78, max(0.16, tintOpacity * 0.65 + 0.1))))
+                Capsule().fill(LinearGradient(colors: [Color.white.opacity(0.15), Color.white.opacity(0.05)],
+                                              startPoint: .top, endPoint: .bottom))
             }
             .overlay(Capsule().strokeBorder(border, lineWidth: 1))
             .compositingGroup()
@@ -314,9 +316,9 @@ extension View {
         frame(width: size, height: size)
             .background(
                 ZStack {
-                    Circle().fill(tint.opacity(min(1, tintOpacity + 0.24)))
-                    Circle().fill(LinearGradient(colors: [Color.white.opacity(0.08), Color.clear],
-                                                 startPoint: .top, endPoint: .center))
+                    Circle().fill(tint.opacity(min(0.78, max(0.16, tintOpacity * 0.65 + 0.1))))
+                    Circle().fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.05)],
+                                                 startPoint: .top, endPoint: .bottom))
                 }
                 .overlay(Circle().strokeBorder(border, lineWidth: 1))
                 .compositingGroup()

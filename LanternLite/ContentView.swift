@@ -113,10 +113,10 @@ struct LanternBackdrop: View {
                     Color.clear,
                     Color(white: 0.08).opacity(0.25))
         default: // dusk
-            return (Color(red: 0.06, green: 0.05, blue: 0.13),
-                    Color(red: 0.32, green: 0.20, blue: 0.64).opacity(0.55),
-                    Color(red: 0.82, green: 0.36, blue: 0.28).opacity(0.30),
-                    Color(red: 0.34, green: 0.20, blue: 0.68).opacity(0.32))
+            return (Color(red: 0.09, green: 0.075, blue: 0.19),
+                    Color(red: 0.42, green: 0.27, blue: 0.78).opacity(0.68),
+                    Color(red: 0.88, green: 0.40, blue: 0.32).opacity(0.38),
+                    Color(red: 0.44, green: 0.28, blue: 0.84).opacity(0.42))
         }
     }
 

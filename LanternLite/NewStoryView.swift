@@ -111,11 +111,11 @@ struct NewStoryView: View {
                     openingBlock
                     featuresBlock.id("newstory-features")
                     if !mediaMsg.isEmpty {
-                        Text(mediaMsg).font(.caption2).foregroundStyle(.white.opacity(0.7))
+                        Text(mediaMsg).font(.caption2).foregroundStyle(.white.opacity(0.78))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Text("Both characters, your images and these switches are remembered on this device for next time.")
-                        .font(.caption2).foregroundStyle(.white.opacity(0.45))
+                        .font(.caption2).foregroundStyle(.white.opacity(0.57))
                         .fixedSize(horizontal: false, vertical: true)
                         .id("newstory-bottom")
                 }
@@ -148,10 +148,10 @@ struct NewStoryView: View {
                         Image(systemName: "chevron.left").font(.caption2.weight(.bold))
                         Text("Back").font(.caption.weight(.semibold))
                     }
-                    .foregroundStyle(.white.opacity(0.82))
+                    .foregroundStyle(.white.opacity(0.9))
                     .padding(.horizontal, 11).padding(.vertical, 7)
-                    .background(Capsule().fill(Color.white.opacity(0.075)))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                    .background(Capsule().fill(Color.white.opacity(0.215)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityIdentifier("newstory-back")
@@ -159,12 +159,12 @@ struct NewStoryView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Create your own story").font(.title3.weight(.bold)).foregroundStyle(.white)
                 Text("Characters, art, features & model \u{2014} everything in one place")
-                    .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    .font(.caption2).foregroundStyle(.white.opacity(0.67))
             }
             Spacer(minLength: 8)
             if !embedded {
                 Button { onClose() } label: {
-                    Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                    Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(1))
                         .glassCircle(size: 32, tintOpacity: 0.36)
                 }
                 .buttonStyle(PressableButtonStyle())
@@ -182,22 +182,22 @@ struct NewStoryView: View {
         VStack(alignment: .leading, spacing: 11) { content() }
             .padding(15)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassSurface(radius: 20, tintOpacity: 0.36, border: Color.white.opacity(0.085),
+            .glassSurface(radius: 20, tintOpacity: 0.36, border: Color.white.opacity(0.225),
                           shadowOpacity: 0.2, shadowRadius: 14, shadowY: 7, topHighlight: true)
     }
 
     private func blockHead(_ title: String, _ sub: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.subheadline.weight(.bold)).foregroundStyle(.white)
-            Text(sub).font(.caption2).foregroundStyle(.white.opacity(0.55))
+            Text(sub).font(.caption2).foregroundStyle(.white.opacity(0.67))
         }
     }
 
     private func fieldLabel(_ label: String, hint: String = "") -> some View {
         HStack(spacing: 4) {
-            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.68))
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.76))
             if !hint.isEmpty {
-                Text(hint).font(.caption2).foregroundStyle(.white.opacity(0.42)).lineLimit(1)
+                Text(hint).font(.caption2).foregroundStyle(.white.opacity(0.54)).lineLimit(1)
             }
         }
     }
@@ -216,7 +216,7 @@ struct NewStoryView: View {
         HStack(spacing: 4) {
             content()
             Spacer(minLength: 0)
-            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.7))
+            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.78))
         }
         .padding(.horizontal, 11).padding(.vertical, 10)
         .glassField(radius: 11)
@@ -229,7 +229,7 @@ struct NewStoryView: View {
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
             .overlay(tileContent(ref: ref, kind: kind, emptyTitle: emptyTitle, emptySub: emptySub))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.24), lineWidth: 1))
     }
 
     private func portraitTile(ref: String, kind: String) -> some View {
@@ -238,7 +238,7 @@ struct NewStoryView: View {
         }
         .frame(width: 96, height: 128)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.24), lineWidth: 1))
     }
 
     @ViewBuilder
@@ -247,8 +247,8 @@ struct NewStoryView: View {
             Image(uiImage: img).resizable().scaledToFill()
         } else {
             VStack(spacing: 3) {
-                Text(emptyTitle).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
-                Text(emptySub).font(.caption2).foregroundStyle(.white.opacity(0.48))
+                Text(emptyTitle).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
+                Text(emptySub).font(.caption2).foregroundStyle(.white.opacity(0.6))
                     .multilineTextAlignment(.center)
             }
             .padding(6)
@@ -266,7 +266,7 @@ struct NewStoryView: View {
         Button(action: action) {
             Text(label).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(disabled ? 0.4 : 0.92))
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.22)))
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -275,9 +275,9 @@ struct NewStoryView: View {
     private func mediaActions(kind: String, item: Binding<PhotosPickerItem?>, ref: Binding<String>, fill: String) -> some View {
         HStack(spacing: 6) {
             PhotosPicker(selection: item, matching: .images) {
-                Text("Upload\u{2026}").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.92))
+                Text("Upload\u{2026}").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(1))
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.08)))
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.22)))
             }
             .buttonStyle(.plain)
             .disabled(!busyKind.isEmpty)
@@ -286,9 +286,9 @@ struct NewStoryView: View {
             }
             if !ref.wrappedValue.isEmpty {
                 Button { ref.wrappedValue = "" } label: {
-                    Text("Remove").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
+                    Text("Remove").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.78))
                         .padding(.horizontal, 10).padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.05)))
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.19)))
                 }
                 .buttonStyle(.plain)
                 .disabled(!busyKind.isEmpty)
@@ -357,7 +357,7 @@ struct NewStoryView: View {
             }
             Text(textEngine == "pc" ? "Beats are written by your PC's model over Wi-Fi; falls back to the phone if the PC is off."
                                     : "Beats are written on this phone with the downloaded model. Pick PC over Wi-Fi for speed at home.")
-                .font(.caption2).foregroundStyle(.white.opacity(0.5))
+                .font(.caption2).foregroundStyle(.white.opacity(0.62))
             wideTile(ref: coverRef, kind: "cover", emptyTitle: "Cover art", emptySub: "16:9 \u{00B7} shown in your library")
             mediaActions(kind: "cover", item: $coverItem, ref: $coverRef, fill: "a moody lantern-lit scene that hints at a story about to begin")
         }
@@ -478,8 +478,8 @@ struct NewStoryView: View {
     private func featureRow(_ title: String, _ sub: String, isOn: Binding<Bool>) -> some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.92))
-                Text(sub).font(.caption2).foregroundStyle(.white.opacity(0.5)).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(1))
+                Text(sub).font(.caption2).foregroundStyle(.white.opacity(0.62)).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
             Toggle("", isOn: isOn).labelsHidden().tint(Color(red: 0.2, green: 0.78, blue: 0.35))
@@ -498,10 +498,10 @@ struct NewStoryView: View {
             HStack(spacing: 10) {
                 if !embedded {
                     Button { onClose() } label: {
-                        Text("Cancel").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
+                        Text("Cancel").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
                             .padding(.horizontal, 14).padding(.vertical, 9)
-                            .background(Capsule().fill(Color.white.opacity(0.075)))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                            .background(Capsule().fill(Color.white.opacity(0.215)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
                     }
                     .buttonStyle(PressableButtonStyle())
                     .accessibilityIdentifier("newstory-cancel")

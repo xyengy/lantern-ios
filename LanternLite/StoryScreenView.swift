@@ -62,6 +62,9 @@ struct StoryScreenView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("lantern.fontDesign") private var fontDesign = "bold"
+    @AppStorage("lantern.playerName") private var profilePlayerName = "Traveler"
+    @AppStorage("lantern.avatar") private var profileAvatar = ""
+    @AppStorage("lantern.avatarFile") private var profileAvatarFile = ""
     @AppStorage("lantern.textSpeed") private var textSpeed = "normal"
     @AppStorage("lantern.autoBackgrounds") private var autoBackgrounds = true
     @AppStorage("lantern.autoCharacters") private var autoCharacters = true
@@ -428,9 +431,16 @@ struct StoryScreenView: View {
     }
     private var sceneName: String { sceneLabel(for: uiBeat) }
     private var avatarText: String {
-        // Initial only: emoji avatars were removed; photos show the initial in pills.
         let n = (UserDefaults.standard.string(forKey: "lantern.playerName") ?? "Traveler").trimmingCharacters(in: .whitespaces)
         return n.isEmpty ? "T" : String(n.prefix(1)).uppercased()
+    }
+    /// The same profile picture stored by ProfileView (lantern.avatar == "photo"), if set.
+    private var storyProfilePhoto: UIImage? {
+        guard profileAvatar == "photo" else { return nil }
+        let f = profileAvatarFile.isEmpty ? "avatar.jpg" : profileAvatarFile
+        let path = ImageStore.docs.appendingPathComponent("profile", isDirectory: true)
+            .appendingPathComponent(f).path
+        return ImageStore.decodedImage(path: path, maxPixel: 96)
     }
 
     // MARK: Zeta-style extras helpers (atmosphere, outfit paint, event cuts, recap, read-aloud)
@@ -972,17 +982,24 @@ struct StoryScreenView: View {
             Button {
                 onOpenProfile()
             } label: {
-                HStack(spacing: 5) {
-                    Text(avatarText).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(LinearGradient(colors: [accent, accent.opacity(0.72)],
-                                                                 startPoint: .topLeading, endPoint: .bottomTrailing)))
-                    Text("Profile").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                ZStack {
+                    if let img = storyProfilePhoto {
+                        Image(uiImage: img).resizable().scaledToFill()
+                    } else {
+                        Circle().fill(LinearGradient(colors: [accent, accent.opacity(0.72)],
+                                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                        Text(avatarText).font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                    }
                 }
-                .padding(.leading, 5).padding(.trailing, 9).padding(.vertical, 5)
-                .glassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
+                .frame(width: 32, height: 32)
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.20), lineWidth: 1))
+                .shadow(color: .black.opacity(0.28), radius: 6, y: 3)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(PressableButtonStyle())
+            .accessibilityLabel("Profile and settings")
             .accessibilityIdentifier("story-profile")
             .fixedSize()
             if player.features["phone"] == true {

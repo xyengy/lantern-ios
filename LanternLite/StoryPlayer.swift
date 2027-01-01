@@ -888,15 +888,6 @@ final class StoryPlayer: ObservableObject {
         save()
     }
 
-    /// Pick a local BGM track for this story (empty = no music); saved with the story so both
-    /// devices follow the same track.
-    func setMusicTrack(_ name: String) {
-        var updated = story
-        updated["current_bgm"] = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
-        story = updated
-        save()
-    }
-
     /// Save the story-direction editor (roleplay style, lorebook, sudden event, event-cut rules).
     func updateDirection(roleplayStyle: [String: Any], lorebook: [[String: Any]],
                          suddenEvent: [String: Any], eventCutRules: [String]) {

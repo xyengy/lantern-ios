@@ -4,46 +4,6 @@ import UIKit
 import QuartzCore
 import AVFoundation
 
-/// On-device read-aloud (AVSpeechSynthesizer) for the current beat. No network, no external voice service.
-final class StorySpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
-    static let shared = StorySpeech()
-    @Published private(set) var speaking = false
-    private let synth = AVSpeechSynthesizer()
-
-    override init() {
-        super.init()
-        synth.delegate = self
-    }
-
-    func toggle(_ text: String) {
-        if speaking || synth.isSpeaking {
-            synth.stopSpeaking(at: .immediate)
-            speaking = false
-            return
-        }
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
-        let u = AVSpeechUtterance(string: String(clean.prefix(4000)))
-        u.voice = AVSpeechSynthesisVoice(language: "en-US")
-        u.rate = AVSpeechUtteranceDefaultSpeechRate
-        speaking = true
-        synth.speak(u)
-    }
-
-    func stop() {
-        if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
-        if speaking { speaking = false }
-    }
-
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        DispatchQueue.main.async { if !synthesizer.isSpeaking { self.speaking = false } }
-    }
-
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        DispatchQueue.main.async { if !synthesizer.isSpeaking { self.speaking = false } }
-    }
-}
-
 // MARK: - Story screen — visual port of the PC in-game screen (screenshot 4)
 
 struct StoryScreenView: View {
@@ -85,7 +45,6 @@ struct StoryScreenView: View {
     @State private var showGallery = false
     @State private var showSheet = false
     @State private var showTimeline = false
-    @State private var showMusic = false
     @State private var showEpisode = false
     @State private var outfitRequests: Set<String> = []
     @State private var cutInflight: Set<String> = []
@@ -103,8 +62,6 @@ struct StoryScreenView: View {
     @State private var readInitialized = false
     @State private var readStoryID = ""
     @ObservedObject private var typingHub = StoryTypingHub.shared
-    @ObservedObject private var speech = StorySpeech.shared
-    @ObservedObject private var music = StoryMusic.shared
 
     init(player: StoryPlayer, runner: LlamaRunner, library: LibraryStore, store: ModelStore,
          inStory: Binding<Bool>, onOpenProfile: @escaping () -> Void) {
@@ -324,20 +281,6 @@ struct StoryScreenView: View {
             return raw.reduce(into: [:]) { $0[$1.key] = StoryLogic.str($1.value) }
         }
         return player.status
-    }
-    private func readAloudText() -> String {
-        guard let b = viewedBeat else { return "" }
-        var parts: [String] = []
-        let narr = storyString(b["narration"])
-        if !narr.isEmpty { parts.append(narr) }
-        let ps = storyString(b["player_say"])
-        if !ps.isEmpty { parts.append(ps) }
-        let dlg = storyString(b["dialogue"])
-        if !dlg.isEmpty {
-            let sp = storyString(b["speaker"])
-            parts.append((sp.isEmpty ? "" : sp + ": ") + dlg)
-        }
-        return parts.joined(separator: "\n\n")
     }
     /// During streaming, bubblePage >= 999 means "follow the tail" (newest page); a finite
     /// bubblePage means the reader paged back and must stay on that page while text keeps growing.
@@ -866,7 +809,6 @@ struct StoryScreenView: View {
             .sheet(isPresented: $showGallery) { GallerySheetView(player: player).noImplicitAnimations().glassSheet() }
             .sheet(isPresented: $showSheet) { CharacterSheetView(player: player, library: library).noImplicitAnimations().glassSheet() }
             .sheet(isPresented: $showTimeline) { TimelineSheetView(player: player).noImplicitAnimations().glassSheet() }
-            .sheet(isPresented: $showMusic) { StoryMusicSheet(music: music, player: player).noImplicitAnimations().glassSheet() }
             .sheet(isPresented: $showEpisode) { StoryEpisodeSheet(player: player, library: library).noImplicitAnimations().glassSheet() }
             .fullScreenCover(item: $lightbox) { item in
                 CutLightboxView(item: item).noImplicitAnimations()
@@ -902,7 +844,6 @@ struct StoryScreenView: View {
                 ImageStore.shared.warmPCModel(storyModel: autoModel ? "" : storyString(player.story["model"]))
                 loadPhoneSeen()
                 announceScene(beatStamp)
-                music.sync(story: player.story)
                 if runner.streamingActive {
                     if histIndex == nil { bubblePage = 999 }
                     textCache.resetStreamChunks()
@@ -937,8 +878,6 @@ struct StoryScreenView: View {
                 streamBaseStory = nil
                 streamReveal.reset()
                 bubblePage = 0
-                music.stop()
-                music.sync(story: player.story, force: true)
                 loadPhoneSeen()
                 loadReadState(for: newID)
                 ensureReadStateLoaded()
@@ -1016,8 +955,6 @@ struct StoryScreenView: View {
             .onDisappear {
                 // The PC soundscape only plays in-game: silence it when the story screen closes.
                 ambientUpdate(forceOff: true)
-                music.stop()
-                speech.stop()
                 streamReveal.reset()
             }
             .onChange(of: beatStamp) { _, stamp in
@@ -1031,7 +968,6 @@ struct StoryScreenView: View {
                     streamedStamp = stamp
                     // Follow the tail unless the reader paged back inside this streaming beat.
                     if histIndex == nil && bubblePage >= 999 { bubblePage = 999 }
-                    music.sync(story: player.story)
                     syncStreamReveal()
                     return
                 }
@@ -1039,7 +975,6 @@ struct StoryScreenView: View {
                 if histIndex != nil { histIndex = nil }
                 streamedStamp = 0
                 bubblePage = 0
-                music.sync(story: player.story)
                 announceScene(stamp)
                 ambientUpdate()
                 maybePaintEventCut()
@@ -1157,8 +1092,6 @@ struct StoryScreenView: View {
     /// Leave the story with a zoom + fade (ContentView animates the start screen back in).
     private func closeStory() {
         inputFocused = false
-        speech.stop()
-        music.stop()
         withAnimation(.easeInOut(duration: 0.36)) { inStory = false }
     }
 
@@ -2552,11 +2485,6 @@ struct StoryScreenView: View {
                             if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
                             else { player.regenerate(using: runner) }
                         }
-                        menuButton(speech.speaking ? "Stop reading aloud" : "Read this beat aloud", icon: "speaker.wave.2", id: "menu-tts") {
-                            showMenu = false
-                            speech.toggle(readAloudText())
-                        }
-                        menuButton("Story music", icon: "music.note", id: "menu-music") { showMenu = false; showMusic = true }
                         menuButton("New episode (same world)", icon: "plus.rectangle.on.rectangle", id: "menu-episode") {
                             showMenu = false
                             if busyNow { player.error = "Hold on \u{2014} the story is still writing." }

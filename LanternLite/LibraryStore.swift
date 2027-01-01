@@ -358,7 +358,7 @@ final class LibraryStore: ObservableObject {
         for (pk, lk) in [("inputAssist", "lantern.inputAssist"), ("autoBackgrounds", "lantern.autoBackgrounds"),
                          ("autoAdvancedBg", "lantern.autoAdvancedBg"), ("autoCharacter", "lantern.autoCharacters"),
                          ("showChoices", "lantern.showChoices"), ("quickChoices", "lantern.quickChoices"),
-                         ("ambientAudio", "lantern.ambientAudio"), ("bgm", "lantern.bgm")] {
+                         ("ambientAudio", "lantern.ambientAudio")] {
             if let v = prof[pk] as? Bool { d.set(v, forKey: lk) }
         }
         // PC semantics: `weatherFx !== false`, so a profile without the key means "on".

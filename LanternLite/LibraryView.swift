@@ -221,7 +221,6 @@ struct LibraryView: View {
                 pillsRow
                 searchBar
                 choosePanel.id("sec-starters")
-                footerText
             }
             .padding(.horizontal, 18)
             .padding(.top, 4)
@@ -242,7 +241,6 @@ struct LibraryView: View {
                     syncToggle.id("sec-sync")
                     if showSyncCard || library.syncNeedsRepair { syncCard }
                 }
-                footerText
             }
             .padding(.horizontal, 18)
             .padding(.top, 6)
@@ -258,13 +256,6 @@ struct LibraryView: View {
             Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.62))
         }
         .padding(.top, 2)
-    }
-
-    private var footerText: some View {
-        Text("Private by design \u{00B7} 100% local")
-            .font(.caption).foregroundStyle(.white.opacity(0.4))
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
     }
 
     @ViewBuilder

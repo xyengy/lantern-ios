@@ -108,6 +108,9 @@ struct LibraryView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             pageContent
+                .id(tab)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 7)),
+                                        removal: .identity))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             tabBar
         }
@@ -158,14 +161,17 @@ struct LibraryView: View {
     }
 
     private var tabBar: some View {
-        HStack(spacing: 4) {
+        // Matches the Windows `.bottom-nav`: opaque dark glass, 4 equal edge-to-edge segments.
+        HStack(spacing: 0) {
             ForEach(StartTab.allCases, id: \.self) { t in
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { tab = t }
+                    guard tab != t else { return }
+                    withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.22)) { tab = t }
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: t.icon)
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(tab == t ? accent : Color.white.opacity(0.52))
                             .overlay(alignment: .topTrailing) {
                                 if t == .saved && !library.stories.isEmpty {
                                     Text("\(library.stories.count)")
@@ -176,31 +182,34 @@ struct LibraryView: View {
                                         .offset(x: 10, y: -5)
                                 }
                             }
-                        Text(t.title).font(.caption2.weight(.semibold))
+                        Text(t.title)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(tab == t ? Color.white : Color.white.opacity(0.55))
                     }
-                    .foregroundStyle(tab == t ? Color.white : Color.white.opacity(0.55))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, minHeight: 56)
                     .background(
-                        RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
                             .fill(tab == t ? accent.opacity(0.22) : Color.clear)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
                             .strokeBorder(tab == t ? accent.opacity(0.42) : Color.clear, lineWidth: 1)
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
-                .buttonStyle(PressableButtonStyle(scale: 0.97))
+                .buttonStyle(PressableButtonStyle(scale: 0.98))
                 .accessibilityIdentifier("tab-\(t.rawValue)")
             }
         }
-        .padding(5)
+        .padding(6)
         .background(
-            StaticGlassSurface(radius: 25, tintOpacity: 0.58, border: Color.white.opacity(0.12),
-                               shadowOpacity: 0.32, shadowRadius: 20, shadowY: 10, topHighlight: true)
+            StaticGlassSurface(radius: 26,
+                               tint: Color(red: 22.0 / 255.0, green: 21.0 / 255.0, blue: 34.0 / 255.0),
+                               tintOpacity: 0.78, border: Color.white.opacity(0.12),
+                               shadowOpacity: 0.48, shadowRadius: 22, shadowY: 14, topHighlight: true)
         )
-        .padding(.horizontal, 10)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 8)
+        .padding(.bottom, 6)
     }
 
     // MARK: Pages

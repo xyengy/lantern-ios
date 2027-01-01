@@ -411,13 +411,14 @@ struct ContentView: View {
 
     private var topBar: some View {
         HStack {
-            HStack(spacing: 8) {
-                Image(systemName: "sparkles").font(.title3.weight(.semibold)).foregroundStyle(accent)
-                Text("Lantern Lite").font(.headline.weight(.bold)).foregroundStyle(.white)
+            HStack(spacing: 9) {
+                Image(systemName: "sparkles").font(.system(size: 24, weight: .semibold)).foregroundStyle(accent)
+                Text("Lantern Lite").font(.system(size: 26, weight: .bold)).foregroundStyle(.white)
             }
-            Spacer()
+            Spacer(minLength: 8)
             Text("LOCAL \u{00B7} VISUAL NOVEL")
                 .font(.caption2.weight(.bold)).tracking(1.4).foregroundStyle(accent.opacity(0.85))
+                .minimumScaleFactor(0.75).lineLimit(1)
         }
         .padding(.top, 6)
     }

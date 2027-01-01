@@ -85,6 +85,10 @@ struct StoryScreenView: View {
     @State private var showGallery = false
     @State private var showSheet = false
     @State private var showTimeline = false
+    @State private var showMusic = false
+    @State private var showEpisode = false
+    @State private var ideaChips: [String] = []
+    @State private var ideasBusy = false
     @State private var outfitRequests: Set<String> = []
     @State private var cutInflight: Set<String> = []
     @State private var memoryBusy = false
@@ -102,6 +106,7 @@ struct StoryScreenView: View {
     @State private var readStoryID = ""
     @ObservedObject private var typingHub = StoryTypingHub.shared
     @ObservedObject private var speech = StorySpeech.shared
+    @ObservedObject private var music = StoryMusic.shared
 
     init(player: StoryPlayer, runner: LlamaRunner, library: LibraryStore, store: ModelStore,
          inStory: Binding<Bool>, onOpenProfile: @escaping () -> Void) {
@@ -158,7 +163,7 @@ struct StoryScreenView: View {
         guard let beat = viewedBeat else { return false }
         let pages = bubblePages(for: beat)
         guard !pages.isEmpty else { return false }
-        let streamPage = (histIndex == nil && runner.streamingActive) ? pages.count - 1 : bubblePage
+        let streamPage = (histIndex == nil && runner.streamingActive) ? currentBubblePage(pages.count, streamingLive: true) : bubblePage
         let p = pages[min(max(0, streamPage), pages.count - 1)]
         let say = storyString(p.say)
         let narr = storyString(p.narration)
@@ -255,7 +260,30 @@ struct StoryScreenView: View {
     }
     private var beatTextSpeed: String { histIndex == nil ? textSpeed : "instant" }
     private var trimmedInput: String { actionText.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var bodyPoint: CGFloat { CGFloat(fontSize) }
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Reading size follows the profile text size and the system Dynamic Type setting, so
+    /// larger accessibility text sizes scale the bubble text, bubble height and pagination together.
+    private var bodyPoint: CGFloat {
+        let base = CGFloat(fontSize)
+        let factor: CGFloat
+        switch dynamicTypeSize {
+        case .xSmall: factor = 0.88
+        case .small: factor = 0.94
+        case .medium: factor = 1.0
+        case .large: factor = 1.06
+        case .xLarge: factor = 1.14
+        case .xxLarge: factor = 1.24
+        case .xxxLarge: factor = 1.34
+        case .accessibility1: factor = 1.48
+        case .accessibility2: factor = 1.6
+        case .accessibility3: factor = 1.72
+        case .accessibility4: factor = 1.84
+        case .accessibility5: factor = 1.96
+        @unknown default: factor = 1.0
+        }
+        return min(38, max(12, (base * factor).rounded()))
+    }
     private var panelFill: Color {
         let op = min(0.95, max(0.15, boxOpacity))
         if theme == "black" { return Color.black.opacity(op) }
@@ -312,6 +340,13 @@ struct StoryScreenView: View {
             parts.append((sp.isEmpty ? "" : sp + ": ") + dlg)
         }
         return parts.joined(separator: "\n\n")
+    }
+    /// During streaming, bubblePage >= 999 means "follow the tail" (newest page); a finite
+    /// bubblePage means the reader paged back and must stay on that page while text keeps growing.
+    private func currentBubblePage(_ pageCount: Int, streamingLive: Bool) -> Int {
+        let n = max(1, pageCount)
+        if streamingLive && bubblePage >= 999 { return n - 1 }
+        return min(max(0, bubblePage), n - 1)
     }
     private var uiSuddenEvent: [String: Any]? {
         if let i = histIndex, i >= 0, i < player.turns.count,
@@ -833,6 +868,8 @@ struct StoryScreenView: View {
             .sheet(isPresented: $showGallery) { GallerySheetView(player: player).noImplicitAnimations().glassSheet() }
             .sheet(isPresented: $showSheet) { CharacterSheetView(player: player, library: library).noImplicitAnimations().glassSheet() }
             .sheet(isPresented: $showTimeline) { TimelineSheetView(player: player).noImplicitAnimations().glassSheet() }
+            .sheet(isPresented: $showMusic) { StoryMusicSheet(music: music, player: player).noImplicitAnimations().glassSheet() }
+            .sheet(isPresented: $showEpisode) { StoryEpisodeSheet(player: player, library: library).noImplicitAnimations().glassSheet() }
             .fullScreenCover(item: $lightbox) { item in
                 CutLightboxView(item: item).noImplicitAnimations()
             }
@@ -867,7 +904,10 @@ struct StoryScreenView: View {
                 ImageStore.shared.warmPCModel(storyModel: autoModel ? "" : storyString(player.story["model"]))
                 loadPhoneSeen()
                 announceScene(beatStamp)
+                music.sync(story: player.story)
                 if runner.streamingActive {
+                    if histIndex == nil { bubblePage = 999 }
+                    textCache.resetStreamChunks()
                     if runner.generating {
                         if streamBaseStory == nil { streamBaseStory = player.story }
                         streamReveal.reset()
@@ -899,6 +939,10 @@ struct StoryScreenView: View {
                 streamBaseStory = nil
                 streamReveal.reset()
                 bubblePage = 0
+                ideaChips = []
+                ideasBusy = false
+                music.stop()
+                music.sync(story: player.story, force: true)
                 loadPhoneSeen()
                 loadReadState(for: newID)
                 ensureReadStateLoaded()
@@ -914,7 +958,9 @@ struct StoryScreenView: View {
                 syncStreamReveal()
             }
             .onChange(of: runner.streamingActive) { _, active in
+                textCache.resetStreamChunks()
                 if active {
+                    if histIndex == nil { bubblePage = 999 }
                     streamBaseStory = player.story
                     streamReveal.reset()
                     syncStreamReveal()
@@ -948,7 +994,10 @@ struct StoryScreenView: View {
                 streamedStamp = 0
                 streamBaseStory = nil
                 streamReveal.reset()
-                bubblePage = 0
+                textCache.resetStreamChunks()
+                // Keep following the tail if the final beat lands while the stream is still draining.
+                bubblePage = runner.streamingActive ? 999 : 0
+                ideaChips = []
                 quickExpanded = false
                 maybePaintEventCut()
                 maybeAutoMemory()
@@ -972,6 +1021,8 @@ struct StoryScreenView: View {
             .onDisappear {
                 // The PC soundscape only plays in-game: silence it when the story screen closes.
                 ambientUpdate(forceOff: true)
+                music.stop()
+                speech.stop()
                 streamReveal.reset()
             }
             .onChange(of: beatStamp) { _, stamp in
@@ -983,7 +1034,9 @@ struct StoryScreenView: View {
                     // page, and defer new-beat side effects until typing settles. If the reader
                     // stepped back to an earlier beat while it was typing, keep them there.
                     streamedStamp = stamp
-                    if histIndex == nil { bubblePage = 999 }
+                    // Follow the tail unless the reader paged back inside this streaming beat.
+                    if histIndex == nil && bubblePage >= 999 { bubblePage = 999 }
+                    music.sync(story: player.story)
                     syncStreamReveal()
                     return
                 }
@@ -991,6 +1044,8 @@ struct StoryScreenView: View {
                 if histIndex != nil { histIndex = nil }
                 streamedStamp = 0
                 bubblePage = 0
+                ideaChips = []
+                music.sync(story: player.story)
                 announceScene(stamp)
                 ambientUpdate()
                 maybePaintEventCut()
@@ -1109,6 +1164,7 @@ struct StoryScreenView: View {
     private func closeStory() {
         inputFocused = false
         speech.stop()
+        music.stop()
         withAnimation(.easeInOut(duration: 0.36)) { inStory = false }
     }
 
@@ -1553,7 +1609,7 @@ struct StoryScreenView: View {
         let pages = bubblePages(for: beat)
         guard !pages.isEmpty else { return true }
         let streamingLive = histIndex == nil && runner.streamingActive
-        let page = streamingLive ? pages.count - 1 : min(max(0, bubblePage), pages.count - 1)
+        let page = currentBubblePage(pages.count, streamingLive: streamingLive)
         let pg = pages[page]
         return pageSpeakerLabel(say: storyString(pg.say), narr: storyString(pg.narration),
                                 dialogue: storyString(pg.dialogue), beat: beat) == nil
@@ -1583,7 +1639,7 @@ struct StoryScreenView: View {
         let pages = bubblePages(for: beat)
         let pageCount = pages.count
         let streamingLive = histIndex == nil && runner.streamingActive
-        let page = streamingLive ? pageCount - 1 : min(max(0, bubblePage), pageCount - 1)
+        let page = currentBubblePage(pageCount, streamingLive: streamingLive)
         // Typewriter only for text the reader hasn't seen yet: read pages show instantly, an
         // unread beat/page (including one the AI finished while the reader was on an earlier beat)
         // types out when reached. Streaming partials use StreamRevealModel instead.
@@ -1635,7 +1691,7 @@ struct StoryScreenView: View {
                     HStack(spacing: 0) {
                         Button {
                             if typingHub.isAnimating { typingHub.skipAll(); return }
-                            if !streamingLive && page > 0 { withoutAnimation { bubblePage = page - 1 } }
+                            if page > 0 { withoutAnimation { bubblePage = page - 1 } }
                             else { stepHistory(-1, landingLastPage: true) }
                         } label: {
                             PlayTriangleGlyph(pointingRight: false)
@@ -1651,8 +1707,10 @@ struct StoryScreenView: View {
                         Spacer(minLength: 0)
                         Button {
                             if typingHub.isAnimating { typingHub.skipAll(); return }
-                            if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
-                            else { stepHistory(1) }
+                            if page < pageCount - 1 {
+                                let next = page + 1
+                                withoutAnimation { bubblePage = (streamingLive && next >= pageCount - 1) ? 999 : next }
+                            } else { stepHistory(1) }
                         } label: {
                             PlayTriangleGlyph(pointingRight: true)
                                 .opacity(nextEnabled ? 1 : 0.38)
@@ -1701,19 +1759,22 @@ struct StoryScreenView: View {
         let sayRaw = (beat["player_say"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let narrRaw = normalizedProse(beat["narration"] as? String ?? "")
         let dialogRaw = (beat["dialogue"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let ck = "\(sayRaw.count)|\(sayRaw.hashValue)|\(narrRaw.count)|\(narrRaw.hashValue)|\(dialogRaw.count)|\(dialogRaw.hashValue)|\(bodyPoint)"
+        let isStreaming = (beat["_streaming"] as? Bool) == true
+        let ck = "\(sayRaw.count)|\(sayRaw.hashValue)|\(narrRaw.count)|\(narrRaw.hashValue)|\(dialogRaw.count)|\(dialogRaw.hashValue)|\(bodyPoint)|\(isStreaming ? 1 : 0)"
         if textCache.pagesKey == ck { return textCache.pages }
-        let result = buildBubblePages(sayRaw: sayRaw, narrRaw: narrRaw, dialogRaw: dialogRaw, maxLines: maxLines)
+        let result = buildBubblePages(sayRaw: sayRaw, narrRaw: narrRaw, dialogRaw: dialogRaw, maxLines: maxLines, isStreaming: isStreaming)
         textCache.pagesKey = ck
         textCache.pages = result
         return result
     }
 
     private func buildBubblePages(sayRaw: String, narrRaw: String, dialogRaw: String,
-                                  maxLines: Double) -> [(say: String?, narration: String?, dialogue: String?)] {
+                                  maxLines: Double, isStreaming: Bool = false) -> [(say: String?, narration: String?, dialogue: String?)] {
         let say = chunkText(sayRaw, lines: 5, charsPerLine: 36)
-        let narr = chunkText(narrRaw, lines: 6, charsPerLine: 34)
-        let dialog = chunkText(dialogRaw, lines: 6, charsPerLine: 32)
+        let narr = isStreaming ? streamingChunks(narrRaw, lines: 6, charsPerLine: 34, isNarr: true)
+                               : chunkText(narrRaw, lines: 6, charsPerLine: 34)
+        let dialog = isStreaming ? streamingChunks(dialogRaw, lines: 6, charsPerLine: 32, isNarr: false)
+                                 : chunkText(dialogRaw, lines: 6, charsPerLine: 32)
         var pages: [(say: String?, narration: String?, dialogue: String?)] = []
         for s in say { pages.append((say: s, narration: nil, dialogue: nil)) }
         // If the whole narration + reply fits the expanded bubble, keep it on one page.
@@ -1755,7 +1816,8 @@ struct StoryScreenView: View {
     private func currentRevealKey(_ beat: [String: Any]) -> String {
         let st = StoryLogic.intVal(beat["ts"]) ?? 0
         let pages = bubblePages(for: beat)
-        let p = max(0, min(bubblePage, max(0, pages.count - 1)))
+        let streaming = histIndex == nil && runner.streamingActive
+        let p = currentBubblePage(pages.count, streamingLive: streaming)
         return "\(player.storyID)|\(st)|\(p)|\((beat["_streaming"] as? Bool) == true ? runner.streamId : 0)"
     }
 
@@ -1963,7 +2025,9 @@ struct StoryScreenView: View {
     private func handleBubbleTap(page: Int, pageCount: Int) {
         if typingHub.isAnimating { typingHub.skipAll(); return }
         if page < pageCount - 1 {
-            withoutAnimation { bubblePage = page + 1 }
+            let streaming = histIndex == nil && runner.streamingActive
+            let next = page + 1
+            withoutAnimation { bubblePage = (streaming && next >= pageCount - 1) ? 999 : next }
         } else if viewingHistory {
             stepHistory(1)
         }
@@ -2018,6 +2082,59 @@ struct StoryScreenView: View {
             idx = text.index(text.startIndex, offsetBy: min(budget, text.count))
         }
         return idx
+    }
+
+    /// Incremental chunker for a streaming beat: earlier chunks are committed only once a stable
+    /// break exists, so pages already on screen never reflow while the tail keeps growing.
+    private func streamingChunks(_ raw: String?, lines: Int, charsPerLine: Int, isNarr: Bool) -> [String] {
+        func clear() {
+            if isNarr { textCache.streamNarrText = ""; textCache.streamNarrDone = 0; textCache.streamNarrChunks = [] }
+            else { textCache.streamDialText = ""; textCache.streamDialDone = 0; textCache.streamDialChunks = [] }
+        }
+        guard let raw else { clear(); return [] }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { clear(); return [] }
+        let scale = 16.0 / Double(max(12, bodyPoint))
+        let budget = max(28, Int(Double(charsPerLine * max(1, lines)) * scale))
+        let prevText = isNarr ? textCache.streamNarrText : textCache.streamDialText
+        var done = isNarr ? textCache.streamNarrDone : textCache.streamDialDone
+        var chunks = isNarr ? textCache.streamNarrChunks : textCache.streamDialChunks
+        if !text.hasPrefix(prevText) || done > text.count {
+            done = 0
+            chunks = []
+        }
+        var rest = text.dropFirst(done)
+        while rest.count > budget {
+            let ws = rest.prefix { $0.isWhitespace }.count
+            if ws > 0 {
+                done += ws
+                rest = rest.dropFirst(ws)
+            }
+            if rest.count <= budget { break }
+            let cut = chunkBreakIndex(in: rest, budget: budget)
+            if cut >= rest.endIndex { break }  // no stable break yet: keep growing the tail chunk
+            let head = rest[..<cut].trimmingCharacters(in: .whitespacesAndNewlines)
+            let consumed = rest[..<cut].count
+            let after = rest[cut...]
+            let ws2 = after.prefix { $0.isWhitespace }.count
+            if !head.isEmpty { chunks.append(head) }
+            done += consumed + ws2
+            rest = rest.dropFirst(consumed + ws2)
+        }
+        let tail = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+        var out = chunks
+        if !tail.isEmpty { out.append(tail) }
+        if out.isEmpty { out = [text] }
+        if isNarr {
+            textCache.streamNarrText = text
+            textCache.streamNarrDone = done
+            textCache.streamNarrChunks = chunks
+        } else {
+            textCache.streamDialText = text
+            textCache.streamDialDone = done
+            textCache.streamDialChunks = chunks
+        }
+        return out
     }
 
     /// Player's own line: right-aligned accent glass bubble; the "You" tab sits above the chat bubble.
@@ -2115,7 +2232,8 @@ struct StoryScreenView: View {
         // Must be the SAME quote-normalised beat the bubble paginates (viewedBeat), not raw player.beat.
         let liveBeat = (histIndex == nil ? (viewedBeat ?? player.beat) : player.beat) ?? [:]
         let streamingLive = histIndex == nil && runner.streamingActive
-        let atLatestPage = histIndex == nil && (streamingLive || bubblePage >= bubblePageCount(for: liveBeat) - 1)
+        let livePageCount = bubblePageCount(for: liveBeat)
+        let atLatestPage = histIndex == nil && currentBubblePage(livePageCount, streamingLive: streamingLive) >= livePageCount - 1
         let barHidden = viewingHistory || !atLatestPage
         if barHidden {
             // Reading earlier beats / earlier bubble pages of the latest beat: no composer, and
@@ -2123,9 +2241,9 @@ struct StoryScreenView: View {
             EmptyView()
         } else {
             VStack(spacing: 8) {
-                if showChoices, !hasPending, !busyNow, !choices.isEmpty, let beat = player.beat,
-                   beat["choices"] is [String] {
-                    ideasRow(choices)
+                let rowChoices: [String] = showChoices ? choices : []
+                if !hasPending, !busyNow, player.beat != nil, (!rowChoices.isEmpty || !ideaChips.isEmpty) {
+                    ideasRow(rowChoices)
                 }
                 composerRow
             }
@@ -2172,6 +2290,29 @@ struct StoryScreenView: View {
                 .buttonStyle(PressableButtonStyle(scale: 0.94))
                 .accessibilityLabel("Wrap in asterisks")
                 .accessibilityIdentifier("story-italic")
+                // Zeta-style Ideas: ask the local model (or the PC) for 3 quick next actions.
+                Button {
+                    fetchIdeas()
+                } label: {
+                    Group {
+                        if ideasBusy {
+                            ProgressView().controlSize(.mini).tint(accent)
+                        } else {
+                            Image(systemName: "lightbulb")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.82))
+                        }
+                    }
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(Color.white.opacity(0.06)))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                    .contentShape(Circle())
+                }
+                .buttonStyle(PressableButtonStyle(scale: 0.94))
+                .disabled(ideasBusy || busyNow || hasPending)
+                .opacity((ideasBusy || busyNow || hasPending) ? 0.5 : 1)
+                .accessibilityLabel("Suggest ideas")
+                .accessibilityIdentifier("story-ideas")
                 // One send/continue button that never changes shape when you type: the same
                 // big play circle sends typed text, or continues the story when the field is empty.
                 let empty = trimmedInput.isEmpty
@@ -2293,15 +2434,16 @@ struct StoryScreenView: View {
 
     /// PC "ideas": tappable suggestions from the beat's choices that fill the input for editing.
     private func ideasRow(_ choices: [String]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let shown = ideaChips.isEmpty ? Array(choices.prefix(4)) : Array(ideaChips.prefix(4))
+        return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Image(systemName: "lightbulb").font(.caption2).foregroundStyle(accent.opacity(0.9))
-                ForEach(Array(choices.prefix(4).enumerated()), id: \.offset) { item in
+                Image(systemName: "sparkles").font(.caption2).foregroundStyle(accent.opacity(0.9))
+                ForEach(Array(shown.enumerated()), id: \.offset) { item in
                     Button {
                         actionText = String(item.element.prefix(300))
                         inputFocused = true
                     } label: {
-                        Text(item.element).font(.caption.weight(.medium))
+                        Text("\u{2726} " + item.element).font(.caption.weight(.medium))
                             .foregroundStyle(.white.opacity(0.85)).lineLimit(1)
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09),
@@ -2314,6 +2456,39 @@ struct StoryScreenView: View {
         }
         .scrollClipDisabled()
         .padding(.horizontal, 4)
+    }
+
+    /// Fetch 3 quick next-action ideas: PC `/api/game/suggest` when reachable, otherwise the
+    /// loaded on-device model. Never changes the story; chips fill the composer when tapped.
+    private func fetchIdeas() {
+        guard !ideasBusy, !busyNow, player.beat != nil else { return }
+        ideasBusy = true
+        let hint = String(actionText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+        let sid = player.storyID
+        let snapshot = player.story
+        let usePC = ImageStore.shared.canPaint
+        Task { @MainActor in
+            var list: [String] = []
+            if usePC, !sid.isEmpty {
+                _ = await library.pushStoryNow(snapshot)
+                if let r = try? await ImageStore.shared.pcPost("api/game/suggest",
+                                                               ["story_id": sid, "action": hint], timeout: 100) {
+                    list = StoryLogic.sanitizeSuggestions(r["suggestions"])
+                }
+            }
+            if list.isEmpty, !Task.isCancelled {
+                let msgs = StoryLogic.ideaMessages(snapshot, hint: hint)
+                let out = await runner.generateSide(prompt: StoryLogic.renderChatML(messages: msgs), maxTokens: 180)
+                list = StoryLogic.parseIdeas(out)
+            }
+            guard player.storyID == sid else { return }
+            ideasBusy = false
+            if list.isEmpty {
+                player.error = "No ideas came back \u{2014} try again."
+            } else {
+                ideaChips = list
+            }
+        }
     }
 
     private var openingButton: some View {
@@ -2443,6 +2618,12 @@ struct StoryScreenView: View {
                         menuButton(speech.speaking ? "Stop reading aloud" : "Read this beat aloud", icon: "speaker.wave.2", id: "menu-tts") {
                             showMenu = false
                             speech.toggle(readAloudText())
+                        }
+                        menuButton("Story music", icon: "music.note", id: "menu-music") { showMenu = false; showMusic = true }
+                        menuButton("New episode (same world)", icon: "plus.rectangle.on.rectangle", id: "menu-episode") {
+                            showMenu = false
+                            if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
+                            else { showEpisode = true }
                         }
                         menuButton("Edit title & description", icon: "pencil", id: "menu-settings") { showMenu = false; showSettings = true }
                         menuButton("Character, bonds & recap", icon: "sparkle", id: "menu-sheet") { showMenu = false; showSheet = true }
@@ -3241,6 +3422,22 @@ final class StoryTextCache: ObservableObject {
     var pages: [(say: String?, narration: String?, dialogue: String?)] = []
     var attrKey = ""
     var attrVal = AttributedString()
+    // Stable streaming chunking: finalized chunks stay fixed while the tail grows.
+    var streamNarrText = ""
+    var streamNarrDone = 0
+    var streamNarrChunks: [String] = []
+    var streamDialText = ""
+    var streamDialDone = 0
+    var streamDialChunks: [String] = []
+
+    func resetStreamChunks() {
+        streamNarrText = ""
+        streamNarrDone = 0
+        streamNarrChunks = []
+        streamDialText = ""
+        streamDialDone = 0
+        streamDialChunks = []
+    }
 }
 
 /// Smooth display-link streaming reveal: follows the model's growing partial narration/dialogue

@@ -84,13 +84,7 @@ struct LibraryView: View {
     private var filteredStories: [StorySummary] {
         guard !sq.isEmpty else { return library.stories }
         return library.stories.filter { s in
-            var hay = [s.title, s.character_name ?? "", s.description ?? ""].joined(separator: " ")
-            if let d = library.storyDict(id: s.id) {
-                hay += " " + storyString(d["player_name"]) + " " + storyString(d["character_role"]) + " " + storyString(d["current_scene"])
-                if let last = (d["turns"] as? [[String: Any]])?.last {
-                    hay += " " + storyString(last["scene_name"])
-                }
-            }
+            let hay = library.searchHay[s.id] ?? [s.title, s.character_name ?? "", s.description ?? ""].joined(separator: " ")
             return matchesAll(hay, sq)
         }
     }
@@ -211,7 +205,7 @@ struct LibraryView: View {
     /// each tab so the gradient (and the glass tab bar's blur) see it instead of black.
     private func withPageBackdrop<Content: View>(_ content: Content) -> some View {
         ZStack {
-            LanternBackdrop(mood: backdropMood, blobs: true, blobAccent: accent, motion: false)
+            LanternBackdrop(mood: backdropMood, blobs: true, blobAccent: accent, motion: true)
                 .ignoresSafeArea()
             content
         }

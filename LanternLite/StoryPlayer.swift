@@ -1,6 +1,33 @@
 import Foundation
 import SwiftUI
 
+/// Serial background writer for the live story JSON and Documents/Stories/<id>.json so large
+/// stories never block the main thread on JSON encoding / disk writes. `flush()` makes any
+/// queued save visible to readers before they open or scan story files.
+final class StoryFileWriter {
+    static let shared = StoryFileWriter()
+    private let queue = DispatchQueue(label: "lantern.story-writer", qos: .utility)
+    private let storiesDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Stories", isDirectory: true)
+
+    /// Encode off the main thread too: snapshot the dictionary on the caller side (copy-on-write).
+    func saveSnapshot(_ story: [String: Any], id: String, currentURL: URL) {
+        guard !story.isEmpty else { return }
+        queue.async {
+            guard let data = try? JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted, .sortedKeys]) else { return }
+            try? data.write(to: currentURL, options: .atomic)
+            if !id.isEmpty {
+                try? FileManager.default.createDirectory(at: self.storiesDir, withIntermediateDirectories: true)
+                try? data.write(to: self.storiesDir.appendingPathComponent(id + ".json"), options: .atomic)
+            }
+        }
+    }
+
+    func flush() {
+        queue.sync {}
+    }
+}
+
 /// Holds the iOS story (same JSON schema as PC) and runs every text feature on-device:
 /// opening, actions, Continue, dice checks (locked roll), undo, regenerate, saves, phone, guests, status, meta.
 @MainActor
@@ -118,12 +145,12 @@ final class StoryPlayer: ObservableObject {
             }
         }
         if touch { story["updated"] = Int(Date().timeIntervalSince1970) }
-        if let data = try? JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted, .sortedKeys]) {
-            try? data.write(to: currentURL, options: .atomic)
-            writeStoriesFile(data, id: storyID)
-        }
+        let snapshot = story
+        let sid = storyID
+        // Encode + write on a serial background queue: never blocks the UI thread on large stories.
+        StoryFileWriter.shared.saveSnapshot(snapshot, id: sid, currentURL: currentURL)
         // Phone -> PC story sync: push the newest saved copy in the background so the PC has it too.
-        if touch { library?.queueStoryPush(story) }
+        if touch { library?.queueStoryPush(snapshot) }
     }
 
     private var storiesDir: URL {
@@ -858,6 +885,15 @@ final class StoryPlayer: ObservableObject {
         StoryLogic.rebuildStoryPrompt(&updated)
         story = updated
         error = nil
+        save()
+    }
+
+    /// Pick a local BGM track for this story (empty = no music); saved with the story so both
+    /// devices follow the same track.
+    func setMusicTrack(_ name: String) {
+        var updated = story
+        updated["current_bgm"] = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        story = updated
         save()
     }
 

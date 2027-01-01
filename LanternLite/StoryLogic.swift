@@ -1957,6 +1957,52 @@ enum StoryLogic {
         return String(reply.prefix(textChars))
     }
 
+    // MARK: - Next-action idea suggestions (server.py api_game_suggest)
+
+    static func ideaMessages(_ story: [String: Any], hint: String = "") -> [(role: String, content: String)] {
+        let charName = str(story["character_name"]).isEmpty ? "the character" : str(story["character_name"])
+        let playerName = str(story["player_name"]).isEmpty ? "the player" : str(story["player_name"])
+        let sys = "You suggest what the player (\(playerName)) could do or say next in an interactive visual novel with \(charName). "
+            + "Return 2-4 distinct, concrete, short options (12 words or fewer each), mixing spoken lines and physical actions. "
+            + "Match the current scene and tone; do not advance the story or narrate outcomes. Never mention being an AI. "
+            + "Reply with ONLY a JSON object: {\"suggestions\": [\"...\"]}"
+        let turns = (story["turns"] as? [[String: Any]]) ?? []
+        let context = turns.suffix(3).map { String(turnToText($0).prefix(900)) }.joined(separator: "\n---\n")
+        var user = "Story so far:\n" + context
+        let h = String(replace(hint, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+        if !h.isEmpty { user += "\n\nPlayer is typing / considering: " + h }
+        user += "\nGive 3 brief next-action suggestions."
+        var msgs: [(role: String, content: String)] = []
+        msgs.append((role: "system", content: sys))
+        msgs.append((role: "user", content: user))
+        return msgs
+    }
+
+    static func sanitizeSuggestions(_ raw: Any?) -> [String] {
+        guard let arr = raw as? [Any] else { return [] }
+        var out: [String] = []
+        for item in arr {
+            var tx = replace(str(item), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            tx = tx.trimmingCharacters(in: CharacterSet(charactersIn: "\"-*\u{2022} '"))
+            tx = String(tx.prefix(80))
+            if !tx.isEmpty && !out.contains(tx) { out.append(tx) }
+            if out.count >= 4 { break }
+        }
+        return out
+    }
+
+    static func parseIdeas(_ content: String) -> [String] {
+        if let i = content.firstIndex(of: "{"), let j = content.lastIndex(of: "}"), i < j,
+           let d = try? JSONSerialization.jsonObject(with: Data(content[i...j].utf8)) as? [String: Any],
+           let arr = d["suggestions"] {
+            return sanitizeSuggestions(arr)
+        }
+        if let arr = try? JSONSerialization.jsonObject(with: Data(content.utf8)) as? [Any] {
+            return sanitizeSuggestions(arr)
+        }
+        return []
+    }
+
     // MARK: - Same-scene detection (server.py _same_scene, compact port)
 
     // Port of server.py `_SCENE_STOP` / `_SCENE_TIME_CANON` / `_SCENE_SIDE_CANON` / `_SCENE_FLAVOR`.

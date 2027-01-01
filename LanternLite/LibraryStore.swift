@@ -93,6 +93,9 @@ struct LibraryFile: Codable {
 @MainActor
 final class LibraryStore: ObservableObject {
     @Published var stories: [StorySummary] = []
+    /// Lowercased search haystack per saved story, built during `reload()` so typing in the
+    /// saved-stories search box never re-reads every story JSON from disk on each keystroke.
+    var searchHay: [String: String] = [:]
     @Published var presets: [[String: Any]] = []
     @Published var artStyles: [[String: Any]] = []
     @Published var coverURLs: [String: String] = [:]
@@ -355,7 +358,7 @@ final class LibraryStore: ObservableObject {
         for (pk, lk) in [("inputAssist", "lantern.inputAssist"), ("autoBackgrounds", "lantern.autoBackgrounds"),
                          ("autoAdvancedBg", "lantern.autoAdvancedBg"), ("autoCharacter", "lantern.autoCharacters"),
                          ("showChoices", "lantern.showChoices"), ("quickChoices", "lantern.quickChoices"),
-                         ("ambientAudio", "lantern.ambientAudio")] {
+                         ("ambientAudio", "lantern.ambientAudio"), ("bgm", "lantern.bgm")] {
             if let v = prof[pk] as? Bool { d.set(v, forKey: lk) }
         }
         // PC semantics: `weatherFx !== false`, so a profile without the key means "on".
@@ -843,13 +846,16 @@ final class LibraryStore: ObservableObject {
     }
 
     func reload() {
+        // Make any queued background story save visible before scanning the folder.
+        StoryFileWriter.shared.flush()
         var out: [StorySummary] = []
+        var hayByID: [String: String] = [:]
         let fm = FileManager.default
         if let files = try? fm.contentsOfDirectory(at: Self.storiesDir, includingPropertiesForKeys: nil) {
             // Read every story file first, then collapse duplicate copies of the same specific story.
             // A starter story is one saved story per preset (e.g. only one "The Understudy"), never
             // several copies with new ids; duplicate files are removed keeping the most progressed one.
-            var entries: [(url: URL, id: String, updated: Int, turns: Int, created: Int, preset: String, summary: StorySummary)] = []
+            var entries: [(url: URL, id: String, updated: Int, turns: Int, created: Int, preset: String, summary: StorySummary, hay: String)] = []
             for url in files where url.pathExtension.lowercased() == "json" {
                 guard let data = try? Data(contentsOf: url),
                       let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -870,7 +876,13 @@ final class LibraryStore: ObservableObject {
                     turns: turns,
                     preset_id: pid.isEmpty ? nil : pid,
                     cover_image: d["cover_image"] as? String)
-                entries.append((url, id, updated, turns, created, pid, summary))
+                var hayParts: [String] = [summary.title, summary.character_name ?? "", desc,
+                                          StoryLogic.str(d["player_name"]), StoryLogic.str(d["character_role"]),
+                                          StoryLogic.str(d["current_scene"])]
+                if let lastTurn = (d["turns"] as? [[String: Any]])?.last {
+                    hayParts.append(StoryLogic.str(lastTurn["scene_name"]))
+                }
+                entries.append((url, id, updated, turns, created, pid, summary, hayParts.joined(separator: " ").lowercased()))
             }
             // Best copy first: most beats, then newest updated, then newest created.
             entries.sort {
@@ -897,8 +909,10 @@ final class LibraryStore: ObservableObject {
                 seenIDs.insert(e.id)
                 if isPreset { seenPresets.insert(e.preset) }
                 out.append(e.summary)
+                hayByID[e.id] = e.hay
             }
         }
+        searchHay = hayByID
         stories = out.sorted { ($0.updated ?? 0) > ($1.updated ?? 0) }
     }
 
@@ -909,6 +923,7 @@ final class LibraryStore: ObservableObject {
     }
 
     func storyDict(id: String) -> [String: Any]? {
+        StoryFileWriter.shared.flush()
         let url = Self.storiesDir.appendingPathComponent(id + ".json")
         guard let data = try? Data(contentsOf: url),
               let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
@@ -919,6 +934,7 @@ final class LibraryStore: ObservableObject {
     func storeStory(_ story: [String: Any]) {
         guard let id = story["id"] as? String,
               let data = try? JSONSerialization.data(withJSONObject: story, options: [.prettyPrinted]) else { return }
+        StoryFileWriter.shared.flush()
         try? data.write(to: Self.storiesDir.appendingPathComponent(id + ".json"), options: .atomic)
         reload()
     }
@@ -929,6 +945,7 @@ final class LibraryStore: ObservableObject {
         pushGen[id] = (pushGen[id] ?? 0) + 1
         pushTasks[id]?.cancel()
         pushTasks[id] = nil
+        StoryFileWriter.shared.flush()
         try? FileManager.default.removeItem(at: Self.storiesDir.appendingPathComponent(id + ".json"))
         if !savedBase.isEmpty && !savedToken.isEmpty {
             addPendingDelete(id)

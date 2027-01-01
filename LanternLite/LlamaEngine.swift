@@ -555,6 +555,21 @@ final class LlamaRunner: ObservableObject {
         load(path: next)
     }
 
+    private var sideBusy = false
+
+    /// Small non-streaming helper generation (ideas suggestions): uses the loaded on-device
+    /// engine without touching the story stream state or `generating`.
+    func generateSide(prompt: String, maxTokens: Int = 180) async -> String {
+        guard !generating, !loading, !sideBusy, let engine, loaded else { return "" }
+        sideBusy = true
+        defer { sideBusy = false }
+        let res = await Task.detached(priority: .userInitiated) {
+            await engine.generate(prompt: prompt, maxTokens: maxTokens, shouldCancel: { false },
+                                  onProgress: nil, onToken: { _ in })
+        }.value
+        return res.text
+    }
+
     private func generateLocal(engine: LlamaEngine, prompt: String, maxTokens: Int,
                                completion: (@MainActor (String, Int, Double) -> Void)?) {
         output = ""

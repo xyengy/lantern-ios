@@ -417,6 +417,42 @@ final class ImageStore: ObservableObject {
         } catch { return nil }
     }
 
+    /// GET /api/music: local story-music tracks available in the PC's data/music folder.
+    func musicTracks() async -> [[String: Any]] {
+        guard canPaint else { return [] }
+        guard let r = try? await pcGet("api/music", timeout: 12) else { return [] }
+        return (r["tracks"] as? [[String: Any]]) ?? []
+    }
+
+    /// Music tracks already downloaded to this phone (available even when the PC is offline).
+    func localMusicNames() -> [String] {
+        let dir = Self.mediaDir.appendingPathComponent("music", isDirectory: true)
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        return files.filter { !$0.hasPrefix(".") }.sorted()
+    }
+
+    /// Download a local music track from the PC into Documents/media/music (plays locally after).
+    func downloadMusic(name: String) async -> URL? {
+        guard !name.isEmpty, !name.contains("/"), !name.contains("\\"), !name.contains("..") else { return nil }
+        let dir = Self.mediaDir.appendingPathComponent("music", isDirectory: true)
+        let dest = dir.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: dest.path) { return dest }
+        guard canPaint, let enc = name.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))),
+              let url = URL(string: base + "/media/music/" + enc) else { return nil }
+        var req = URLRequest(url: url)
+        req.setValue("lantern_session=\(token)", forHTTPHeaderField: "Cookie")
+        req.timeoutInterval = 120
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200, data.count > 200 else { return nil }
+            try await Task.detached(priority: .utility) {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try data.write(to: dest, options: .atomic)
+            }.value
+            return dest
+        } catch { return nil }
+    }
+
     /// Pull a safe file name out of `attachment; filename="..."`.
     private static func filename(fromDisposition cd: String) -> String? {
         guard let r = cd.range(of: "filename=\"") else { return nil }

@@ -47,7 +47,7 @@ struct StudioChoice: Codable, Equatable {
 
 struct StudioPlaySettings: Codable, Equatable {
     var shareLan: Bool = true
-    var inputMode: String = "choices"
+    var inputMode: String = ""
     var inputAssist: Bool = true
     var diceEvent: Bool = true
     var messages: Bool = false
@@ -67,7 +67,7 @@ struct StudioPlaySettings: Codable, Equatable {
     var quests: Bool = false
     var timedResponses: Bool = false
     var suddenEvents: Bool = true
-    var characterDisplay: String = "one"
+    var characterDisplay: String = ""
     var characterSize: Int = 50
 }
 

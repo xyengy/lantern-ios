@@ -612,7 +612,7 @@ struct StudioSettingsTabView: View {
                 segment("Choices", d.playSettings.inputMode == "choices", accent) { studio.setInputMode("choices") }
                 segment("Free text", d.playSettings.inputMode == "free", accent) { studio.setInputMode("free") }
             }
-            Text(d.playSettings.inputMode == "choices" ? "Players pick from suggested choices first, with free text one tap away." : "Players type freely; suggestions stay out of the way.")
+            Text(d.playSettings.inputMode == "choices" ? "Players pick from suggested choices first, with free text one tap away." : d.playSettings.inputMode == "free" ? "Players type freely; suggestions stay out of the way." : "Choose how players will respond.")
                 .font(.caption2).foregroundStyle(.white.opacity(0.56))
             Divider().overlay(Color.white.opacity(0.08))
             StudioToggleRow(title: "AI input assist",

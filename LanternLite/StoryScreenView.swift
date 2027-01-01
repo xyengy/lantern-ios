@@ -52,6 +52,8 @@ struct StoryScreenView: View {
     @StateObject private var streamReveal = StreamRevealModel()
     @State private var streamedStamp = 0
     @State private var streamBaseStory: [String: Any]?
+    /// Drives the narration-only dimming with an explicit animation even when page changes use withoutAnimation.
+    @State private var noSpeakerDim = false
 
     @AppStorage("lantern.theme") private var theme = "glass"
     @AppStorage("lantern.mood") private var backdropMood = "dusk"
@@ -644,13 +646,11 @@ struct StoryScreenView: View {
             ZStack {
                 backdrop(geo)
                 characterStage
-                    .brightness(noSpeakerPage ? -0.26 : 0)
-                    .saturation(noSpeakerPage ? 0.85 : 1)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: noSpeakerPage)
+                    .brightness(noSpeakerDim ? -0.10 : 0)
+                    .saturation(noSpeakerDim ? 0.92 : 1)
                     .modifier(StagePresenceModifier(hidden: playerLineOnScreen))
                 noSpeakerDimOverlay
-                    .opacity(noSpeakerPage ? 1 : 0)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: noSpeakerPage)
+                    .opacity(noSpeakerDim ? 1 : 0)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 0) {
@@ -738,6 +738,7 @@ struct StoryScreenView: View {
         // without the player asking. Manual repaints in the character panel still work.
         .onAppear {
             playStageIn()
+            noSpeakerDim = noSpeakerPage
             loadPhoneSeen()
             announceScene(beatStamp)
             if runner.streamingActive {
@@ -857,6 +858,11 @@ struct StoryScreenView: View {
             // A failed send restores the typed line so it doesn't have to be retyped.
             if err != nil, let t = pendingTyped, actionText.isEmpty { actionText = t }
             pendingTyped = nil
+        }
+        .onChange(of: noSpeakerPage) { _, dim in
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.38)) {
+                noSpeakerDim = dim
+            }
         }
         .onChange(of: showPhone) { _, _ in
             // Mark seen on open AND close: a text that arrives while the sheet is open was already read.
@@ -1280,10 +1286,10 @@ struct StoryScreenView: View {
 
     private var noSpeakerDimOverlay: some View {
         LinearGradient(stops: [
-            .init(color: Color.black.opacity(0.52), location: 0.0),
-            .init(color: Color.clear, location: 0.27),
-            .init(color: Color.clear, location: 0.56),
-            .init(color: Color.black.opacity(0.66), location: 1.0)
+            .init(color: Color.black.opacity(0.16), location: 0.0),
+            .init(color: Color.clear, location: 0.28),
+            .init(color: Color.clear, location: 0.60),
+            .init(color: Color.black.opacity(0.26), location: 1.0)
         ], startPoint: .top, endPoint: .bottom)
     }
 
@@ -1404,13 +1410,14 @@ struct StoryScreenView: View {
     private func bubblePages(for beat: [String: Any]) -> [(say: String?, narration: String?, dialogue: String?)] {
         // Fixed-height bubble fits up to ~6 lines whole; only genuinely longer beats paginate.
         let maxLines = 6.0
-        let say = chunkText(beat["player_say"] as? String, lines: 5, charsPerLine: 42)
-        let narr = chunkText(beat["narration"] as? String, lines: 6, charsPerLine: 42)
-        let dialog = chunkText(beat["dialogue"] as? String, lines: 6, charsPerLine: 40)
+        let sayRaw = (beat["player_say"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let narrRaw = normalizedProse(beat["narration"] as? String ?? "")
+        let dialogRaw = (beat["dialogue"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let say = chunkText(sayRaw, lines: 5, charsPerLine: 36)
+        let narr = chunkText(narrRaw, lines: 6, charsPerLine: 34)
+        let dialog = chunkText(dialogRaw, lines: 6, charsPerLine: 32)
         var pages: [(say: String?, narration: String?, dialogue: String?)] = []
         for s in say { pages.append((say: s, narration: nil, dialogue: nil)) }
-        let narrRaw = (beat["narration"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let dialogRaw = (beat["dialogue"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         // If the whole narration + reply fits the expanded bubble, keep it on one page.
         if !narrRaw.isEmpty || !dialogRaw.isEmpty,
            estTextLines(narrRaw) + estTextLines(dialogRaw) <= maxLines {
@@ -1438,7 +1445,7 @@ struct StoryScreenView: View {
 
     /// Approximate wrapped line count for the current font size (same estimate for layout + paging).
     private var bubbleCharsPerLine: Double {
-        max(18.0, 44.0 * 16.0 / Double(max(12, bodyPoint)))
+        max(18.0, 34.0 * 16.0 / Double(max(12, bodyPoint)))
     }
     private func estTextLines(_ s: String) -> Double {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3383,6 +3390,13 @@ struct RevealText: View {
     }
 }
 
+/// Collapses paragraph breaks / whitespace runs to single spaces (matches the PC bubble, which
+/// keeps prose flowing without blank-line gaps that waste lines and trigger truncation).
+func normalizedProse(_ raw: String) -> String {
+    raw.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
 /// Zeta-style single paragraph: dim italic narration/action flows straight into the white bold
 /// spoken dialogue with only a space between them -- one attributed string, no line break, no quotes.
 func beatSpeechAttributed(narration: String?, dialogue: String?) -> AttributedString {
@@ -3400,6 +3414,7 @@ func beatSpeechAttributed(narration: String?, dialogue: String?) -> AttributedSt
 /// Narration/action text: unquoted prose is dim italic; any quoted speech inside it is shown as
 /// spoken white text (quote marks hidden) so the narrator never appears to talk in quotes.
 func narrationAttributed(_ raw: String) -> AttributedString {
+    let raw = normalizedProse(raw)
     let sayColor = Color.white
     let actColor = Color(red: 0.92, green: 0.92, blue: 0.95).opacity(0.62)
     let segs = StoryLogic.speechSegments(raw)

@@ -354,15 +354,16 @@ struct AppearRiseModifier: ViewModifier {
     }
 }
 
-/// Press feedback for the bubble pager arrows: a bigger glassy circle pops in behind the
-/// pressed arrow with a bouncy spring (overshoot) and fades/shrinks quickly on release, while
-/// the arrow itself lifts slightly and brightens. No layout animation, so the bubble never resizes.
+/// Press feedback for the bubble pager arrows: a bigger glassy circle eases in behind the
+/// pressed arrow with a slow bouncy spring, lingers while held, then fades/shrinks gently on
+/// release; the arrow itself lifts slightly and brightens. No layout animation, so the bubble
+/// never resizes.
 struct BrightPressButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 1.08 : 1)
             .brightness(configuration.isPressed ? 0.12 : 0)
-            .animation(.spring(response: 0.28, dampingFraction: 0.62), value: configuration.isPressed)
+            .animation(.spring(response: 0.55, dampingFraction: 0.68), value: configuration.isPressed)
             .background(
                 Circle()
                     .fill(Color.white.opacity(configuration.isPressed ? 0.16 : 0))
@@ -371,11 +372,11 @@ struct BrightPressButtonStyle: ButtonStyle {
                         Circle().strokeBorder(Color.white.opacity(configuration.isPressed ? 0.20 : 0),
                                                lineWidth: 1.2)
                     )
-                    .scaleEffect(configuration.isPressed ? 1 : 0.45)
+                    .scaleEffect(configuration.isPressed ? 1 : 0.55)
                     .opacity(configuration.isPressed ? 1 : 0)
                     .animation(configuration.isPressed
-                               ? .spring(response: 0.30, dampingFraction: 0.55)
-                               : .easeOut(duration: 0.20),
+                               ? .spring(response: 0.55, dampingFraction: 0.62)
+                               : .easeOut(duration: 0.42),
                                value: configuration.isPressed)
             )
     }

@@ -1290,11 +1290,11 @@ struct StoryScreenView: View {
     }
 
     /// Character sprite with the narration-only dim applied as an animatable modifier.
-    /// Opacity-based so the WHOLE sprite dims evenly over the backdrop; `.brightness(-)` only
-    /// crushed the shadows/dark cloth to black while leaving highlights almost unchanged.
+    /// `colorMultiply` darkens every pixel proportionally (highlights + shadows), so the whole
+    /// sprite dims evenly and stays fully opaque (opacity-based dim made it see-through).
     private var narrationDimmedStage: some View {
         characterStage
-            .opacity(noSpeakerDim ? 0.88 : 1)
+            .colorMultiply(noSpeakerDim ? Color(white: 0.86) : Color.white)
             .saturation(noSpeakerDim ? 0.94 : 1)
             .modifier(StagePresenceModifier(hidden: playerLineOnScreen))
     }

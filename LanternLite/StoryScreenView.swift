@@ -4308,6 +4308,27 @@ struct StorySettingsView: View {
                             toggleRow("Phone messages", isOn: $phone)
                             toggleRow("Status HUD (location, weather, money, condition)", isOn: $status)
                         }
+                        section("STORY DIRECTION") {
+                            NavigationLink {
+                                StoryDirectionView(player: player)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "sliders.horizontal.3").font(.footnote.weight(.semibold)).foregroundStyle(lanternAccent)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Roleplay style, lorebook, sudden event & event cuts")
+                                            .font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                                            .multilineTextAlignment(.leading)
+                                        Text("Shape how the narrator tells this story and what the model remembers")
+                                            .font(.caption2).foregroundStyle(.white.opacity(0.5))
+                                            .multilineTextAlignment(.leading)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.white.opacity(0.4))
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("story-direction-link")
+                        }
                         section("INPUT") {
                             toggleRow("AI input assist (model rephrases your typed line)", isOn: $assist)
                         }

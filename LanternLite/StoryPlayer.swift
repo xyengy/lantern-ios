@@ -861,6 +861,26 @@ final class StoryPlayer: ObservableObject {
         save()
     }
 
+    /// Save the story-direction editor (roleplay style, lorebook, sudden event, event-cut rules).
+    func updateDirection(roleplayStyle: [String: Any], lorebook: [[String: Any]],
+                         suddenEvent: [String: Any], eventCutRules: [String]) {
+        var updated = story
+        updated["roleplay_style"] = StoryLogic.normalizeRoleplayStyle(roleplayStyle)
+        updated["lorebook"] = StoryLogic.normalizeLorebook(lorebook)
+        if let se = StoryLogic.normalizeSuddenEventInput(suddenEvent, existing: updated["sudden_event"] as? [String: Any]) {
+            updated["sudden_event"] = se
+        } else {
+            updated.removeValue(forKey: "sudden_event")
+        }
+        updated["event_cut_rules"] = eventCutRules
+            .map { String(StoryLogic.replace($0, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(300)) }
+            .filter { !$0.isEmpty }
+        StoryLogic.rebuildStoryPrompt(&updated)
+        story = updated
+        error = nil
+        save()
+    }
+
     // MARK: - Event cuts, gallery, memory recap, branches (prompt v13 parity)
 
     /// Append an event-cut entry to a gallery list once (deduped by image URL), like server.py handle_eventcut.

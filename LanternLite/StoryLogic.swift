@@ -1721,6 +1721,26 @@ enum StoryLogic {
         return "[LOREBOOK - world facts that apply to this beat; use naturally, never mention the lorebook]\n" + picked.joined(separator: "\n")
     }
 
+    /// server.py normalize_sudden_event: build the stored sudden-event dict from editor input.
+    /// Re-editing the shape restarts it; saving unchanged keeps the existing runtime state.
+    static func normalizeSuddenEventInput(_ raw: [String: Any], existing: [String: Any]?) -> [String: Any]? {
+        if (raw["enabled"] as? Bool) == false || str(raw["goal"]).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return nil
+        }
+        let goal = String(replace(str(raw["goal"]), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(180))
+        let rawName = String(replace(str(raw["gauge_name"]), pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
+        let gaugeName = rawName.isEmpty ? "Progress" : rawName
+        let start = max(0, min(100, intVal(raw["start"]) ?? 0))
+        let target = max(0, min(100, intVal(raw["target"]) ?? 100))
+        let turns = max(1, min(30, intVal(raw["turns"]) ?? 5))
+        if let ex = existing, str(ex["goal"]) == goal, str(ex["gauge_name"]) == gaugeName,
+           intVal(ex["target"]) == target, intVal(ex["turns"]) == turns, intVal(ex["start"]) == start {
+            return ex
+        }
+        return ["enabled": true, "goal": goal, "gauge_name": gaugeName, "start": start, "target": target,
+                "turns": turns, "current": start, "turns_left": turns, "status": "active", "outcome": ""]
+    }
+
     static func suddenEventContext(_ story: [String: Any]) -> String {
         guard let ev = story["sudden_event"] as? [String: Any], (ev["enabled"] as? Bool) != false,
               !str(ev["goal"]).isEmpty else { return "" }

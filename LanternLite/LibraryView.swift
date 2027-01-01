@@ -64,6 +64,7 @@ struct LibraryView: View {
     @State private var exportMsg = ""
     @State private var exportedFile: ExportedFile?
     @State private var importBusy = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var createEditorOpen = false
     @State private var showDiscardDraft = false
     @State private var draftRevision = 0
@@ -157,8 +158,53 @@ struct LibraryView: View {
             tab = .choose
             if library.savedToken.isEmpty || library.syncNeedsRepair { showSyncCard = true }
             if passcode.isEmpty, let stored = SyncKeychain.read(), !stored.isEmpty { passcode = stored }
+            applyTabBadgeColor()
         }
+        .onChange(of: accentHex) { _, _ in applyTabBadgeColor() }
+        .onChange(of: library.stories.count) { _, _ in applyTabBadgeColor() }
         .task { refreshStatus() }
+    }
+
+    /// Native TabView badges are always system red; recolour the Saved badge to the current accent.
+    private func applyTabBadgeColor() {
+        let fill = UIColor(accent)
+        let text = UIColor(red: 0.09, green: 0.07, blue: 0.04, alpha: 1)
+        UITabBarItem.appearance().badgeColor = fill
+        UITabBarItem.appearance().setBadgeTextAttributes([.foregroundColor: text], for: .normal)
+        let apply = {
+            if let tbc = Self.findTabBarController() {
+                tbc.tabBar.items?.forEach {
+                    $0.badgeColor = fill
+                    $0.setBadgeTextAttributes([.foregroundColor: text], for: .normal)
+                }
+            }
+        }
+        DispatchQueue.main.async(execute: apply)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: apply)
+    }
+
+    private static func findTabBarController() -> UITabBarController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+        for window in scene?.windows ?? [] {
+            if let found = findTabBar(in: window.rootViewController) { return found }
+        }
+        return nil
+    }
+
+    private static func findTabBar(in vc: UIViewController?) -> UITabBarController? {
+        guard let vc else { return nil }
+        if let tbc = vc as? UITabBarController { return tbc }
+        for child in vc.children {
+            if let found = findTabBar(in: child) { return found }
+        }
+        return findTabBar(in: vc.presentedViewController)
+    }
+
+    private func setCreateEditor(_ open: Bool) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.30)) {
+            createEditorOpen = open
+        }
     }
 
     /// Native TabView on iOS 26 gives its own opaque host background; paint the dusk backdrop inside
@@ -173,16 +219,27 @@ struct LibraryView: View {
 
     @ViewBuilder
     private var createRoot: some View {
-        if createEditorOpen {
-            NewStoryView(library: library, onClose: {
-                createEditorOpen = false
-            }, onCreated: { story in
-                library.storeStory(story)
-                onOpenStory(story)
-            }, embedded: true)
-        } else {
-            createPage
+        ZStack {
+            if createEditorOpen {
+                NewStoryView(library: library, onClose: {
+                    setCreateEditor(false)
+                }, onCreated: { story in
+                    library.storeStory(story)
+                    onOpenStory(story)
+                }, embedded: true)
+                .transition(.asymmetric(
+                    insertion: .move(edge: .trailing).combined(with: .opacity),
+                    removal: .move(edge: .trailing).combined(with: .opacity)))
+                .zIndex(1)
+            } else {
+                createPage
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .leading).combined(with: .opacity),
+                        removal: .move(edge: .leading).combined(with: .opacity)))
+                    .zIndex(0)
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var profileRoot: some View {
@@ -199,7 +256,7 @@ struct LibraryView: View {
         case .create:
             if createEditorOpen {
                 NewStoryView(library: library, onClose: {
-                    createEditorOpen = false
+                    setCreateEditor(false)
                 }, onCreated: { story in
                     library.storeStory(story)
                     onOpenStory(story)
@@ -398,7 +455,7 @@ struct LibraryView: View {
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
             Button {
-                createEditorOpen = true
+                setCreateEditor(true)
             } label: {
                 Text("Create a story")
                     .font(.footnote.weight(.bold))
@@ -426,7 +483,7 @@ struct LibraryView: View {
             }
             HStack(spacing: 10) {
                 Button {
-                    createEditorOpen = true
+                    setCreateEditor(true)
                 } label: {
                     HStack(spacing: 10) {
                         Group {

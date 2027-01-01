@@ -557,7 +557,7 @@ enum StoryLogic {
     - Second person, present tense, vivid, sensory, concise. One beat per reply.
     - "narration": 1-3 short sentences from the narrator: the scene, what happens, and how the player's action plays out (describe the player as "you"). NO spoken words, NO quotation marks and NO character dialogue in narration - ever. If a character (including the lead) speaks, their words go ONLY in "dialogue"; never quote them in narration and never repeat the same words in both narration and dialogue.
     - "player_say": the exact words the PLAYER speaks aloud in this beat, written in first person for the player. When the player's action or chosen choice is something that can be said (asking, telling, answering, demanding, joking), generate a natural 1-2 sentence line the player says. Write the actual spoken words - never start it with Tell / Ask / Say / Demand, and never restate the action (for "Tell Kestrel you can fix her visor" write something like "I can fix that visor - hold still."; for a silent action use ""). On the opening beat player_say is always "". Never put the player's words in "dialogue".
-    - "dialogue": ONLY the words {char_name} (or the named "speaker" - the lead or a guest) actually says aloud back in this beat, 1-2 short sentences. Never put actions, gestures, descriptions or the player's own words here. Whenever the player asks a question, speaks to {char_name} or says something that invites a response, {char_name} MUST answer in "dialogue" with "speaker" set - never leave "dialogue" empty and never put their answer only in narration. Use "" only for a silent solo action where nobody is addressed.
+    - "dialogue": ONLY the words {char_name} (or the named "speaker" - the lead or a guest) actually says aloud back in this beat, 1-2 short sentences. Never put actions, gestures, descriptions or the player's own words here. Whenever the player asks a question, speaks to {char_name} or says something that invites a response, {char_name} MUST answer in "dialogue" with "speaker" set - never leave "dialogue" empty and never put their answer only in narration. Use "" only for a silent solo action where nobody is addressed. If a short narrator/action beat falls BETWEEN two spoken lines inside "dialogue", do NOT use commas (no `"...," she says, "..."` comma-spliced speech tags): end the first spoken piece with a period or an ellipsis and make the narrator its own sentence, e.g. `"I didn't know..." she whispers. "I swear."` Never join the narrator and the next spoken line with a comma.
     - "speaker": the name of whoever says "dialogue" - normally {char_name}, or a guest's exact name; "" when "dialogue" is "".
     - The app shows "narration" dim italic and spoken words (player_say, dialogue) white bold flowing together as ONE continuous paragraph in the same chat bubble, with quote marks hidden; any unquoted action sentence inside "dialogue" is shown dim italic like narration. So white text must always be words actually said aloud, by the right person, and narration must contain no quotes.
     - [Continue] as the player's message means the player stays silent and does nothing new: move the story forward a little - let a moment pass, have {char_name} react, speak or act, or let something happen around the player. Leave player_say "" and do not invent new player actions.
@@ -976,6 +976,36 @@ enum StoryLogic {
         return t
     }
 
+    /// Mirrors PC `_smooth_dialogue_interruptions`: because the app hides quote marks, English
+    /// comma speech tags between spoken pieces read as comma run-ons (`You're brave, she mutters,
+    /// or dense.`). Turn the speech comma before the narrator into an ellipsis and the narrator's
+    /// trailing comma before new speech into a period: `You're brave… she mutters. Or dense.`
+    static func smoothDialogueInterruptions(_ dialogue: String) -> String {
+        var s = dialogue
+        guard !s.isEmpty else { return s }
+        let closeClass = "[\"”]"
+        guard s.range(of: ",\\s*" + closeClass, options: .regularExpression) != nil else { return s }
+        s = replace(s, pattern: ",\\s*([\"”])(?=\\s+[A-Za-z])", with: "…$1")
+        guard let re = try? NSRegularExpression(pattern: "([\"”])(\\s+[^\"“”]+),\\s*([\"“])([^A-Za-z]*)([a-z])") else { return s }
+        let ns = s as NSString
+        let matches = re.matches(in: s, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return s }
+        var out = ""
+        var cursor = 0
+        for m in matches {
+            out += ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor))
+            out += ns.substring(with: m.range(at: 1))
+            out += ns.substring(with: m.range(at: 2))
+            out += ". "
+            out += ns.substring(with: m.range(at: 3))
+            out += ns.substring(with: m.range(at: 4))
+            out += ns.substring(with: m.range(at: 5)).uppercased()
+            cursor = m.range.location + m.range.length
+        }
+        if cursor < ns.length { out += ns.substring(from: cursor) }
+        return out
+    }
+
     static func normalizeTurnSpeech(_ turn: inout [String: Any], playerName: String, characterName: String) {
         var narration = str(turn["narration"]).trimmingCharacters(in: .whitespacesAndNewlines)
         var dialogue = str(turn["dialogue"]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -983,7 +1013,7 @@ enum StoryLogic {
         var playerSay = str(turn["player_say"]).trimmingCharacters(in: .whitespacesAndNewlines)
         let pulled = pullNarrationQuotes(narration, dialogue)
         narration = pulled.0
-        dialogue = pulled.1
+        dialogue = smoothDialogueInterruptions(pulled.1)
         if !speaker.isEmpty && !playerName.isEmpty && speaker.lowercased() == playerName.trimmingCharacters(in: .whitespaces).lowercased() {
             if !dialogue.isEmpty {
                 playerSay = playerSay.isEmpty ? dialogue : (playerSay + " " + dialogue)

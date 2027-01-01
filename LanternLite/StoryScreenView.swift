@@ -55,6 +55,27 @@ struct StoryScreenView: View {
     @State private var streamBaseStory: [String: Any]?
     /// Drives the narration-only dimming with an explicit animation even when page changes use withoutAnimation.
     @State private var noSpeakerDim = false
+    /// Unread-beat tracking: pages not in this set type out when first shown; read pages show instantly.
+    @State private var readPages: Set<String> = []
+    @State private var readInitialized = false
+    @State private var readStoryID = ""
+    @ObservedObject private var typingHub = StoryTypingHub.shared
+
+    init(player: StoryPlayer, runner: LlamaRunner, library: LibraryStore, store: ModelStore,
+         inStory: Binding<Bool>, onOpenProfile: @escaping () -> Void) {
+        self.player = player
+        self.runner = runner
+        self.library = library
+        self.store = store
+        self.inStory = inStory
+        self.onOpenProfile = onOpenProfile
+        let sid = player.storyID
+        let d = UserDefaults.standard
+        let tracked = !sid.isEmpty && d.bool(forKey: "lantern.readTracked.\(sid)")
+        _readPages = State(initialValue: tracked ? Set(d.stringArray(forKey: "lantern.readPages.\(sid)") ?? []) : [])
+        _readInitialized = State(initialValue: tracked)
+        _readStoryID = State(initialValue: sid)
+    }
 
     @AppStorage("lantern.theme") private var theme = "glass"
     @AppStorage("lantern.mood") private var backdropMood = "dusk"
@@ -113,7 +134,7 @@ struct StoryScreenView: View {
         let rawN = finalReady ? storyString(player.beat?["narration"]) : runner.streamNarration
         let rawD = finalReady ? storyString(player.beat?["dialogue"]) : runner.streamDialogue
         let pulled = StoryLogic.pullNarrationQuotes(rawN, rawD)
-        return (pulled.0, pulled.1)
+        return (pulled.0, StoryLogic.smoothDialogueInterruptions(pulled.1))
     }
 
     private func syncStreamReveal() {
@@ -161,10 +182,11 @@ struct StoryScreenView: View {
         let rawDlg = storyString(beat["dialogue"])
         if !isStream {
             let pulled = StoryLogic.pullNarrationQuotes(rawNarr, rawDlg)
-            if pulled.0 != rawNarr || pulled.1 != rawDlg {
+            let smoothedDlg = StoryLogic.smoothDialogueInterruptions(pulled.1)
+            if pulled.0 != rawNarr || smoothedDlg != rawDlg {
                 beat["narration"] = pulled.0
-                beat["dialogue"] = pulled.1
-                if storyString(beat["speaker"]).isEmpty && !pulled.1.isEmpty {
+                beat["dialogue"] = smoothedDlg
+                if storyString(beat["speaker"]).isEmpty && !smoothedDlg.isEmpty {
                     beat["speaker"] = storyString(player.story["character_name"])
                 }
             }
@@ -756,6 +778,7 @@ struct StoryScreenView: View {
         .onAppear {
             playStageIn()
             noSpeakerDim = noSpeakerPage
+            ensureReadStateLoaded()
             let autoModel = (player.story["model_auto"] as? Bool) == true
             ImageStore.shared.warmPCModel(storyModel: autoModel ? "" : storyString(player.story["model"]))
             loadPhoneSeen()
@@ -793,6 +816,8 @@ struct StoryScreenView: View {
             streamReveal.reset()
             bubblePage = 0
             loadPhoneSeen()
+            loadReadState(for: newID)
+            ensureReadStateLoaded()
         }
         .onChange(of: runner.streamNarration) { _, _ in
             syncStreamReveal()
@@ -815,6 +840,11 @@ struct StoryScreenView: View {
             if runner.streamingActive && streamFinalReady && streamReveal.caughtUp {
                 runner.streamingActive = false
                 streamBaseStory = nil
+                // If the reader watched the stream finish on the live beat, mark its pages read so
+                // the hand-off to the final beat never replays a second typing animation. If they
+                // stepped back to an earlier beat instead, leave it unread: stepping forward later
+                // types it out.
+                if histIndex == nil, let b = player.beat { markBeatRead(b) }
                 if streamedStamp != 0 {
                     playStageIn()
                     announceScene(streamedStamp)
@@ -840,6 +870,9 @@ struct StoryScreenView: View {
             ambientUpdate()
             maybePaintEventCut()
             maybeAutoMemory()
+        }
+        .onChange(of: typingHub.finishTick) { _, _ in
+            markCurrentPageRead()
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
@@ -1175,7 +1208,7 @@ struct StoryScreenView: View {
                 }
             }
             ZStack(alignment: .topTrailing) {
-                boxView(beat, instant: !live)
+                boxView(beat, instant: false)
                 beatActionsRow
                     .offset(y: -28)
             }
@@ -1186,6 +1219,85 @@ struct StoryScreenView: View {
         } else {
             openingButton
         }
+    }
+
+    // MARK: Read tracking + unread beat typing
+
+    private func pageReadKey(_ beat: [String: Any], _ page: Int) -> String {
+        let stamp = StoryLogic.intVal(beat["ts"]) ?? 0
+        return "\(stamp)|\(page)"
+    }
+
+    private func isPageRead(_ beat: [String: Any], _ page: Int) -> Bool {
+        if (beat["_streaming"] as? Bool) == true { return false }
+        if !readInitialized || readStoryID != player.storyID { return true }
+        return readPages.contains(pageReadKey(beat, page))
+    }
+
+    private func persistReadPages() {
+        let sid = player.storyID
+        guard !sid.isEmpty else { return }
+        let d = UserDefaults.standard
+        d.set(true, forKey: "lantern.readTracked.\(sid)")
+        d.set(Array(readPages), forKey: "lantern.readPages.\(sid)")
+    }
+
+    private func loadReadState(for sid: String) {
+        guard !sid.isEmpty else { return }
+        let d = UserDefaults.standard
+        let tracked = d.bool(forKey: "lantern.readTracked.\(sid)")
+        readPages = tracked ? Set(d.stringArray(forKey: "lantern.readPages.\(sid)") ?? []) : []
+        readInitialized = tracked
+        readStoryID = sid
+    }
+
+    /// First time a story is seen after this feature shipped, treat all existing beats as read
+    /// (don't replay old stories); from then on only newly arrived unread beats animate.
+    private func ensureReadStateLoaded() {
+        let sid = player.storyID
+        guard !sid.isEmpty else { return }
+        if readStoryID != sid { loadReadState(for: sid) }
+        if !readInitialized {
+            var set = readPages
+            for t in player.turns {
+                let st = StoryLogic.intVal(t["ts"]) ?? 0
+                let n = max(1, bubblePages(for: t).count)
+                for i in 0..<n { set.insert("\(st)|\(i)") }
+            }
+            readPages = set
+            readInitialized = true
+            persistReadPages()
+        }
+    }
+
+    private func markPageRead(_ beat: [String: Any], _ page: Int) {
+        if (beat["_streaming"] as? Bool) == true { return }
+        let k = pageReadKey(beat, page)
+        if readPages.contains(k) { return }
+        readPages.insert(k)
+        persistReadPages()
+    }
+
+    private func markBeatRead(_ beat: [String: Any]) {
+        if (beat["_streaming"] as? Bool) == true { return }
+        let st = StoryLogic.intVal(beat["ts"]) ?? 0
+        let n = max(1, bubblePages(for: beat).count)
+        var changed = false
+        for i in 0..<n {
+            let k = "\(st)|\(i)"
+            if !readPages.contains(k) { readPages.insert(k); changed = true }
+        }
+        if changed { persistReadPages() }
+    }
+
+    private func markCurrentPageRead() {
+        guard let beat = viewedBeat else { return }
+        if (beat["_streaming"] as? Bool) == true { return }
+        if histIndex == nil && runner.streamingActive { return }
+        let pages = bubblePages(for: beat)
+        guard !pages.isEmpty else { return }
+        let page = min(max(0, bubblePage), pages.count - 1)
+        markPageRead(beat, page)
     }
 
     // MARK: History paging (the bubble arrows handle both bubble pages and earlier beats)
@@ -1333,21 +1445,23 @@ struct StoryScreenView: View {
 
     private func boxView(_ beat: [String: Any], instant: Bool = false) -> some View {
         let isStreaming = (beat["_streaming"] as? Bool) == true
-        let bts = StoryLogic.intVal(beat["ts"]) ?? -1
-        let pts = StoryLogic.intVal(player.beat?["ts"]) ?? -2
-        let alreadyStreamed = histIndex == nil && runner.didStreamTokens && streamedStamp > 0 &&
-            bts > 0 && bts == pts && bts == streamedStamp
-        let speed = (instant || isStreaming || alreadyStreamed) ? "instant" : textSpeed
         let pages = bubblePages(for: beat)
         let pageCount = pages.count
         let streamingLive = histIndex == nil && runner.streamingActive
         let page = streamingLive ? pageCount - 1 : min(max(0, bubblePage), pageCount - 1)
-        let streamedBeat = runner.didStreamTokens && streamedStamp != 0 && streamedStamp == beatStamp
-        let animPage = (streamingLive || streamedBeat) ? -1 : page
+        // Typewriter only for text the reader hasn't seen yet: read pages show instantly, an
+        // unread beat/page (including one the AI finished while the reader was on an earlier beat)
+        // types out when reached. Streaming partials use StreamRevealModel instead.
+        let pageRead = !streamingLive && isPageRead(beat, page)
+        let speed = (instant || isStreaming || pageRead) ? "instant" : textSpeed
         let liveIdx = max(0, runner.streamingActive ? player.turns.count : player.turns.count - 1)
         let curBeat = min(liveIdx, max(0, histIndex ?? liveIdx))
         let canPrev = page > 0 || curBeat > 0
         let canNext = page < pageCount - 1 || curBeat < liveIdx
+        // While a beat is typing out, the arrows stay live so either one can skip the animation.
+        let canSkip = typingHub.isAnimating
+        let prevEnabled = canPrev || canSkip
+        let nextEnabled = canNext || canSkip
         let pg = pages[page]
         let pgSay = storyString(pg.say)
         let pgNarr = storyString(pg.narration)
@@ -1385,32 +1499,34 @@ struct StoryScreenView: View {
                     // 56x44 touch target.
                     HStack(spacing: 0) {
                         Button {
+                            if typingHub.isAnimating { typingHub.skipAll(); return }
                             if !streamingLive && page > 0 { withoutAnimation { bubblePage = page - 1 } }
                             else { stepHistory(-1, landingLastPage: true) }
                         } label: {
                             PlayTriangleGlyph(pointingRight: false)
-                                .opacity(canPrev ? 1 : 0.38)
+                                .opacity(prevEnabled ? 1 : 0.38)
                                 .offset(x: -1)
                                 .frame(width: 56, height: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(BrightPressButtonStyle())
-                        .disabled(!canPrev)
+                        .disabled(!prevEnabled)
                         .accessibilityLabel(page > 0 ? "Previous bubble" : "Previous beat")
                         .accessibilityIdentifier("bubble-prev")
                         Spacer(minLength: 0)
                         Button {
+                            if typingHub.isAnimating { typingHub.skipAll(); return }
                             if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
                             else { stepHistory(1) }
                         } label: {
                             PlayTriangleGlyph(pointingRight: true)
-                                .opacity(canNext ? 1 : 0.38)
+                                .opacity(nextEnabled ? 1 : 0.38)
                                 .offset(x: 1)
                                 .frame(width: 56, height: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(BrightPressButtonStyle())
-                        .disabled(!canNext)
+                        .disabled(!nextEnabled)
                         .accessibilityLabel("Next bubble")
                         .accessibilityIdentifier("bubble-next")
                     }
@@ -1506,13 +1622,17 @@ struct StoryScreenView: View {
                                 beat: [String: Any], speed: String) -> some View {
         if page >= 0, page < pages.count {
             let p = pages[page]
+            let st = StoryLogic.intVal(beat["ts"]) ?? 0
+            let rk = "\(player.storyID)|\(st)|\(page)|\((beat["_streaming"] as? Bool) == true ? runner.streamId : 0)"
             mainBoxContent(beat: beat, speed: speed, say: p.say.map { [$0] } ?? [],
-                           narration: p.narration, dialogue: p.dialogue, first: page == 0)
+                           narration: p.narration, dialogue: p.dialogue, first: page == 0,
+                           revealKey: rk)
         }
     }
 
     private func mainBoxContent(beat: [String: Any], speed: String, say: [String],
-                                narration: String?, dialogue: String?, first: Bool) -> some View {
+                                narration: String?, dialogue: String?, first: Bool,
+                                revealKey: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if first, let arr = beat["arrive"] as? [String: Any], !storyString(arr["name"]).isEmpty {
                 let extra = storyString(arr["role"]).isEmpty ? "" : " \u{2014} \(storyString(arr["role"]))"
@@ -1521,14 +1641,16 @@ struct StoryScreenView: View {
             }
             ForEach(say.indices, id: \.self) { i in
                 playerSayBubble(say[i], speed: speed,
-                                token: "say|\(liveBeatToken)|\(say[i])")
+                                token: "say|\(liveBeatToken)|\(say[i])",
+                                revealKey: revealKey)
             }
             let hasNarration = !(narration ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let hasDialogue = !(dialogue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             // Zeta-style bubble: name tab sits above this bubble; inside is one flowing text block
             // where the dim italic action/narration and the bold white spoken dialogue live together.
             if hasNarration || hasDialogue {
-                RevealAttributedText(text: cachedSpeechAttributed(narration, dialogue), speed: speed)
+                RevealAttributedText(text: cachedSpeechAttributed(narration, dialogue), speed: speed,
+                                     revealKey: revealKey)
                     .font(dialogueFont)
                     .lineSpacing(4)
                     .lineLimit(6)
@@ -1697,6 +1819,7 @@ struct StoryScreenView: View {
     /// Tap on the chat bubble: next page first, then the next older beat when browsing history.
     /// It never writes/continues the story; only the Continue button does that.
     private func handleBubbleTap(page: Int, pageCount: Int) {
+        if typingHub.isAnimating { typingHub.skipAll(); return }
         if page < pageCount - 1 {
             withoutAnimation { bubblePage = page + 1 }
         } else if viewingHistory {
@@ -1756,10 +1879,10 @@ struct StoryScreenView: View {
     }
 
     /// Player's own line: right-aligned accent glass bubble; the "You" tab sits above the chat bubble.
-    private func playerSayBubble(_ say: String, speed: String, token: String) -> some View {
+    private func playerSayBubble(_ say: String, speed: String, token: String, revealKey: String) -> some View {
         // The player gets no separate inner capsule: their spoken line is plain bold white text
         // inside the one main bubble, styled exactly like the character's dialogue.
-        RevealText(text: say, speed: speed, markdown: true)
+        RevealText(text: say, speed: speed, markdown: true, revealKey: revealKey)
             .font(dialogueFont)
             .foregroundStyle(.white)
             .lineSpacing(4)
@@ -3384,6 +3507,27 @@ func richInline(_ raw: String) -> AttributedString {
     return out
 }
 
+/// Coordinates the single active bubble typewriter: lets the bubble arrows skip the current
+/// animation, and tells StoryScreenView when a page finished typing so it can be marked read.
+@MainActor
+final class StoryTypingHub: ObservableObject {
+    static let shared = StoryTypingHub()
+    @Published private(set) var skipTick = 0
+    @Published private(set) var finishTick = 0
+    @Published private(set) var isAnimating = false
+    private var active = 0
+    func begin() {
+        active += 1
+        if !isAnimating { isAnimating = true }
+    }
+    func end() {
+        active = max(0, active - 1)
+        if active == 0 && isAnimating { isAnimating = false }
+    }
+    func skipAll() { if active > 0 { skipTick &+= 1 } }
+    func finish() { finishTick &+= 1 }
+}
+
 /// Typewriter text that honours the "Text speed" setting (slow / normal / fast / instant).
 /// `instant` renders the full text right away; the others reveal characters over time.
 struct RevealText: View {
@@ -3391,6 +3535,8 @@ struct RevealText: View {
     let speed: String
     var markdown: Bool = false
     var italic: Bool = false
+    var revealKey: String = ""
+    @ObservedObject private var typingHub = StoryTypingHub.shared
     @State private var shown = 0
 
     private var full: AttributedString {
@@ -3425,25 +3571,34 @@ struct RevealText: View {
             // Streaming / instant beats show the full text directly: one Text layout, no hidden
             // reserve copy and no per-update task restart (much lighter while the AI is typing).
             Text(f)
+                .onAppear { Task { @MainActor in typingHub.finish() } }
         } else {
             ZStack(alignment: .topLeading) {
                 Text(f).opacity(0).accessibilityHidden(true)
                 Text(visible(f, shown))
             }
-            .task(id: text + "\u{1F}" + speed) { await runTypewriter(f) }
+            .task(id: revealKey + "\u{1F}" + text + "\u{1F}" + speed) { await runTypewriter(f) }
+            .onChange(of: typingHub.skipTick) { _, _ in
+                let total = f.characters.count
+                if shown < total { shown = total }
+            }
         }
     }
     @MainActor
     private func runTypewriter(_ f: AttributedString) async {
-        shown = 0
         let chars = Array(f.characters)
         let total = chars.count
+        shown = 0
+        guard total > 0 else { return }
+        typingHub.begin()
+        defer { typingHub.end() }
         let cps = charsPerSecond
         var acc = 0.0
         var last = Date()
         while shown < total {
             try? await Task.sleep(nanoseconds: 16_666_667)
-            if Task.isCancelled { break }
+            if Task.isCancelled { return }
+            if shown >= total { break }
             let now = Date()
             let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
             last = now
@@ -3457,6 +3612,8 @@ struct RevealText: View {
                 else if ch == " " { acc -= 0.35 }
             }
         }
+        if Task.isCancelled { return }
+        typingHub.finish()
     }
 }
 
@@ -3557,6 +3714,8 @@ func speechAttributed(_ raw: String) -> AttributedString {
 struct RevealAttributedText: View {
     let text: AttributedString
     let speed: String
+    var revealKey: String = ""
+    @ObservedObject private var typingHub = StoryTypingHub.shared
     @State private var shown = 0
 
     private var charsPerSecond: Double {
@@ -3579,26 +3738,37 @@ struct RevealAttributedText: View {
         if speed == "instant" {
             Text(f)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .onAppear { Task { @MainActor in typingHub.finish() } }
         } else {
             ZStack(alignment: .topLeading) {
                 Text(f).opacity(0).accessibilityHidden(true)
                 Text(visible(f, shown))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .task(id: f) { await runTypewriter(f) }
+            .task(id: revealKey + "\u{1F}" + speed + "\u{1F}" + String(text.characters.count) + "|" + String(text.runs.count)) {
+                await runTypewriter(f)
+            }
+            .onChange(of: typingHub.skipTick) { _, _ in
+                let total = f.characters.count
+                if shown < total { shown = total }
+            }
         }
     }
     @MainActor
     private func runTypewriter(_ f: AttributedString) async {
-        shown = 0
         let chars = Array(f.characters)
         let total = chars.count
+        shown = 0
+        guard total > 0 else { return }
+        typingHub.begin()
+        defer { typingHub.end() }
         let cps = charsPerSecond
         var acc = 0.0
         var last = Date()
         while shown < total {
             try? await Task.sleep(nanoseconds: 16_666_667)
-            if Task.isCancelled { break }
+            if Task.isCancelled { return }
+            if shown >= total { break }
             let now = Date()
             let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
             last = now
@@ -3612,6 +3782,8 @@ struct RevealAttributedText: View {
                 else if ch == " " { acc -= 0.35 }
             }
         }
+        if Task.isCancelled { return }
+        typingHub.finish()
     }
 }
 

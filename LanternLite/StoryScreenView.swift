@@ -67,7 +67,7 @@ struct StoryScreenView: View {
         self.runner = runner
         self.library = library
         self.store = store
-        self.inStory = inStory
+        self._inStory = inStory
         self.onOpenProfile = onOpenProfile
         let sid = player.storyID
         let d = UserDefaults.standard
@@ -759,6 +759,22 @@ struct StoryScreenView: View {
     }
 
     var body: some View {
+        withErrorAndPhone
+            .sheet(isPresented: $showBacklog) { BacklogView(player: player).noImplicitAnimations().glassSheet() }
+            .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner).noImplicitAnimations().glassSheet() }
+            .sheet(isPresented: $showSaves) { SavesView(player: player).noImplicitAnimations().glassSheet() }
+            .sheet(isPresented: $showSettings) { StorySettingsView(player: player, runner: runner, inStory: $inStory).noImplicitAnimations().glassSheet() }
+            .sheet(isPresented: $showScene) { SceneSettingsView(player: player, library: library).noImplicitAnimations().glassSheet() }
+            .sheet(isPresented: $showMenu) { gameMenu.noImplicitAnimations().glassSheet() }
+            .sheet(isPresented: $showGallery) { GallerySheetView(player: player).noImplicitAnimations().glassSheet() }
+            .sheet(isPresented: $showSheet) { CharacterSheetView(player: player, library: library).noImplicitAnimations().glassSheet() }
+            .sheet(isPresented: $showTimeline) { TimelineSheetView(player: player).noImplicitAnimations().glassSheet() }
+            .fullScreenCover(item: $lightbox) { item in
+                CutLightboxView(item: item).noImplicitAnimations()
+            }
+    }
+
+    private var storySurface: some View {
         GeometryReader { geo in
             ZStack {
                 backdrop(geo)
@@ -768,175 +784,176 @@ struct StoryScreenView: View {
             }
             .dismissKeyboardOnTap()
         }
-        .task(id: refreshKey) {
-            guard !runner.streamingActive else { return }
-            director.refresh(player: player, beat: player.beat,
-                             allowBackground: autoBackgrounds, allowCharacter: autoCharacters)
-        }
-        // Auto outfit repainting is intentionally disabled: it changed the character's image
-        // without the player asking. Manual repaints in the character panel still work.
-        .onAppear {
-            playStageIn()
-            noSpeakerDim = noSpeakerPage
-            ensureReadStateLoaded()
-            let autoModel = (player.story["model_auto"] as? Bool) == true
-            ImageStore.shared.warmPCModel(storyModel: autoModel ? "" : storyString(player.story["model"]))
-            loadPhoneSeen()
-            announceScene(beatStamp)
-            if runner.streamingActive {
-                if runner.generating {
-                    if streamBaseStory == nil { streamBaseStory = player.story }
+    }
+
+    private var surfaceWithLifecycle: some View {
+        storySurface
+            .task(id: refreshKey) {
+                guard !runner.streamingActive else { return }
+                director.refresh(player: player, beat: player.beat,
+                                 allowBackground: autoBackgrounds, allowCharacter: autoCharacters)
+            }
+            // Auto outfit repainting is intentionally disabled: it changed the character's image
+            // without the player asking. Manual repaints in the character panel still work.
+            .onAppear {
+                playStageIn()
+                noSpeakerDim = noSpeakerPage
+                ensureReadStateLoaded()
+                let autoModel = (player.story["model_auto"] as? Bool) == true
+                ImageStore.shared.warmPCModel(storyModel: autoModel ? "" : storyString(player.story["model"]))
+                loadPhoneSeen()
+                announceScene(beatStamp)
+                if runner.streamingActive {
+                    if runner.generating {
+                        if streamBaseStory == nil { streamBaseStory = player.story }
+                        streamReveal.reset()
+                        syncStreamReveal()
+                    } else {
+                        runner.cancelStream()
+                        streamedStamp = 0
+                        streamReveal.reset()
+                    }
+                }
+                ambientUpdate()
+                maybePaintEventCut()
+                maybeAutoMemory()
+            }
+            .onChange(of: stageKey) { _, _ in
+                if !runner.streamingActive { playStageIn() }
+            }
+            .onChange(of: player.storyID) { oldID, newID in
+                // Branching keeps the same StoryScreenView alive: drop transient UI from the old story.
+                guard !newID.isEmpty, newID != oldID else { return }
+                actionText = ""
+                pendingTyped = nil
+                histIndex = nil
+                bubblePage = 0
+                quickExpanded = false
+                cutCheckedToken = ""
+                runner.cancelStream()
+                streamedStamp = 0
+                streamBaseStory = nil
+                streamReveal.reset()
+                bubblePage = 0
+                loadPhoneSeen()
+                loadReadState(for: newID)
+                ensureReadStateLoaded()
+            }
+    }
+
+    private var withStreamEvents: some View {
+        surfaceWithLifecycle
+            .onChange(of: runner.streamNarration) { _, _ in
+                syncStreamReveal()
+            }
+            .onChange(of: runner.streamDialogue) { _, _ in
+                syncStreamReveal()
+            }
+            .onChange(of: runner.streamingActive) { _, active in
+                if active {
+                    streamBaseStory = player.story
                     streamReveal.reset()
                     syncStreamReveal()
                 } else {
+                    streamBaseStory = nil
+                }
+            }
+            .onChange(of: streamDrainKey) { _, _ in
+                // Only hand off to the final beat once the real beat is installed AND its text has
+                // finished revealing - otherwise falling back early flashes the previous/next beat.
+                if runner.streamingActive && streamFinalReady && streamReveal.caughtUp {
+                    runner.streamingActive = false
+                    streamBaseStory = nil
+                    // If the reader watched the stream finish on the live beat, mark its pages read so
+                    // the hand-off to the final beat never replays a second typing animation. If they
+                    // stepped back to an earlier beat instead, leave it unread: stepping forward later
+                    // types it out.
+                    if histIndex == nil, let b = player.beat { markBeatRead(b) }
+                    if streamedStamp != 0 {
+                        playStageIn()
+                        announceScene(streamedStamp)
+                        ambientUpdate()
+                        maybePaintEventCut()
+                        maybeAutoMemory()
+                    }
+                }
+            }
+            .onChange(of: player.beatSeq) { _, _ in
+                if histIndex != nil { histIndex = nil }
+                runner.cancelStream()
+                streamedStamp = 0
+                streamBaseStory = nil
+                streamReveal.reset()
+                bubblePage = 0
+                quickExpanded = false
+                maybePaintEventCut()
+                maybeAutoMemory()
+            }
+    }
+
+    private var withBeatEvents: some View {
+        withStreamEvents
+            .onChange(of: ambientAudio) { _, _ in ambientUpdate() }
+            .onChange(of: histIndex) { _, _ in
+                ambientUpdate()
+                maybePaintEventCut()
+                maybeAutoMemory()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                if ambientAudio { ambientUpdate() }
+                maybePaintEventCut()
+                maybeAutoMemory()
+            }
+            .onDisappear {
+                // The PC soundscape only plays in-game: silence it when the story screen closes.
+                ambientUpdate(forceOff: true)
+                streamReveal.reset()
+            }
+            .onChange(of: beatStamp) { _, stamp in
+                pendingTyped = nil
+                quickExpanded = false
+                if runner.streamingActive {
+                    // The streamed beat is already on screen: retarget the reveal to the final
+                    // normalised text (continuity from the already-shown count), stay on its last
+                    // page, and defer new-beat side effects until typing settles. If the reader
+                    // stepped back to an earlier beat while it was typing, keep them there.
+                    streamedStamp = stamp
+                    if histIndex == nil { bubblePage = 999 }
+                    syncStreamReveal()
+                    return
+                }
+                // A new/undone live beat always returns the reader to "Latest" in normal mode.
+                if histIndex != nil { histIndex = nil }
+                streamedStamp = 0
+                bubblePage = 0
+                announceScene(stamp)
+                ambientUpdate()
+                maybePaintEventCut()
+                maybeAutoMemory()
+            }
+    }
+
+    private var withErrorAndPhone: some View {
+        withBeatEvents
+            .onChange(of: player.error) { _, err in
+                // A failed send restores the typed line so it doesn't have to be retyped.
+                if err != nil, let t = pendingTyped, actionText.isEmpty { actionText = t }
+                pendingTyped = nil
+                // A failed/empty streamed reply never installs a final beat: drop the frozen
+                // partial stream so the screen returns to the real last beat instead of sticking
+                // in a half-typed state.
+                if err != nil, runner.streamingActive, !runner.generating, !player.busy, !streamFinalReady {
                     runner.cancelStream()
+                    streamBaseStory = nil
                     streamedStamp = 0
                     streamReveal.reset()
                 }
             }
-            ambientUpdate()
-            maybePaintEventCut()
-            maybeAutoMemory()
-        }
-        .onChange(of: stageKey) { _, _ in
-            if !runner.streamingActive { playStageIn() }
-        }
-        .onChange(of: player.storyID) { oldID, newID in
-            // Branching keeps the same StoryScreenView alive: drop transient UI from the old story.
-            guard !newID.isEmpty, newID != oldID else { return }
-            actionText = ""
-            pendingTyped = nil
-            histIndex = nil
-            bubblePage = 0
-            quickExpanded = false
-            cutCheckedToken = ""
-            runner.cancelStream()
-            streamedStamp = 0
-            streamBaseStory = nil
-            streamReveal.reset()
-            bubblePage = 0
-            loadPhoneSeen()
-            loadReadState(for: newID)
-            ensureReadStateLoaded()
-        }
-        .onChange(of: runner.streamNarration) { _, _ in
-            syncStreamReveal()
-        }
-        .onChange(of: runner.streamDialogue) { _, _ in
-            syncStreamReveal()
-        }
-        .onChange(of: runner.streamingActive) { _, active in
-            if active {
-                streamBaseStory = player.story
-                streamReveal.reset()
-                syncStreamReveal()
-            } else {
-                streamBaseStory = nil
+            .onChange(of: showPhone) { _, _ in
+                // Mark seen on open AND close: a text that arrives while the sheet is open was already read.
+                markPhoneSeen()
             }
-        }
-        .onChange(of: streamDrainKey) { _, _ in
-            // Only hand off to the final beat once the real beat is installed AND its text has
-            // finished revealing - otherwise falling back early flashes the previous/next beat.
-            if runner.streamingActive && streamFinalReady && streamReveal.caughtUp {
-                runner.streamingActive = false
-                streamBaseStory = nil
-                // If the reader watched the stream finish on the live beat, mark its pages read so
-                // the hand-off to the final beat never replays a second typing animation. If they
-                // stepped back to an earlier beat instead, leave it unread: stepping forward later
-                // types it out.
-                if histIndex == nil, let b = player.beat { markBeatRead(b) }
-                if streamedStamp != 0 {
-                    playStageIn()
-                    announceScene(streamedStamp)
-                    ambientUpdate()
-                    maybePaintEventCut()
-                    maybeAutoMemory()
-                }
-            }
-        }
-        .onChange(of: player.beatSeq) { _, _ in
-            if histIndex != nil { histIndex = nil }
-            runner.cancelStream()
-            streamedStamp = 0
-            streamBaseStory = nil
-            streamReveal.reset()
-            bubblePage = 0
-            quickExpanded = false
-            maybePaintEventCut()
-            maybeAutoMemory()
-        }
-        .onChange(of: ambientAudio) { _, _ in ambientUpdate() }
-        .onChange(of: histIndex) { _, _ in
-            ambientUpdate()
-            maybePaintEventCut()
-            maybeAutoMemory()
-        }
-        .onChange(of: typingHub.finishTick) { _, _ in
-            markCurrentPageRead()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            if ambientAudio { ambientUpdate() }
-            maybePaintEventCut()
-            maybeAutoMemory()
-        }
-        .onDisappear {
-            // The PC soundscape only plays in-game: silence it when the story screen closes.
-            ambientUpdate(forceOff: true)
-            streamReveal.reset()
-        }
-        .onChange(of: beatStamp) { _, stamp in
-            pendingTyped = nil
-            quickExpanded = false
-            if runner.streamingActive {
-                // The streamed beat is already on screen: retarget the reveal to the final
-                // normalised text (continuity from the already-shown count), stay on its last
-                // page, and defer new-beat side effects until typing settles. If the reader
-                // stepped back to an earlier beat while it was typing, keep them there.
-                streamedStamp = stamp
-                if histIndex == nil { bubblePage = 999 }
-                syncStreamReveal()
-                return
-            }
-            // A new/undone live beat always returns the reader to "Latest" in normal mode.
-            if histIndex != nil { histIndex = nil }
-            streamedStamp = 0
-            bubblePage = 0
-            announceScene(stamp)
-            ambientUpdate()
-            maybePaintEventCut()
-            maybeAutoMemory()
-        }
-        .onChange(of: player.error) { _, err in
-            // A failed send restores the typed line so it doesn't have to be retyped.
-            if err != nil, let t = pendingTyped, actionText.isEmpty { actionText = t }
-            pendingTyped = nil
-            // A failed/empty streamed reply never installs a final beat: drop the frozen
-            // partial stream so the screen returns to the real last beat instead of sticking
-            // in a half-typed state.
-            if err != nil, runner.streamingActive, !runner.generating, !player.busy, !streamFinalReady {
-                runner.cancelStream()
-                streamBaseStory = nil
-                streamedStamp = 0
-                streamReveal.reset()
-            }
-        }
-        .onChange(of: showPhone) { _, _ in
-            // Mark seen on open AND close: a text that arrives while the sheet is open was already read.
-            markPhoneSeen()
-        }
-        .sheet(isPresented: $showBacklog) { BacklogView(player: player).noImplicitAnimations().glassSheet() }
-        .sheet(isPresented: $showPhone) { PhoneView(player: player, runner: runner).noImplicitAnimations().glassSheet() }
-        .sheet(isPresented: $showSaves) { SavesView(player: player).noImplicitAnimations().glassSheet() }
-        .sheet(isPresented: $showSettings) { StorySettingsView(player: player, runner: runner, inStory: $inStory).noImplicitAnimations().glassSheet() }
-        .sheet(isPresented: $showScene) { SceneSettingsView(player: player, library: library).noImplicitAnimations().glassSheet() }
-        .sheet(isPresented: $showMenu) { gameMenu.noImplicitAnimations().glassSheet() }
-        .sheet(isPresented: $showGallery) { GallerySheetView(player: player).noImplicitAnimations().glassSheet() }
-        .sheet(isPresented: $showSheet) { CharacterSheetView(player: player, library: library).noImplicitAnimations().glassSheet() }
-        .sheet(isPresented: $showTimeline) { TimelineSheetView(player: player).noImplicitAnimations().glassSheet() }
-        .fullScreenCover(item: $lightbox) { item in
-            CutLightboxView(item: item).noImplicitAnimations()
-        }
     }
 
     // MARK: Backdrop
@@ -1212,6 +1229,7 @@ struct StoryScreenView: View {
                 beatActionsRow
                     .offset(y: -28)
             }
+            .background(TypingFinishWatcher(hub: typingHub) { markCurrentPageRead() })
             if live && hasPending && !player.busy {
                 dicePanel
                 .padding(.top, 2)
@@ -3507,6 +3525,17 @@ func richInline(_ raw: String) -> AttributedString {
     return out
 }
 
+/// Invisible lifecycle watcher: calls `onFinish` whenever a page's typewriter completes.
+struct TypingFinishWatcher: View {
+    @ObservedObject var hub: StoryTypingHub
+    let onFinish: () -> Void
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onChange(of: hub.finishTick) { _, _ in onFinish() }
+    }
+}
+
 /// Coordinates the single active bubble typewriter: lets the bubble arrows skip the current
 /// animation, and tells StoryScreenView when a page finished typing so it can be marked read.
 @MainActor
@@ -3564,6 +3593,11 @@ struct RevealText: View {
         let end = a.characters.index(a.startIndex, offsetBy: n)
         return AttributedString(a[..<end])
     }
+    private var taskKey: String { revealKey + "\u{1F}" + text + "\u{1F}" + speed }
+    private var totalChars: Int { full.characters.count }
+    private func skipToEnd() {
+        if shown < totalChars { shown = totalChars }
+    }
     @ViewBuilder
     var body: some View {
         let f = full
@@ -3577,11 +3611,8 @@ struct RevealText: View {
                 Text(f).opacity(0).accessibilityHidden(true)
                 Text(visible(f, shown))
             }
-            .task(id: revealKey + "\u{1F}" + text + "\u{1F}" + speed) { await runTypewriter(f) }
-            .onChange(of: typingHub.skipTick) { _, _ in
-                let total = f.characters.count
-                if shown < total { shown = total }
-            }
+            .task(id: taskKey) { await runTypewriter(f) }
+            .onChange(of: typingHub.skipTick) { _, _ in skipToEnd() }
         }
     }
     @MainActor
@@ -3732,6 +3763,13 @@ struct RevealAttributedText: View {
         let end = a.characters.index(a.startIndex, offsetBy: n)
         return AttributedString(a[..<end])
     }
+    private var taskKey: String {
+        revealKey + "\u{1F}" + speed + "\u{1F}" + String(text.characters.count) + "|" + String(text.runs.count)
+    }
+    private var totalChars: Int { text.characters.count }
+    private func skipToEnd() {
+        if shown < totalChars { shown = totalChars }
+    }
     @ViewBuilder
     var body: some View {
         let f = text
@@ -3745,13 +3783,8 @@ struct RevealAttributedText: View {
                 Text(visible(f, shown))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .task(id: revealKey + "\u{1F}" + speed + "\u{1F}" + String(text.characters.count) + "|" + String(text.runs.count)) {
-                await runTypewriter(f)
-            }
-            .onChange(of: typingHub.skipTick) { _, _ in
-                let total = f.characters.count
-                if shown < total { shown = total }
-            }
+            .task(id: taskKey) { await runTypewriter(f) }
+            .onChange(of: typingHub.skipTick) { _, _ in skipToEnd() }
         }
     }
     @MainActor

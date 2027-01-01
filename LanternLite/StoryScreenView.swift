@@ -1330,7 +1330,8 @@ struct StoryScreenView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             // Fixed bubble height so every beat uses the same decent-size box (never full-screen,
             // never tiny); the extra room above the page arrows keeps them pinned to the bottom.
-            .frame(height: bubbleHeight(pages: pages, page: page), alignment: .topLeading)
+            // Natural height: the bubble hugs its text and arrows with no dead space below.
+            .fixedSize(horizontal: false, vertical: true)
             .clipped()
             // Empty area of the fixed-height bubble is tappable too (text has its own gesture).
             .background(Color.clear.contentShape(Rectangle()).onTapGesture {
@@ -1393,20 +1394,7 @@ struct StoryScreenView: View {
         guard !t.isEmpty else { return 0 }
         return ceil(Double(t.count) / bubbleCharsPerLine)
     }
-    /// Bubble grows with its text (up to ~10 lines) so a normal beat is one comfortably sized bubble.
-    private func bubbleHeight(pages: [(say: String?, narration: String?, dialogue: String?)], page: Int) -> CGFloat {
-        let minH = 135 + bodyPoint * 4.5
-        let cap = 135 + bodyPoint * 11.5
-        guard page >= 0, page < pages.count else { return minH }
-        let p = pages[page]
-        let say = storyString(p.say)
-        let narr = storyString(p.narration)
-        let dial = storyString(p.dialogue)
-        let lines = estTextLines(say) + estTextLines(narr) + estTextLines(dial)
-        var needed = 92 + bodyPoint * 1.44 * max(5, lines)
-        if !say.isEmpty && (!narr.isEmpty || !dial.isEmpty) { needed += 12 }
-        return min(cap, max(minH, needed))
-    }
+
 
     @ViewBuilder
     private func bubblePageView(_ page: Int, pages: [(say: String?, narration: String?, dialogue: String?)],

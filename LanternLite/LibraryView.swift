@@ -1,15 +1,13 @@
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 /// Clear the remembered custom-story draft (used after a story is created or when discarded).
+/// Removes both the Story Studio draft and any legacy `lantern.draft.*` keys.
 func clearNewStoryDraft() {
-    let keys = ["title", "desc", "tone", "style", "playerName", "playerPronouns", "playerSeeded",
-                "playerRole", "charName", "charRole", "charLook",
-                "setting", "opening", "dice", "phone", "status", "cover", "bg", "char",
-                "rpPov", "rpTense", "rpLength", "rpEmphasis", "rpPacing", "rpDifficulty", "rpGenre", "rpVoice"]
-    for key in keys { UserDefaults.standard.removeObject(forKey: "lantern.draft." + key) }
-    UserDefaults.standard.removeObject(forKey: "lantern.draft.studio")
+    let ud = UserDefaults.standard
+    for key in ud.dictionaryRepresentation().keys where key.hasPrefix("lantern.draft.") {
+        ud.removeObject(forKey: key)
+    }
 }
 
 /// Start screen — port of the PC site: hero, status pills, search, purple accordion panels
@@ -52,8 +50,6 @@ struct LibraryView: View {
     @State private var passcode = ""
     @State private var search = ""
     @State private var savedSearch = ""
-    @State private var showImporter = false
-    @State private var importMsg = ""
     @State private var showSyncCard = false
     @State private var ollamaModels: [String] = []
     @State private var comfyReady = false
@@ -62,10 +58,6 @@ struct LibraryView: View {
     @State private var findingPC = false
     @State private var discoverMsg = ""
     @State private var discoveryCandidates: [String] = []
-    @State private var exportBusyKey = ""
-    @State private var exportMsg = ""
-    @State private var exportedFile: ExportedFile?
-    @State private var importBusy = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var createEditorOpen = false
     @State private var showDiscardDraft = false
@@ -144,12 +136,6 @@ struct LibraryView: View {
                 pendingDelete = nil
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
-        }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json, .zip]) { result in
-            importPicked(result)
-        }
-        .sheet(item: $exportedFile) { file in
-            ExportShareSheet(file: file)
         }
         .onAppear {
             tab = .choose
@@ -381,7 +367,6 @@ struct LibraryView: View {
                             "Continue or manage stories you\u{2019}ve started \u{2014} \(library.stories.count) saved")
                 savedSearchBar
                 savedListContent
-                importRow.id("sec-import")
                 if !library.hasSyncCredentials {
                     syncToggle.id("sec-sync")
                     if showSyncCard || library.syncNeedsRepair { syncCard }
@@ -413,11 +398,13 @@ struct LibraryView: View {
         for k in ["cover", "bg", "char"] {
             if !(ud.string(forKey: "lantern.draft." + k) ?? "").isEmpty { return true }
         }
-        let draftName = (ud.string(forKey: "lantern.draft.playerName") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let profileName = (ud.string(forKey: "lantern.playerName") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let draftPronouns = ud.string(forKey: "lantern.draft.playerPronouns") ?? ""
         let profilePronouns = ud.string(forKey: "lantern.pronouns") ?? ""
-        if draftName != profileName || draftPronouns != profilePronouns { return true }
+        // Only treat a missing key as empty, never as a difference from the profile (otherwise a
+        // cleared draft compares "" != profile name and can never be deleted).
+        if let n = ud.string(forKey: "lantern.draft.playerName")?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !n.isEmpty, n != profileName { return true }
+        if let p = ud.string(forKey: "lantern.draft.playerPronouns"), !p.isEmpty, p != profilePronouns { return true }
         if ud.object(forKey: "lantern.draft.dice") != nil, !ud.bool(forKey: "lantern.draft.dice") { return true }
         if ud.bool(forKey: "lantern.draft.phone") || ud.bool(forKey: "lantern.draft.status") { return true }
         return false
@@ -573,10 +560,6 @@ struct LibraryView: View {
             }
             ForEach(sq.isEmpty ? Array(filteredStories.dropFirst()) : filteredStories) { s in
                 storyRow(s)
-            }
-            if !exportMsg.isEmpty {
-                Text(exportMsg).font(.caption).foregroundStyle(.white.opacity(0.68))
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if sq.isEmpty && !library.stories.isEmpty {
                 Button(role: .destructive) {
@@ -915,7 +898,6 @@ struct LibraryView: View {
     }
 
     private func storyRow(_ s: StorySummary) -> some View {
-        let fileURL = LibraryStore.storiesDir.appendingPathComponent(s.id + ".json")
         let tint = Color(hex: s.accent ?? "", fallback: accent)
         return HStack(spacing: 10) {
             Button {
@@ -937,31 +919,6 @@ struct LibraryView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("saved-row-\(s.id)")
-            ShareLink(item: fileURL) {
-                Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.white.opacity(0.8))
-                    .staticGlassCircle(size: 32, tintOpacity: 0.3)
-            }
-            .accessibilityLabel("Export story JSON")
-            Menu {
-                Button {
-                    exportStory(s, format: "html")
-                } label: {
-                    Label("Export HTML reading copy", systemImage: "doc.richtext")
-                }
-                Button {
-                    exportStory(s, format: "pack")
-                } label: {
-                    Label("Export story pack (.zip)", systemImage: "shippingbox")
-                }
-            } label: {
-                if exportBusyKey.hasPrefix(s.id + ":") {
-                    ProgressView().controlSize(.small).frame(width: 32, height: 32)
-                } else {
-                    Image(systemName: "ellipsis").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
-                        .staticGlassCircle(size: 32, tintOpacity: 0.3)
-                }
-            }
-            .accessibilityLabel("Export story")
             Button {
                 pendingDelete = s
             } label: {
@@ -1013,90 +970,7 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: Import / sync
-
-    private var importRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button {
-                showImporter = true
-            } label: {
-                HStack(spacing: 6) {
-                    if importBusy {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "square.and.arrow.down").font(.footnote)
-                    }
-                    Text(importBusy ? "Importing story pack\u{2026}" : "Import story (JSON or .zip pack)").font(.footnote.weight(.medium))
-                }
-                .foregroundStyle(.white.opacity(0.88))
-                .padding(.horizontal, 13).padding(.vertical, 8)
-                .staticGlassCapsule(tintOpacity: 0.3, border: Color.white.opacity(0.18),
-                              shadowOpacity: 0.16, shadowRadius: 8, shadowY: 3)
-            }
-            .buttonStyle(PressableButtonStyle())
-            .disabled(importBusy)
-            .accessibilityIdentifier("import-json")
-            if !importMsg.isEmpty {
-                Text(importMsg).font(.caption).foregroundStyle(.white.opacity(0.68))
-            }
-        }
-    }
-
-    private func importPicked(_ result: Result<URL, Error>) {
-        switch result {
-        case .failure(let e):
-            importMsg = "Import failed: \(e.localizedDescription)"
-        case .success(let url):
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else {
-                importMsg = "Couldn't read that file."
-                return
-            }
-            // ZIP magic "PK" (or a .zip extension) = story pack: unpacked and imported by the PC,
-            // which already owns the media folders and the story library.
-            let isZip = (data.count >= 2 && data[data.startIndex] == 0x50 && data[data.startIndex + 1] == 0x4B)
-                || url.pathExtension.lowercased() == "zip"
-            if isZip {
-                guard !importBusy else { return }
-                importBusy = true
-                importMsg = "Importing story pack on your PC\u{2026}"
-                Task {
-                    let r = await library.importStoryPack(data)
-                    importBusy = false
-                    importMsg = r.message
-                }
-                return
-            }
-            guard let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let id = d["id"] as? String, !id.isEmpty,
-                  (d["system_prompt"] as? String)?.isEmpty == false else {
-                importMsg = "That file isn't a Lantern story JSON or story pack."
-                return
-            }
-            // Only a safe filename-like id, and never silently overwrite an existing saved story.
-            let safe = id.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
-            guard safe == id, safe.count <= 64 else {
-                importMsg = "That story has an unusable id."
-                return
-            }
-            let dest = LibraryStore.storiesDir.appendingPathComponent(safe + ".json")
-            guard !FileManager.default.fileExists(atPath: dest.path) else {
-                importMsg = "A story with this id already exists on this phone \u{2014} delete it first to re-import."
-                return
-            }
-            do {
-                var storyToWrite = d
-                library.avoidImportedPresetCollision(&storyToWrite, id: safe)
-                let outgoing = try JSONSerialization.data(withJSONObject: storyToWrite, options: [.prettyPrinted])
-                try outgoing.write(to: dest, options: .atomic)
-                library.reload()
-                importMsg = "Imported \u{201C}\(storyString(d["title"]))\u{201D}."
-            } catch {
-                importMsg = "Import failed: \(error.localizedDescription)"
-            }
-        }
-    }
+    // MARK: Sync
 
     private var syncToggle: some View {
         Button {
@@ -1233,77 +1107,4 @@ struct LibraryView: View {
         }
     }
 
-    /// Ask the PC for an HTML reading copy or a `.lanternpack.zip`, save it to a temp file and
-    /// present a ShareLink sheet for it.
-    private func exportStory(_ s: StorySummary, format: String) {
-        guard exportBusyKey.isEmpty else { return }
-        exportBusyKey = s.id + ":" + format
-        exportMsg = format == "html" ? "Preparing a self-contained reading copy\u{2026}" : "Packing story, images and gallery\u{2026}"
-        Task {
-            do {
-                let data = try await library.exportStory(id: s.id, format: format)
-                guard !data.isEmpty else {
-                    exportBusyKey = ""
-                    exportMsg = "Export failed: your PC sent an empty file."
-                    return
-                }
-                let isHTML = format == "html"
-                let ext = isHTML ? "html" : "lanternpack.zip"
-                let cleaned = s.title.lowercased().map { ($0.isLetter || $0.isNumber) ? $0 : "-" }
-                let slug = String(cleaned).split(separator: "-").joined(separator: "-")
-                let base = slug.isEmpty ? "story" : String(slug.prefix(40))
-                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lantern-exports", isDirectory: true)
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let url = dir.appendingPathComponent(base + "." + ext)
-                try data.write(to: url, options: .atomic)
-                exportBusyKey = ""
-                exportMsg = ""
-                exportedFile = ExportedFile(url: url,
-                                            title: isHTML ? "HTML reading copy \u{2014} \(s.title)" : "Story pack \u{2014} \(s.title)")
-            } catch {
-                exportBusyKey = ""
-                exportMsg = "Export failed: \(error.localizedDescription)"
-            }
-        }
-    }
-}
-
-/// A prepared export file waiting to be shared from the export sheet.
-private struct ExportedFile: Identifiable {
-    let id = UUID()
-    let url: URL
-    let title: String
-}
-
-/// Small sheet showing a ShareLink for the exported HTML / story pack file.
-private struct ExportShareSheet: View {
-    let file: ExportedFile
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 14) {
-                Image(systemName: file.url.pathExtension.lowercased() == "html" ? "doc.richtext" : "shippingbox")
-                    .font(.system(size: 42, weight: .semibold))
-                    .foregroundStyle(lanternAccent)
-                Text(file.title).font(.headline).multilineTextAlignment(.center)
-                Text(file.url.lastPathComponent).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
-                ShareLink(item: file.url) {
-                    Label("Share export", systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity).padding(.vertical, 10)
-                }
-                .buttonStyle(.borderedProminent).tint(lanternAccent).foregroundStyle(.white)
-                Spacer(minLength: 0)
-            }
-            .padding(24)
-            .navigationTitle("Export ready")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-        }
-        .presentationDetents([.medium])
-    }
 }

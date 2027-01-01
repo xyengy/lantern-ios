@@ -4348,10 +4348,6 @@ struct StorySettingsView: View {
     @State private var status = false
     @State private var assist = false
     @State private var loaded = false
-    @State private var exportBusy = ""
-    @State private var exportNote = ""
-    @State private var exportError = ""
-    @State private var exportURL: URL?
 
     var body: some View {
         NavigationStack {
@@ -4395,34 +4391,6 @@ struct StorySettingsView: View {
                         }
                         section("INPUT") {
                             toggleRow("AI input assist (model rephrases your typed line)", isOn: $assist)
-                        }
-                        section("EXPORT") {
-                            exportButton("Export reading copy (.html)", icon: "doc.richtext", fmt: "html")
-                            exportButton("Export story pack (.zip)", icon: "shippingbox", fmt: "pack")
-                            if let exportURL {
-                                ShareLink(item: exportURL) {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "square.and.arrow.up").font(.footnote.weight(.semibold))
-                                        Text("Share \(exportURL.lastPathComponent)").font(.footnote.weight(.semibold)).lineLimit(1)
-                                    }
-                                    .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
-                                    .frame(maxWidth: .infinity).padding(.vertical, 10)
-                                    .background(Capsule().fill(lanternAccent))
-                                }
-                                .buttonStyle(PressableButtonStyle())
-                                .accessibilityIdentifier("export-share")
-                            }
-                            if !exportNote.isEmpty {
-                                Text(exportNote).font(.caption).foregroundStyle(.white.opacity(0.7))
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            if !exportError.isEmpty {
-                                Text(exportError).font(.caption).foregroundStyle(lanternRed)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Text("Exports are built on your PC (story, images and gallery) and saved with the share sheet.")
-                                .font(.caption2).foregroundStyle(.white.opacity(0.45))
-                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Button {
                             player.setInputAssist(assist)
@@ -4488,56 +4456,6 @@ struct StorySettingsView: View {
             Text(label).font(.footnote).foregroundStyle(.white.opacity(0.85))
         }
         .tint(lanternAccent)
-    }
-
-    private func exportButton(_ label: String, icon: String, fmt: String) -> some View {
-        Button {
-            exportStory(fmt)
-        } label: {
-            HStack(spacing: 6) {
-                if exportBusy == fmt {
-                    ProgressView().controlSize(.mini).tint(lanternAccent)
-                } else {
-                    Image(systemName: icon).font(.footnote)
-                }
-                Text(exportBusy == fmt ? "Preparing\u{2026}" : label).font(.footnote.weight(.semibold))
-            }
-            .foregroundStyle(lanternAccent)
-            .frame(maxWidth: .infinity).padding(.vertical, 10)
-            .background(Capsule().fill(lanternAccent.opacity(0.14)))
-            .overlay(Capsule().strokeBorder(lanternAccent.opacity(0.3), lineWidth: 1))
-        }
-        .buttonStyle(PressableButtonStyle())
-        .disabled(!exportBusy.isEmpty || player.busy)
-        .opacity((!exportBusy.isEmpty || player.busy) ? 0.55 : 1)
-        .accessibilityIdentifier("export-\(fmt)")
-    }
-
-    /// Download /api/story/export from the PC with the session cookie and offer it via ShareLink.
-    private func exportStory(_ fmt: String) {
-        guard exportBusy.isEmpty else { return }
-        exportError = ""
-        exportNote = ""
-        guard ImageStore.shared.canPaint else {
-            exportError = "Connect to your PC first (Sync from PC on the start screen) so Lantern can export."
-            return
-        }
-        let sid = player.storyID
-        guard !sid.isEmpty else { exportError = "Open a story first."; return }
-        exportURL = nil
-        exportBusy = fmt
-        let enc = sid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? sid
-        let path = "api/story/export?id=\(enc)&format=\(fmt)"
-        Task {
-            let url = await ImageStore.shared.pcDownload(path: path)
-            exportBusy = ""
-            if let url {
-                exportURL = url
-                exportNote = fmt == "html" ? "Reading copy ready \u{2014} tap Share to keep or send it." : "Story pack ready \u{2014} tap Share to keep or send it."
-            } else {
-                exportError = "The PC couldn't export this story. Phone-only stories need to sync to your PC first."
-            }
-        }
     }
 }
 

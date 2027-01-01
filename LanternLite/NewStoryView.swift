@@ -210,7 +210,6 @@ struct NewStoryView: View {
             }
         }
         .padding(.horizontal, 8)
-        .background(Color.white.opacity(0.025))
     }
 
     @ViewBuilder
@@ -320,7 +319,7 @@ struct StudioChipsView: View {
 
     var body: some View {
         let c = studio.checklist()
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 98), spacing: 5, alignment: .leading)], alignment: .leading, spacing: 5) {
+        StudioFlowLayout(spacing: 6, lineSpacing: 6) {
             ForEach(items, id: \.key) { item in
                 let ok = c[item.key] ?? false
                 Button {
@@ -332,17 +331,56 @@ struct StudioChipsView: View {
                         Text(item.label)
                             .font(.system(size: 10.5, weight: .semibold))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
                     }
                     .foregroundStyle(ok ? Color(red: 0.56, green: 0.93, blue: 0.72) : Color(red: 1.0, green: 0.56, blue: 0.56))
-                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .padding(.horizontal, 9).padding(.vertical, 5.5)
                     .background(Capsule().fill((ok ? Color.green : Color.red).opacity(0.13)))
                     .overlay(Capsule().strokeBorder((ok ? Color.green : Color.red).opacity(0.22), lineWidth: 1))
+                    .fixedSize()
                 }
                 .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Left-aligned wrapping flow for the checklist pills: natural pill widths, even gaps, no grid truncation.
+struct StudioFlowLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: min(widest, maxWidth == .infinity ? widest : maxWidth), height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let maxWidth = bounds.width
+        var x: CGFloat = bounds.minX, y: CGFloat = bounds.minY, rowHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.minX + maxWidth {
+                x = bounds.minX
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }
 

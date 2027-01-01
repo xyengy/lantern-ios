@@ -46,27 +46,27 @@ struct StudioChoice: Codable, Equatable {
 }
 
 struct StudioPlaySettings: Codable, Equatable {
-    var shareLan: Bool = true
+    var shareLan: Bool = false
     var inputMode: String = ""
-    var inputAssist: Bool = true
-    var diceEvent: Bool = true
+    var inputAssist: Bool = false
+    var diceEvent: Bool = false
     var messages: Bool = false
     var ending: Bool = false
     var dreams: Bool = false
     var diary: Bool = false
     var tierList: Bool = false
-    var relationships: Bool = true
+    var relationships: Bool = false
     var liveChat: Bool = false
     var socialFeed: Bool = false
     var stickers: Bool = false
-    var eventCuts: Bool = true
+    var eventCuts: Bool = false
     var phonePeek: Bool = false
     var anonymousBoard: Bool = false
     var statusWindow: Bool = false
-    var calendarTime: Bool = true
+    var calendarTime: Bool = false
     var quests: Bool = false
     var timedResponses: Bool = false
-    var suddenEvents: Bool = true
+    var suddenEvents: Bool = false
     var characterDisplay: String = ""
     var characterSize: Int = 50
 }

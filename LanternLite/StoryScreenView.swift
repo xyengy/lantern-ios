@@ -1528,15 +1528,7 @@ struct StoryScreenView: View {
             // Zeta-style bubble: name tab sits above this bubble; inside is one flowing text block
             // where the dim italic action/narration and the bold white spoken dialogue live together.
             if hasNarration || hasDialogue {
-                let ak = "\(narration ?? "")\u{1}\(dialogue ?? "")"
-                let attr: AttributedString
-                if textCache.attrKey == ak { attr = textCache.attrVal }
-                else {
-                    attr = beatSpeechAttributed(narration: narration, dialogue: dialogue)
-                    textCache.attrKey = ak
-                    textCache.attrVal = attr
-                }
-                RevealAttributedText(text: attr, speed: speed)
+                RevealAttributedText(text: cachedSpeechAttributed(narration, dialogue), speed: speed)
                     .font(dialogueFont)
                     .lineSpacing(4)
                     .lineLimit(6)
@@ -1562,6 +1554,15 @@ struct StoryScreenView: View {
                 .foregroundStyle(accent)
             }
         }
+    }
+
+    private func cachedSpeechAttributed(_ narration: String?, _ dialogue: String?) -> AttributedString {
+        let ak = "\(narration ?? "")\u{1}\(dialogue ?? "")"
+        if textCache.attrKey == ak { return textCache.attrVal }
+        let attr = beatSpeechAttributed(narration: narration, dialogue: dialogue)
+        textCache.attrKey = ak
+        textCache.attrVal = attr
+        return attr
     }
 
     /// Narration paragraph (5-line clamp; overflow pages through the bubble arrows).
@@ -3419,7 +3420,7 @@ struct RevealText: View {
     }
     @ViewBuilder
     var body: some View {
-        let f = text
+        let f = full
         if speed == "instant" {
             // Streaming / instant beats show the full text directly: one Text layout, no hidden
             // reserve copy and no per-update task restart (much lighter while the AI is typing).

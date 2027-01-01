@@ -1290,10 +1290,12 @@ struct StoryScreenView: View {
     }
 
     /// Character sprite with the narration-only dim applied as an animatable modifier.
+    /// Opacity-based so the WHOLE sprite dims evenly over the backdrop; `.brightness(-)` only
+    /// crushed the shadows/dark cloth to black while leaving highlights almost unchanged.
     private var narrationDimmedStage: some View {
         characterStage
-            .brightness(noSpeakerDim ? -0.10 : 0)
-            .saturation(noSpeakerDim ? 0.92 : 1)
+            .opacity(noSpeakerDim ? 0.88 : 1)
+            .saturation(noSpeakerDim ? 0.94 : 1)
             .modifier(StagePresenceModifier(hidden: playerLineOnScreen))
     }
 
@@ -1354,46 +1356,45 @@ struct StoryScreenView: View {
                         // Tap = forward only (never backwards); the arrows handle both ways.
                         handleBubbleTap(page: page, pageCount: pageCount)
                     })
-                if canPrev || canNext {
-                    Spacer(minLength: 0)
-                    // Apple Music-style solid rounded play triangles: dimmed gray, hidden at the
-                    // ends (no previous/next beat), optically centred, 56x44 touch target.
+                Spacer(minLength: 0)
+                // Apple Music-style solid rounded play triangles: always present; grayed out
+                    // (and disabled) when there is no previous/next page or beat, optically centred,
+                    // 56x44 touch target.
                     HStack(spacing: 0) {
-                        if canPrev {
-                            Button {
-                                if page > 0 { withoutAnimation { bubblePage = page - 1 } }
-                                else { stepHistory(-1, landingLastPage: true) }
-                            } label: {
-                                PlayTriangleGlyph(pointingRight: false)
-                                    .offset(x: -1)
-                                    .frame(width: 56, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(BrightPressButtonStyle())
-                            .accessibilityLabel(page > 0 ? "Previous bubble" : "Previous beat")
-                            .accessibilityIdentifier("bubble-prev")
+                        Button {
+                            if page > 0 { withoutAnimation { bubblePage = page - 1 } }
+                            else { stepHistory(-1, landingLastPage: true) }
+                        } label: {
+                            PlayTriangleGlyph(pointingRight: false)
+                                .opacity(canPrev ? 1 : 0.38)
+                                .offset(x: -1)
+                                .frame(width: 56, height: 44)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(BrightPressButtonStyle())
+                        .disabled(!canPrev)
+                        .accessibilityLabel(page > 0 ? "Previous bubble" : "Previous beat")
+                        .accessibilityIdentifier("bubble-prev")
                         Spacer(minLength: 0)
-                        if canNext {
-                            Button {
-                                if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
-                                else { stepHistory(1) }
-                            } label: {
-                                PlayTriangleGlyph(pointingRight: true)
-                                    .offset(x: 1)
-                                    .frame(width: 56, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(BrightPressButtonStyle())
-                            .accessibilityLabel("Next bubble")
-                            .accessibilityIdentifier("bubble-next")
+                        Button {
+                            if page < pageCount - 1 { withoutAnimation { bubblePage = page + 1 } }
+                            else { stepHistory(1) }
+                        } label: {
+                            PlayTriangleGlyph(pointingRight: true)
+                                .opacity(canNext ? 1 : 0.38)
+                                .offset(x: 1)
+                                .frame(width: 56, height: 44)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(BrightPressButtonStyle())
+                        .disabled(!canNext)
+                        .accessibilityLabel("Next bubble")
+                        .accessibilityIdentifier("bubble-next")
                     }
-                    .padding(.top, 0)
-                    .padding(.bottom, 7)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, -7)
-                }
+                .padding(.top, 0)
+                .padding(.bottom, 7)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, -7)
             }
             .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 8)
             .frame(maxWidth: .infinity, alignment: .leading)

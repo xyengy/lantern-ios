@@ -354,24 +354,30 @@ struct AppearRiseModifier: ViewModifier {
     }
 }
 
-/// Instant press feedback for the bubble pager arrows: no scale/animation at all that could
-/// make the bubble resize or pager reposition animate after a tap — just a small glassy circle
-/// bubble behind the pressed arrow and a slight brighten.
+/// Press feedback for the bubble pager arrows: a bigger glassy circle pops in behind the
+/// pressed arrow with a bouncy spring (overshoot) and fades/shrinks quickly on release, while
+/// the arrow itself lifts slightly and brightens. No layout animation, so the bubble never resizes.
 struct BrightPressButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .scaleEffect(configuration.isPressed ? 1.08 : 1)
+            .brightness(configuration.isPressed ? 0.12 : 0)
+            .animation(.spring(response: 0.28, dampingFraction: 0.62), value: configuration.isPressed)
             .background(
                 Circle()
-                    .fill(Color.white.opacity(configuration.isPressed ? 0.14 : 0))
-                    .frame(width: 38, height: 38)
+                    .fill(Color.white.opacity(configuration.isPressed ? 0.16 : 0))
+                    .frame(width: 52, height: 52)
                     .overlay(
-                        Circle().strokeBorder(Color.white.opacity(configuration.isPressed ? 0.16 : 0),
-                                               lineWidth: 1)
+                        Circle().strokeBorder(Color.white.opacity(configuration.isPressed ? 0.20 : 0),
+                                               lineWidth: 1.2)
                     )
-                    .scaleEffect(configuration.isPressed ? 1 : 0.82)
+                    .scaleEffect(configuration.isPressed ? 1 : 0.45)
+                    .opacity(configuration.isPressed ? 1 : 0)
+                    .animation(configuration.isPressed
+                               ? .spring(response: 0.30, dampingFraction: 0.55)
+                               : .easeOut(duration: 0.20),
+                               value: configuration.isPressed)
             )
-            .brightness(configuration.isPressed ? 0.12 : 0)
-            .animation(.easeInOut(duration: 0.30), value: configuration.isPressed)
     }
 }
 

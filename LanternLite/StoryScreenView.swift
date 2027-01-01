@@ -87,8 +87,6 @@ struct StoryScreenView: View {
     @State private var showTimeline = false
     @State private var showMusic = false
     @State private var showEpisode = false
-    @State private var ideaChips: [String] = []
-    @State private var ideasBusy = false
     @State private var outfitRequests: Set<String> = []
     @State private var cutInflight: Set<String> = []
     @State private var memoryBusy = false
@@ -939,8 +937,6 @@ struct StoryScreenView: View {
                 streamBaseStory = nil
                 streamReveal.reset()
                 bubblePage = 0
-                ideaChips = []
-                ideasBusy = false
                 music.stop()
                 music.sync(story: player.story, force: true)
                 loadPhoneSeen()
@@ -997,7 +993,6 @@ struct StoryScreenView: View {
                 textCache.resetStreamChunks()
                 // Keep following the tail if the final beat lands while the stream is still draining.
                 bubblePage = runner.streamingActive ? 999 : 0
-                ideaChips = []
                 quickExpanded = false
                 maybePaintEventCut()
                 maybeAutoMemory()
@@ -1044,7 +1039,6 @@ struct StoryScreenView: View {
                 if histIndex != nil { histIndex = nil }
                 streamedStamp = 0
                 bubblePage = 0
-                ideaChips = []
                 music.sync(story: player.story)
                 announceScene(stamp)
                 ambientUpdate()
@@ -2241,9 +2235,9 @@ struct StoryScreenView: View {
             EmptyView()
         } else {
             VStack(spacing: 8) {
-                let rowChoices: [String] = showChoices ? choices : []
-                if !hasPending, !busyNow, player.beat != nil, (!rowChoices.isEmpty || !ideaChips.isEmpty) {
-                    ideasRow(rowChoices)
+                if showChoices, !hasPending, !busyNow, !choices.isEmpty, let beat = player.beat,
+                   beat["choices"] is [String] {
+                    ideasRow(choices)
                 }
                 composerRow
             }
@@ -2290,29 +2284,6 @@ struct StoryScreenView: View {
                 .buttonStyle(PressableButtonStyle(scale: 0.94))
                 .accessibilityLabel("Wrap in asterisks")
                 .accessibilityIdentifier("story-italic")
-                // Zeta-style Ideas: ask the local model (or the PC) for 3 quick next actions.
-                Button {
-                    fetchIdeas()
-                } label: {
-                    Group {
-                        if ideasBusy {
-                            ProgressView().controlSize(.mini).tint(accent)
-                        } else {
-                            Image(systemName: "lightbulb")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.82))
-                        }
-                    }
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color.white.opacity(0.06)))
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-                    .contentShape(Circle())
-                }
-                .buttonStyle(PressableButtonStyle(scale: 0.94))
-                .disabled(ideasBusy || busyNow || hasPending)
-                .opacity((ideasBusy || busyNow || hasPending) ? 0.5 : 1)
-                .accessibilityLabel("Suggest ideas")
-                .accessibilityIdentifier("story-ideas")
                 // One send/continue button that never changes shape when you type: the same
                 // big play circle sends typed text, or continues the story when the field is empty.
                 let empty = trimmedInput.isEmpty
@@ -2434,16 +2405,15 @@ struct StoryScreenView: View {
 
     /// PC "ideas": tappable suggestions from the beat's choices that fill the input for editing.
     private func ideasRow(_ choices: [String]) -> some View {
-        let shown = ideaChips.isEmpty ? Array(choices.prefix(4)) : Array(ideaChips.prefix(4))
-        return ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Image(systemName: "sparkles").font(.caption2).foregroundStyle(accent.opacity(0.9))
-                ForEach(Array(shown.enumerated()), id: \.offset) { item in
+                Image(systemName: "lightbulb").font(.caption2).foregroundStyle(accent.opacity(0.9))
+                ForEach(Array(choices.prefix(4).enumerated()), id: \.offset) { item in
                     Button {
                         actionText = String(item.element.prefix(300))
                         inputFocused = true
                     } label: {
-                        Text("\u{2726} " + item.element).font(.caption.weight(.medium))
+                        Text(item.element).font(.caption.weight(.medium))
                             .foregroundStyle(.white.opacity(0.85)).lineLimit(1)
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09),
@@ -2456,39 +2426,6 @@ struct StoryScreenView: View {
         }
         .scrollClipDisabled()
         .padding(.horizontal, 4)
-    }
-
-    /// Fetch 3 quick next-action ideas: PC `/api/game/suggest` when reachable, otherwise the
-    /// loaded on-device model. Never changes the story; chips fill the composer when tapped.
-    private func fetchIdeas() {
-        guard !ideasBusy, !busyNow, player.beat != nil else { return }
-        ideasBusy = true
-        let hint = String(actionText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
-        let sid = player.storyID
-        let snapshot = player.story
-        let usePC = ImageStore.shared.canPaint
-        Task { @MainActor in
-            var list: [String] = []
-            if usePC, !sid.isEmpty {
-                _ = await library.pushStoryNow(snapshot)
-                if let r = try? await ImageStore.shared.pcPost("api/game/suggest",
-                                                               ["story_id": sid, "action": hint], timeout: 100) {
-                    list = StoryLogic.sanitizeSuggestions(r["suggestions"])
-                }
-            }
-            if list.isEmpty, !Task.isCancelled {
-                let msgs = StoryLogic.ideaMessages(snapshot, hint: hint)
-                let out = await runner.generateSide(prompt: StoryLogic.renderChatML(messages: msgs), maxTokens: 180)
-                list = StoryLogic.parseIdeas(out)
-            }
-            guard player.storyID == sid else { return }
-            ideasBusy = false
-            if list.isEmpty {
-                player.error = "No ideas came back \u{2014} try again."
-            } else {
-                ideaChips = list
-            }
-        }
     }
 
     private var openingButton: some View {
@@ -2625,7 +2562,9 @@ struct StoryScreenView: View {
                             if busyNow { player.error = "Hold on \u{2014} the story is still writing." }
                             else { showEpisode = true }
                         }
-                        menuButton("Edit title & description", icon: "pencil", id: "menu-settings") { showMenu = false; showSettings = true }
+                        if StoryLogic.str(player.story["preset_id"]) == "custom" {
+                            menuButton("Edit title & description", icon: "pencil", id: "menu-settings") { showMenu = false; showSettings = true }
+                        }
                         menuButton("Character, bonds & recap", icon: "sparkle", id: "menu-sheet") { showMenu = false; showSheet = true }
                         menuButton("Event cuts & gallery", id: "menu-gallery") { showMenu = false; showGallery = true }
                         menuButton("Story timeline & branches", id: "menu-timeline") { showMenu = false; showTimeline = true }

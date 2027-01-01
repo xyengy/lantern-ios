@@ -163,7 +163,8 @@ enum StoryLogic {
                                 accent: String, palette: [String], description: String, tone: String,
                                 openingBrief: String, characterLook: String, features: [String: Bool],
                                 playerPronouns: String = "", coverImage: String = "",
-                                backgroundImage: String = "", characterImage: String = "") -> [String: Any] {
+                                backgroundImage: String = "", characterImage: String = "",
+                                roleplayStyle: [String: String] = [:]) -> [String: Any] {
         let cn = String(charName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
         let t = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
         let clean: (String, Int) -> String = { v, n in
@@ -198,6 +199,7 @@ enum StoryLogic {
             story["character_image"] = ch
             story["character_mood"] = "calm"
         }
+        story["roleplay_style"] = normalizeRoleplayStyle(roleplayStyle)
         return story
     }
 

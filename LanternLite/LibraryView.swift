@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 func clearNewStoryDraft() {
     let keys = ["title", "desc", "tone", "style", "playerName", "playerPronouns", "playerSeeded",
                 "playerRole", "charName", "charRole", "charLook",
-                "setting", "opening", "dice", "phone", "status", "cover", "bg", "char"]
+                "setting", "opening", "dice", "phone", "status", "cover", "bg", "char",
+                "rpPov", "rpTense", "rpLength", "rpEmphasis", "rpPacing", "rpDifficulty", "rpGenre", "rpVoice"]
     for key in keys { UserDefaults.standard.removeObject(forKey: "lantern.draft." + key) }
 }
 
@@ -120,6 +121,7 @@ struct LibraryView: View {
                 .tag(StartTab.choose)
                 .tabItem { Label(StartTab.choose.title, systemImage: StartTab.choose.icon) }
             withPageBackdrop(createRoot)
+                .toolbar(createEditorOpen ? Visibility.hidden : Visibility.visible, for: .tabBar)
                 .tag(StartTab.create)
                 .tabItem { Label(StartTab.create.title, systemImage: StartTab.create.icon) }
             withPageBackdrop(savedPage)
@@ -221,6 +223,7 @@ struct LibraryView: View {
                     library.storeStory(story)
                     onOpenStory(story)
                 }, embedded: true)
+                .toolbar(.hidden, for: .tabBar)
                 .transition(.asymmetric(
                     insertion: .move(edge: .trailing).combined(with: .opacity),
                     removal: .move(edge: .trailing).combined(with: .opacity)))
@@ -255,6 +258,7 @@ struct LibraryView: View {
                     library.storeStory(story)
                     onOpenStory(story)
                 }, embedded: true)
+                .toolbar(.hidden, for: .tabBar)
             } else {
                 createPage
             }

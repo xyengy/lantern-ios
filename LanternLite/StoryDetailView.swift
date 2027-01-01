@@ -348,21 +348,25 @@ struct StoryDetailView: View {
 
             Spacer(minLength: 4)
             if !isPreset {
-                Button {
-                    editTitle = title
-                    editDesc = storyString(story["description"])
-                    showEdit = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "pencil").font(.caption2.weight(.bold))
-                        Text("Edit details").font(.caption.weight(.semibold))
+                // Only stories the player created themselves can be edited; starter stories and
+                // their saved runs stay read-only.
+                if storyString(story["preset_id"]) == "custom" {
+                    Button {
+                        editTitle = title
+                        editDesc = storyString(story["description"])
+                        showEdit = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "pencil").font(.caption2.weight(.bold))
+                            Text("Edit details").font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11).padding(.vertical, 7)
+                        .staticGlassCapsule(tintOpacity: 0.48, border: Color.white.opacity(0.12), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
                     }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 11).padding(.vertical, 7)
-                    .staticGlassCapsule(tintOpacity: 0.48, border: Color.white.opacity(0.12), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityIdentifier("detail-edit")
                 }
-                .buttonStyle(PressableButtonStyle())
-                .accessibilityIdentifier("detail-edit")
                 Button {
                     showDelete = true
                 } label: {

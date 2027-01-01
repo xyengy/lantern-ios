@@ -39,6 +39,15 @@ struct NewStoryView: View {
     @AppStorage("lantern.draft.cover") private var coverRef = ""
     @AppStorage("lantern.draft.bg") private var bgRef = ""
     @AppStorage("lantern.draft.char") private var charRef = ""
+    // Roleplay style (same fields/defaults as the PC creator).
+    @AppStorage("lantern.draft.rpPov") private var rpPov = "second"
+    @AppStorage("lantern.draft.rpTense") private var rpTense = "present"
+    @AppStorage("lantern.draft.rpLength") private var rpLength = "auto"
+    @AppStorage("lantern.draft.rpEmphasis") private var rpEmphasis = "balanced"
+    @AppStorage("lantern.draft.rpPacing") private var rpPacing = "normal"
+    @AppStorage("lantern.draft.rpDifficulty") private var rpDifficulty = "normal"
+    @AppStorage("lantern.draft.rpGenre") private var rpGenre = ""
+    @AppStorage("lantern.draft.rpVoice") private var rpVoice = ""
 
     @State private var coverItem: PhotosPickerItem?
     @State private var bgItem: PhotosPickerItem?
@@ -62,6 +71,18 @@ struct NewStoryView: View {
         ("Melancholy and bittersweet", "Melancholy & bittersweet"),
     ]
     private let pronounOptions = ["", "she/her", "he/him", "they/them", "it/its"]
+    private let rpPovOptions: [(v: String, label: String)] = [
+        ("second", "Second person (you)"), ("first", "First person (I)"), ("third", "Third person (he/she/they)"),
+    ]
+    private let rpTenseOptions: [(v: String, label: String)] = [("present", "Present"), ("past", "Past")]
+    private let rpLengthOptions: [(v: String, label: String)] = [
+        ("auto", "Auto"), ("short", "Short"), ("medium", "Medium"), ("long", "Long"),
+    ]
+    private let rpEmphasisOptions: [(v: String, label: String)] = [
+        ("balanced", "Balanced"), ("dialogue", "Dialogue"), ("action", "Action"),
+    ]
+    private let rpPacingOptions: [(v: String, label: String)] = [("normal", "Normal"), ("slow", "Slow"), ("fast", "Fast")]
+    private let rpDifficultyOptions: [(v: String, label: String)] = [("normal", "Normal"), ("easy", "Easy"), ("hard", "Hard")]
 
     private var currentStyle: [String: Any] {
         if let hit = library.artStyles.first(where: { storyString($0["id"]) == styleID }) { return hit }
@@ -71,20 +92,11 @@ struct NewStoryView: View {
     var body: some View {
         Group {
             if embedded {
-                VStack(spacing: 0) {
-                    header
-                    formScroll
-                    footer
-                }
-                .padding(.bottom, 82)
+                formScroll
             } else {
                 ZStack {
                     LanternBackdrop(blobs: true, blobAccent: accent)
-                    VStack(spacing: 0) {
-                        header
-                        formScroll
-                        footer
-                    }
+                    formScroll
                 }
             }
         }
@@ -105,11 +117,13 @@ struct NewStoryView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    topControls
                     storyBlock.id("newstory-top")
                     youCard
                     themCard
                     openingBlock
                     featuresBlock.id("newstory-features")
+                    roleplayBlock
                     if !mediaMsg.isEmpty {
                         Text(mediaMsg).font(.caption2).foregroundStyle(.white.opacity(0.78))
                             .fixedSize(horizontal: false, vertical: true)
@@ -118,6 +132,7 @@ struct NewStoryView: View {
                         .font(.caption2).foregroundStyle(.white.opacity(0.57))
                         .fixedSize(horizontal: false, vertical: true)
                         .id("newstory-bottom")
+                    footer
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 6)
@@ -140,7 +155,7 @@ struct NewStoryView: View {
         }
     }
 
-    private var header: some View {
+    private var topControls: some View {
         HStack(spacing: 10) {
             if embedded {
                 Button { onClose() } label: {
@@ -156,11 +171,6 @@ struct NewStoryView: View {
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityIdentifier("newstory-back")
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Create your own story").font(.title3.weight(.bold)).foregroundStyle(.white)
-                Text("Characters, art, features & model \u{2014} everything in one place")
-                    .font(.caption2).foregroundStyle(.white.opacity(0.67))
-            }
             Spacer(minLength: 8)
             if !embedded {
                 Button { onClose() } label: {
@@ -171,9 +181,7 @@ struct NewStoryView: View {
                 .accessibilityIdentifier("newstory-close")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
+        .padding(.top, 4)
     }
 
     // MARK: Shared pieces
@@ -488,6 +496,47 @@ struct NewStoryView: View {
         .innerCard(radius: 14)
     }
 
+    // MARK: Roleplay style
+
+    private var roleplayBlock: some View {
+        blockCard {
+            blockHead("Roleplay style", "How the narrator tells your story")
+            rpPick("Narration voice", $rpPov, rpPovOptions)
+            rpPick("Tense", $rpTense, rpTenseOptions)
+            rpPick("Beat length", $rpLength, rpLengthOptions)
+            rpPick("Emphasis", $rpEmphasis, rpEmphasisOptions)
+            rpPick("Pacing", $rpPacing, rpPacingOptions)
+            rpPick("Difficulty", $rpDifficulty, rpDifficultyOptions)
+            VStack(alignment: .leading, spacing: 4) {
+                fieldLabel("Genre / tone flavour", hint: "optional")
+                textInput("e.g. gothic mystery, cosy fantasy", text: $rpGenre)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                fieldLabel("Narrator voice", hint: "optional")
+                textInput("e.g. wry, intimate, lyrical", text: $rpVoice)
+            }
+        }
+    }
+
+    private func rpPick(_ label: String, _ sel: Binding<String>, _ options: [(v: String, label: String)]) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.78))
+            Spacer(minLength: 4)
+            Menu {
+                ForEach(Array(options.enumerated()), id: \.offset) { item in
+                    Button(item.element.label) { sel.wrappedValue = item.element.v }
+                }
+            } label: {
+                menuBox {
+                    Text(options.first(where: { $0.v == sel.wrappedValue })?.label ?? sel.wrappedValue)
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                }
+            }
+            .frame(maxWidth: 210)
+        }
+    }
+
     // MARK: Footer
 
     private var footer: some View {
@@ -518,8 +567,7 @@ struct NewStoryView: View {
                 .disabled(!busyKind.isEmpty || creating)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8).padding(.bottom, 10)
+        .padding(.top, 2)
     }
 
     // MARK: Create
@@ -550,7 +598,10 @@ struct NewStoryView: View {
             description: summary, tone: tone, openingBrief: openingBrief, characterLook: charLook,
             features: ["dice": dice, "phone": phone, "status": statusHUD],
             playerPronouns: playerPronouns,
-            coverImage: coverRef, backgroundImage: bgRef, characterImage: charRef)
+            coverImage: coverRef, backgroundImage: bgRef, characterImage: charRef,
+            roleplayStyle: ["pov": rpPov, "tense": rpTense, "length": rpLength,
+                            "emphasis": rpEmphasis, "pacing": rpPacing,
+                            "difficulty": rpDifficulty, "genre": rpGenre, "voice": rpVoice])
         creating = true
         onCreated(story)
         clearNewStoryDraft()

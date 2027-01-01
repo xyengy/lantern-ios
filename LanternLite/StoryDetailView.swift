@@ -732,6 +732,7 @@ struct StoryDetailView: View {
                 return
             }
             library.storeStory(s)
+            Task { _ = await library.pushStoryNow(s) }
             onStart(s)
             onClose()
         } else {

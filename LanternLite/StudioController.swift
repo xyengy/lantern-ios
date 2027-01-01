@@ -55,6 +55,7 @@ final class StudioController: ObservableObject {
         didSet {
             guard !suppressSave else { return }
             StudioStore.save(draft)
+            library.scheduleDraftPush()
             savedPulse += 1
         }
     }
@@ -73,6 +74,7 @@ final class StudioController: ObservableObject {
     let library: LibraryStore
     let runner: LlamaRunner
     private var suppressSave = false
+    private var pendingSyncReload = false
 
     init(library: LibraryStore, runner: LlamaRunner) {
         self.library = library
@@ -87,6 +89,7 @@ final class StudioController: ObservableObject {
     func isBusy(_ key: String) -> Bool { busy.contains(key) }
     func setBusy(_ key: String, _ on: Bool) {
         if on { busy.insert(key) } else { busy.remove(key) }
+        if busy.isEmpty && pendingSyncReload { reloadDraftFromSync() }
     }
     func show(_ msg: String) {
         flash = msg
@@ -100,13 +103,29 @@ final class StudioController: ObservableObject {
         withAnimation(.easeInOut(duration: 0.18)) { tab = next }
     }
 
-    func saveNow() { StudioStore.save(draft) }
+    func saveNow() {
+        StudioStore.save(draft)
+        library.scheduleDraftPush(delayMs: 0)
+    }
 
     func clearAfterCreate() {
         suppressSave = true
         StudioStore.clear()
         clearNewStoryDraft()
         draft = StudioDraft()
+        suppressSave = false
+        library.scheduleDraftPush(delayMs: 0)
+    }
+
+    /// A newer draft arrived from the PC / another device: refresh the editor without marking it dirty.
+    func reloadDraftFromSync() {
+        guard busy.isEmpty else { pendingSyncReload = true; return }
+        pendingSyncReload = false
+        let ud = UserDefaults.standard
+        // Never discard edits made here while the remote copy was arriving.
+        guard ud.double(forKey: StudioDraftSync.updatedKey) <= ud.double(forKey: StudioDraftSync.syncedKey) else { return }
+        suppressSave = true
+        draft = StudioStore.load()
         suppressSave = false
     }
 

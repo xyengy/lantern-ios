@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import Combine
 
 /// Story Studio — Zeta-style create-a-story editor for Lantern (Content / Intro / About / Play settings).
 struct NewStoryView: View {
@@ -62,6 +63,9 @@ struct NewStoryView: View {
         .sheet(isPresented: $studio.showPickNPC) {
             StudioPickNPCView(studio: studio)
                 .preferredColorScheme(.dark)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .lanternDraftSynced)) { _ in
+            studio.reloadDraftFromSync()
         }
     }
 

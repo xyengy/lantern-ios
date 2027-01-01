@@ -113,6 +113,7 @@ final class LibraryStore: ObservableObject {
     private var lastAutoSync = Date.distantPast
     private var pushTasks: [String: Task<Void, Never>] = [:]
     private var pushGen: [String: Int] = [:]
+    private var draftPushTask: Task<Void, Never>?
 
     /// True once the phone has connected to the PC at least once (address + token + remembered passcode):
     /// the UI can then hide the manual pairing card and stay fully automatic.
@@ -157,6 +158,9 @@ final class LibraryStore: ObservableObject {
         pushTasks.values.forEach { $0.cancel() }
         pushTasks.removeAll()
         pushGen.removeAll()
+        draftPushTask?.cancel()
+        draftPushTask = nil
+        defaults.removeObject(forKey: StudioDraftSync.syncedKey)
         HTTPCookieStorage.shared.removeCookies(since: .distantPast)
         syncNeedsRepair = false
         busy = false
@@ -975,6 +979,112 @@ final class LibraryStore: ObservableObject {
         reload()
     }
 
+    // MARK: - Shared Story Studio draft sync (phone <-> PC, last write wins)
+
+    /// Debounced push of a locally edited draft to the PC.
+    func scheduleDraftPush(delayMs: UInt64 = 700) {
+        guard hasSyncCredentials else { return }
+        draftPushTask?.cancel()
+        draftPushTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
+            if Task.isCancelled { return }
+            await self?.pushDraftIfDirty()
+        }
+    }
+
+    private func pushDraftIfDirty() async {
+        let ud = UserDefaults.standard
+        let updated = ud.double(forKey: StudioDraftSync.updatedKey)
+        let synced = ud.double(forKey: StudioDraftSync.syncedKey)
+        guard updated > synced else { return }
+        await pushDraft(updated: updated)
+    }
+
+    private func pushDraft(updated: Double) async {
+        guard !savedBase.isEmpty, !savedToken.isEmpty else { return }
+        let base = normalize(savedBase)
+        guard let baseURL = URL(string: base) else { return }
+        let ud = UserDefaults.standard
+        let deleted = ud.bool(forKey: StudioDraftSync.deletedKey)
+        var body: [String: Any] = ["updated": Int(updated), "deleted": deleted]
+        if !deleted, let raw = StudioDraftSync.rawDraftJSON(), let data = raw.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) {
+            body["draft"] = obj
+        } else {
+            body["draft"] = NSNull()
+        }
+        guard let res = try? await pcPost(base: baseURL, path: "api/ios/draft", token: savedToken,
+                                          body: body, timeout: 20),
+              StoryLogic.boolVal(res["ok"]) else { return }
+        if StoryLogic.boolVal(res["accepted"]) {
+            let serverUpdated = (res["updated"] as? NSNumber)?.doubleValue ?? updated
+            if abs(ud.double(forKey: StudioDraftSync.updatedKey) - updated) < 0.5 {
+                ud.set(max(ud.double(forKey: StudioDraftSync.syncedKey), serverUpdated),
+                       forKey: StudioDraftSync.syncedKey)
+            } else {
+                // A newer local edit landed while the push was in flight: send it too.
+                scheduleDraftPush(delayMs: 150)
+            }
+        } else {
+            // The other device has a newer draft: adopt it.
+            applyDraftServerState(res, notify: true)
+        }
+    }
+
+    private func applyDraftServerState(_ res: [String: Any], notify: Bool) {
+        let ud = UserDefaults.standard
+        let serverUpdated = (res["updated"] as? NSNumber)?.doubleValue ?? 0
+        let draftObj = res["draft"] as? [String: Any]
+        let deleted = StoryLogic.boolVal(res["deleted"]) || draftObj == nil
+        for k in ud.dictionaryRepresentation().keys where k.hasPrefix("lantern.draft.") && k != StudioStore.key {
+            ud.removeObject(forKey: k)
+        }
+        if !deleted, let obj = draftObj,
+           let d = try? JSONSerialization.data(withJSONObject: obj),
+           let raw = String(data: d, encoding: .utf8) {
+            ud.set(raw, forKey: StudioStore.key)
+        } else {
+            ud.removeObject(forKey: StudioStore.key)
+        }
+        ud.set(serverUpdated, forKey: StudioDraftSync.updatedKey)
+        ud.set(serverUpdated, forKey: StudioDraftSync.syncedKey)
+        ud.set(deleted, forKey: StudioDraftSync.deletedKey)
+        if notify { NotificationCenter.default.post(name: .lanternDraftSynced, object: nil) }
+    }
+
+    /// Reconcile the phone's draft with the PC copy from `/api/ios/library` (or a push rejection).
+    func mergeDraftFromServer(_ sv: [String: Any]) async {
+        guard !sv.isEmpty else { return }
+        let ud = UserDefaults.standard
+        let serverUpdated = (sv["updated"] as? NSNumber)?.doubleValue ?? 0
+        var localUpdated = ud.double(forKey: StudioDraftSync.updatedKey)
+        let synced = ud.double(forKey: StudioDraftSync.syncedKey)
+        let localDeleted = ud.bool(forKey: StudioDraftSync.deletedKey)
+        let localHas = StudioDraftSync.localHasContent()
+
+        // Phone draft created before draft sync existed (no timestamp yet).
+        if localUpdated <= 0, localHas, !localDeleted, serverUpdated <= 0 {
+            localUpdated = max(StudioDraftSync.nowMs(), 1)
+            ud.set(localUpdated, forKey: StudioDraftSync.updatedKey)
+            ud.set(false, forKey: StudioDraftSync.deletedKey)
+            await pushDraft(updated: localUpdated)
+            return
+        }
+        // Unpushed local edit / deletion newer than the PC copy: push it (server rejects if PC is newer).
+        if localUpdated > max(synced, serverUpdated) {
+            await pushDraft(updated: localUpdated)
+            return
+        }
+        // Pre-sync local draft and a synced PC copy already exists: PC copy wins.
+        if localUpdated <= 0, serverUpdated > 0, synced <= 0 {
+            applyDraftServerState(sv, notify: true)
+            return
+        }
+        if serverUpdated > synced, serverUpdated >= localUpdated {
+            applyDraftServerState(sv, notify: true)
+        }
+    }
+
     private func normalize(_ raw: String) -> String {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while s.hasSuffix("/") { s.removeLast() }
@@ -1052,6 +1162,7 @@ final class LibraryStore: ObservableObject {
             pendingDeletes = []
             defaults.removeObject(forKey: "lantern.syncedStoryIDs")
             defaults.removeObject(forKey: "lantern.profileUpdated")
+            defaults.removeObject(forKey: StudioDraftSync.syncedKey)
         }
         defaults.set(base, forKey: "lantern.base")
         SyncKeychain.saveToken(token)
@@ -1085,6 +1196,10 @@ final class LibraryStore: ObservableObject {
                 try? libData.write(to: Self.libraryURL, options: .atomic)
             }
             loadLibraryMeta()
+            // Shared Story Studio draft (phone <-> Windows) comes with the library bundle.
+            if let sd = j["studio_draft"] as? [String: Any] {
+                await mergeDraftFromServer(sd)
+            }
             var imported = 0
             var pushed = 0
             var removedLocal = 0

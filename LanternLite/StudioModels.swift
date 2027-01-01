@@ -446,11 +446,13 @@ enum StudioStore {
             for oldKey in d.dictionaryRepresentation().keys where oldKey.hasPrefix("lantern.draft.") && oldKey != key {
                 d.removeObject(forKey: oldKey)
             }
+            StudioDraftSync.noteLocalChange()
         }
     }
 
     static func clear() {
         UserDefaults.standard.removeObject(forKey: key)
+        StudioDraftSync.noteLocalDelete()
     }
 
     /// One-time migration of the old single-card Lantern draft (AppStorage keys).
@@ -502,5 +504,45 @@ enum StudioStore {
             genre: s("rpGenre"), voice: s("rpVoice"))
         draft.seededProfile = true
         return draft
+    }
+}
+
+extension Notification.Name {
+    static let lanternDraftSynced = Notification.Name("lanternDraftSynced")
+}
+
+/// Sync bookkeeping for the Story Studio draft shared with the PC (last-write-wins by ms timestamp).
+/// Keys use a separate `lantern.studiosync.*` prefix so legacy `lantern.draft.*` cleanup never wipes them.
+enum StudioDraftSync {
+    static let updatedKey = "lantern.studiosync.updated"
+    static let syncedKey = "lantern.studiosync.synced"
+    static let deletedKey = "lantern.studiosync.deleted"
+
+    static func nowMs() -> Double { Date().timeIntervalSince1970 * 1000.0 }
+
+    /// A local edit: stamp it so it wins over an older copy on the PC / Windows.
+    static func noteLocalChange() {
+        let d = UserDefaults.standard
+        let prev = d.double(forKey: updatedKey)
+        d.set(max(nowMs(), prev + 1), forKey: updatedKey)
+        d.set(false, forKey: deletedKey)
+    }
+
+    /// Local clear/reset: record a tombstone so the other device clears its copy too.
+    static func noteLocalDelete() {
+        let d = UserDefaults.standard
+        let prev = d.double(forKey: updatedKey)
+        d.set(max(nowMs(), prev + 1), forKey: updatedKey)
+        d.set(true, forKey: deletedKey)
+    }
+
+    static func rawDraftJSON() -> String? { UserDefaults.standard.string(forKey: StudioStore.key) }
+
+    static func localHasContent() -> Bool {
+        guard let raw = rawDraftJSON(), let data = raw.data(using: .utf8) else { return false }
+        let dec = JSONDecoder()
+        dec.keyDecodingStrategy = .convertFromSnakeCase
+        if let draft = try? dec.decode(StudioDraft.self, from: data) { return draft.hasContent }
+        return false
     }
 }

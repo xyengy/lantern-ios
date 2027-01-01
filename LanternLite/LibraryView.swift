@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 
 /// Clear the remembered custom-story draft (used after a story is created or when discarded).
 /// Removes both the Story Studio draft and any legacy `lantern.draft.*` keys.
@@ -145,6 +146,7 @@ struct LibraryView: View {
         }
         .onChange(of: accentHex) { _, _ in applyTabBadgeColor() }
         .onChange(of: library.stories.count) { _, _ in applyTabBadgeColor() }
+        .onReceive(NotificationCenter.default.publisher(for: .lanternDraftSynced)) { _ in draftRevision += 1 }
         .task { refreshStatus() }
     }
 
@@ -208,6 +210,7 @@ struct LibraryView: View {
                     setCreateEditor(false)
                 }, onCreated: { story in
                     library.storeStory(story)
+                    Task { _ = await library.pushStoryNow(story) }
                     onOpenStory(story)
                 }, embedded: true)
                 .toolbar(.hidden, for: .tabBar)
@@ -243,6 +246,7 @@ struct LibraryView: View {
                     setCreateEditor(false)
                 }, onCreated: { story in
                     library.storeStory(story)
+                    Task { _ = await library.pushStoryNow(story) }
                     onOpenStory(story)
                 }, embedded: true)
                 .toolbar(.hidden, for: .tabBar)
@@ -497,6 +501,8 @@ struct LibraryView: View {
         .confirmationDialog("Discard this draft?", isPresented: $showDiscardDraft, titleVisibility: .visible) {
             Button("Discard draft", role: .destructive) {
                 clearNewStoryDraft()
+                StudioDraftSync.noteLocalDelete()
+                library.scheduleDraftPush(delayMs: 0)
                 draftRevision += 1
             }
             Button("Cancel", role: .cancel) {}

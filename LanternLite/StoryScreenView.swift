@@ -1136,7 +1136,11 @@ struct StoryScreenView: View {
                     choicesView(choices)
                 }
             }
-            boxView(beat, instant: !live)
+            ZStack(alignment: .topTrailing) {
+                boxView(beat, instant: !live)
+                beatActionsRow
+                    .offset(y: -28)
+            }
             if live && hasPending && !player.busy {
                 dicePanel
                 .padding(.top, 2)
@@ -1351,13 +1355,6 @@ struct StoryScreenView: View {
             // a live Material makes the glass flash; a tiny lift keeps the backdrop stable and smooth.
             .beatEntrance(token: "box|\(player.storyID)|\(liveBeatToken)",
                           distance: 12, scale: 0.992, anchor: .bottom, fade: false)
-            // Undo/redo stay pinned to the bubble's top-right corner regardless of whether the
-            // speaker name tab is present, so they never shift between beats.
-            .overlay(alignment: .topTrailing) {
-                beatActionButtons
-                    .padding(.trailing, 2)
-                    .offset(y: -40)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

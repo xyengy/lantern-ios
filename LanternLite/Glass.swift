@@ -543,22 +543,37 @@ struct FloatingBlobs: View {
 /// Swipe right anywhere on a page to go back, swipe left to go forward. Quick horizontal
 /// drags only, so vertical scrolling, taps and slow slider drags keep working.
 private struct SwipeNavModifier: ViewModifier {
+    var enabled: Bool = true
     var onBack: (() -> Void)?
     var onForward: (() -> Void)?
     @State private var started: Date?
+    @State private var fired = false
 
     func body(content: Content) -> some View {
         content.simultaneousGesture(
-            DragGesture(minimumDistance: 24)
-                .onChanged { _ in
+            DragGesture(minimumDistance: 6)
+                .onChanged { value in
                     if started == nil { started = Date() }
-                }
-                .onEnded { value in
+                    guard enabled, !fired, let start = started else { return }
                     let dx = value.translation.width
                     let dy = value.translation.height
+                    // Fast flick: fire mid-swipe as soon as the finger clears ~26 pt, the way the
+                    // system swipe feels. Slow drags wait for lift (so selecting text / sliders
+                    // doesn't flip pages by accident).
+                    guard abs(dx) >= 26, abs(dx) > abs(dy) * 1.5 else { return }
+                    guard Date().timeIntervalSince(start) <= 0.4 else { return }
+                    fired = true
+                    if dx > 0 { onBack?() } else { onForward?() }
+                }
+                .onEnded { value in
                     let elapsed = started.map { Date().timeIntervalSince($0) } ?? 1
                     started = nil
-                    guard abs(dx) >= 56, abs(dx) > abs(dy) * 1.7, elapsed <= 0.9 else { return }
+                    let already = fired
+                    fired = false
+                    guard enabled, !already else { return }
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    guard abs(dx) >= 50, abs(dx) > abs(dy) * 1.6, elapsed <= 0.9 else { return }
                     if dx > 0 { onBack?() } else { onForward?() }
                 }
         )
@@ -566,7 +581,7 @@ private struct SwipeNavModifier: ViewModifier {
 }
 
 extension View {
-    func lanternSwipe(onBack: (() -> Void)? = nil, onForward: (() -> Void)? = nil) -> some View {
-        modifier(SwipeNavModifier(onBack: onBack, onForward: onForward))
+    func lanternSwipe(enabled: Bool = true, onBack: (() -> Void)? = nil, onForward: (() -> Void)? = nil) -> some View {
+        modifier(SwipeNavModifier(enabled: enabled, onBack: onBack, onForward: onForward))
     }
 }

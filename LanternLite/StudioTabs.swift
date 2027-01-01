@@ -662,7 +662,9 @@ struct StudioSettingsTabView: View {
                 .font(.caption2).foregroundStyle(.white.opacity(0.56))
             StudioLabel(text: "Character size", hint: "\(d.playSettings.characterSize)%")
             Slider(value: Binding(get: { Double(studio.draft.playSettings.characterSize) },
-                                  set: { studio.draft.playSettings.characterSize = Int($0) }), in: 20...100, step: 5)
+                                  set: { studio.draft.playSettings.characterSize = Int($0) }),
+                   in: 20...100, step: 5,
+                   onEditingChanged: { editing in studio.draggingSlider = editing })
                 .tint(accent)
         }
         .disabled(!hasChars)

@@ -59,6 +59,7 @@ final class StudioController: ObservableObject {
         }
     }
     @Published var tab: StudioTab = .content
+    @Published var draggingSlider = false
     @Published var busy: Set<String> = []
     @Published var busyNote: String = ""
     @Published var flash: String?

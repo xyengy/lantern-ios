@@ -107,7 +107,7 @@ struct NewStoryView: View {
                 .onAppear { uitestScrollNewStory(proxy) }
             }
         }
-        .lanternSwipe(onBack: { swipeBack() }, onForward: { swipeForward() })
+        .lanternSwipe(enabled: !studio.draggingSlider, onBack: { swipeBack() }, onForward: { swipeForward() })
     }
 
     private func uitestScrollNewStory(_ proxy: ScrollViewProxy) {

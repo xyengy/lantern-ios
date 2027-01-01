@@ -161,6 +161,19 @@ final class ImageStore: ObservableObject {
         return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }
 
+    /// Ask the PC to preload its chat model while the story screen is open (first reply after a
+    /// paint otherwise pays Ollama's full cold-load delay). Fire-and-forget, rate-limited.
+    private var lastWarmAt: TimeInterval = 0
+    func warmPCModel(storyModel: String = "") {
+        guard canPaint else { return }
+        let now = Date().timeIntervalSince1970
+        if now - lastWarmAt < 12 { return }
+        lastWarmAt = now
+        let m = storyModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body: [String: Any] = m.isEmpty ? [:] : ["model": m]
+        Task { _ = try? await pcPost("api/ollama/warm", body, timeout: 8) }
+    }
+
     /// Download a /media/... file (characters are served pre-cut by the PC) into Documents/media.
     @discardableResult
     func downloadRef(_ ref: String, timeout: TimeInterval = 120) async -> Bool {

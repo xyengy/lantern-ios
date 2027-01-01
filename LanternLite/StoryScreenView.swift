@@ -50,6 +50,7 @@ struct StoryScreenView: View {
     @State private var bgRepaintBusy = false
     @State private var cutCheckedToken = ""
     @StateObject private var streamReveal = StreamRevealModel()
+    @StateObject private var textCache = StoryTextCache()
     @State private var streamedStamp = 0
     @State private var streamBaseStory: [String: Any]?
     /// Drives the narration-only dimming with an explicit animation even when page changes use withoutAnimation.
@@ -136,8 +137,13 @@ struct StoryScreenView: View {
             ? storyString(player.beat?["speaker"])
             : (runner.streamSpeaker.isEmpty ? storyString(player.story["character_name"]) : runner.streamSpeaker)
         let ps = finalReady ? storyString(player.beat?["player_say"]) : ""
-        return ["narration": n, "speaker": sp, "dialogue": d, "player_say": ps,
+        let key = "\(n.count)|\(n.hashValue)|\(d.count)|\(d.hashValue)|\(sp)|\(ps)"
+        if textCache.liveKey == key, let cached = textCache.liveBeat { return cached }
+        let beat: [String: Any] = ["narration": n, "speaker": sp, "dialogue": d, "player_say": ps,
                 "choices": [String](), "_streaming": true]
+        textCache.liveKey = key
+        textCache.liveBeat = beat
+        return beat
     }
     /// Beat on screen: the streaming partial, the live beat, or the earlier turn picked with ‹ ›.
     private var viewedBeat: [String: Any]? {
@@ -214,6 +220,7 @@ struct StoryScreenView: View {
     private var streamBaseActive: Bool { histIndex == nil && runner.streamingActive && streamBaseStory != nil }
     private var uiStory: [String: Any] { streamBaseActive ? (streamBaseStory ?? player.story) : player.story }
     private var uiBeat: [String: Any]? {
+        if let i = histIndex, i >= 0, i < player.turns.count { return player.turns[i] }
         let turns = (uiStory["turns"] as? [[String: Any]]) ?? []
         if streamBaseActive { return turns.last }
         return turns.last ?? player.beat
@@ -749,6 +756,8 @@ struct StoryScreenView: View {
         .onAppear {
             playStageIn()
             noSpeakerDim = noSpeakerPage
+            let autoModel = (player.story["model_auto"] as? Bool) == true
+            ImageStore.shared.warmPCModel(storyModel: autoModel ? "" : storyString(player.story["model"]))
             loadPhoneSeen()
             announceScene(beatStamp)
             if runner.streamingActive {
@@ -845,18 +854,19 @@ struct StoryScreenView: View {
         }
         .onChange(of: beatStamp) { _, stamp in
             pendingTyped = nil
-            // A new/undone live beat always returns the reader to "Latest" in normal mode.
-            if histIndex != nil { histIndex = nil }
             quickExpanded = false
             if runner.streamingActive {
                 // The streamed beat is already on screen: retarget the reveal to the final
                 // normalised text (continuity from the already-shown count), stay on its last
-                // page, and defer new-beat side effects until typing settles.
+                // page, and defer new-beat side effects until typing settles. If the reader
+                // stepped back to an earlier beat while it was typing, keep them there.
                 streamedStamp = stamp
-                bubblePage = 999
+                if histIndex == nil { bubblePage = 999 }
                 syncStreamReveal()
                 return
             }
+            // A new/undone live beat always returns the reader to "Latest" in normal mode.
+            if histIndex != nil { histIndex = nil }
             streamedStamp = 0
             bubblePage = 0
             announceScene(stamp)
@@ -868,6 +878,15 @@ struct StoryScreenView: View {
             // A failed send restores the typed line so it doesn't have to be retyped.
             if err != nil, let t = pendingTyped, actionText.isEmpty { actionText = t }
             pendingTyped = nil
+            // A failed/empty streamed reply never installs a final beat: drop the frozen
+            // partial stream so the screen returns to the real last beat instead of sticking
+            // in a half-typed state.
+            if err != nil, runner.streamingActive, !runner.generating, !player.busy, !streamFinalReady {
+                runner.cancelStream()
+                streamBaseStory = nil
+                streamedStamp = 0
+                streamReveal.reset()
+            }
         }
         .onChange(of: showPhone) { _, _ in
             // Mark seen on open AND close: a text that arrives while the sheet is open was already read.
@@ -1173,8 +1192,12 @@ struct StoryScreenView: View {
 
     private func stepHistory(_ delta: Int, landingLastPage: Bool = false) {
         let n = player.turns.count
-        guard n > 1 else { return }
-        let liveIdx = n - 1
+        // While the next beat is still streaming, "live" is a virtual slot after the saved turns,
+        // so stepping back from the typing beat lands on the previous saved turn and stepping
+        // forward from there returns to the live stream.
+        let streaming = runner.streamingActive
+        let liveIdx = streaming ? n : n - 1
+        guard liveIdx > 0 || n > 1 else { return }
         let cur = min(liveIdx, max(0, histIndex ?? liveIdx))
         let target = min(liveIdx, max(0, cur + delta))
         if target == cur { return }
@@ -1321,10 +1344,10 @@ struct StoryScreenView: View {
         let page = streamingLive ? pageCount - 1 : min(max(0, bubblePage), pageCount - 1)
         let streamedBeat = runner.didStreamTokens && streamedStamp != 0 && streamedStamp == beatStamp
         let animPage = (streamingLive || streamedBeat) ? -1 : page
-        let liveIdx = max(0, player.turns.count - 1)
+        let liveIdx = max(0, runner.streamingActive ? player.turns.count : player.turns.count - 1)
         let curBeat = min(liveIdx, max(0, histIndex ?? liveIdx))
-        let canPrev = !streamingLive && (page > 0 || curBeat > 0)
-        let canNext = !streamingLive && (page < pageCount - 1 || curBeat < liveIdx)
+        let canPrev = page > 0 || curBeat > 0
+        let canNext = page < pageCount - 1 || curBeat < liveIdx
         let pg = pages[page]
         let pgSay = storyString(pg.say)
         let pgNarr = storyString(pg.narration)
@@ -1362,7 +1385,7 @@ struct StoryScreenView: View {
                     // 56x44 touch target.
                     HStack(spacing: 0) {
                         Button {
-                            if page > 0 { withoutAnimation { bubblePage = page - 1 } }
+                            if !streamingLive && page > 0 { withoutAnimation { bubblePage = page - 1 } }
                             else { stepHistory(-1, landingLastPage: true) }
                         } label: {
                             PlayTriangleGlyph(pointingRight: false)
@@ -1427,6 +1450,16 @@ struct StoryScreenView: View {
         let sayRaw = (beat["player_say"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let narrRaw = normalizedProse(beat["narration"] as? String ?? "")
         let dialogRaw = (beat["dialogue"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let ck = "\(sayRaw.count)|\(sayRaw.hashValue)|\(narrRaw.count)|\(narrRaw.hashValue)|\(dialogRaw.count)|\(dialogRaw.hashValue)|\(bodyPoint)"
+        if textCache.pagesKey == ck { return textCache.pages }
+        let result = buildBubblePages(sayRaw: sayRaw, narrRaw: narrRaw, dialogRaw: dialogRaw, maxLines: maxLines)
+        textCache.pagesKey = ck
+        textCache.pages = result
+        return result
+    }
+
+    private func buildBubblePages(sayRaw: String, narrRaw: String, dialogRaw: String,
+                                  maxLines: Double) -> [(say: String?, narration: String?, dialogue: String?)] {
         let say = chunkText(sayRaw, lines: 5, charsPerLine: 36)
         let narr = chunkText(narrRaw, lines: 6, charsPerLine: 34)
         let dialog = chunkText(dialogRaw, lines: 6, charsPerLine: 32)
@@ -1495,7 +1528,15 @@ struct StoryScreenView: View {
             // Zeta-style bubble: name tab sits above this bubble; inside is one flowing text block
             // where the dim italic action/narration and the bold white spoken dialogue live together.
             if hasNarration || hasDialogue {
-                RevealAttributedText(text: beatSpeechAttributed(narration: narration, dialogue: dialogue), speed: speed)
+                let ak = "\(narration ?? "")\u{1}\(dialogue ?? "")"
+                let attr: AttributedString
+                if textCache.attrKey == ak { attr = textCache.attrVal }
+                else {
+                    attr = beatSpeechAttributed(narration: narration, dialogue: dialogue)
+                    textCache.attrKey = ak
+                    textCache.attrVal = attr
+                }
+                RevealAttributedText(text: attr, speed: speed)
                     .font(dialogueFont)
                     .lineSpacing(4)
                     .lineLimit(6)
@@ -2921,6 +2962,17 @@ struct RoundedTriangleShape: Shape {
     }
 }
 
+/// Memoizes the expensive text derivations (streaming beat dict, bubble pages, attributed
+/// dialogue) across the many body re-evaluations that happen while a beat streams/reveals.
+final class StoryTextCache: ObservableObject {
+    var liveKey = ""
+    var liveBeat: [String: Any]?
+    var pagesKey = ""
+    var pages: [(say: String?, narration: String?, dialogue: String?)] = []
+    var attrKey = ""
+    var attrVal = AttributedString()
+}
+
 /// Smooth display-link streaming reveal: follows the model's growing partial narration/dialogue
 /// and shows a prefix that catches up smoothly (no blinking caret, no token-size jumps).
 /// Driven by CADisplayLink so characters advance in sync with the screen instead of a jittery timer.
@@ -3365,40 +3417,43 @@ struct RevealText: View {
         let end = a.characters.index(a.startIndex, offsetBy: n)
         return AttributedString(a[..<end])
     }
+    @ViewBuilder
     var body: some View {
-        let f = full
-        let instant = speed == "instant"
-        // The invisible full text reserves the final layout so the bubble never grows / jumps while typing.
-        ZStack(alignment: .topLeading) {
-            Text(f).opacity(0).accessibilityHidden(true)
-            Text(visible(f, instant ? Int.max : shown))
-        }
-        .task(id: text + "\u{1F}" + speed) {
-            if instant {
-                shown = Int.max
-                return
+        let f = text
+        if speed == "instant" {
+            // Streaming / instant beats show the full text directly: one Text layout, no hidden
+            // reserve copy and no per-update task restart (much lighter while the AI is typing).
+            Text(f)
+        } else {
+            ZStack(alignment: .topLeading) {
+                Text(f).opacity(0).accessibilityHidden(true)
+                Text(visible(f, shown))
             }
-            shown = 0
-            let chars = Array(f.characters)
-            let total = chars.count
-            let cps = charsPerSecond
-            var acc = 0.0
-            var last = Date()
-            while shown < total {
-                try? await Task.sleep(nanoseconds: 16_666_667)
-                if Task.isCancelled { break }
-                let now = Date()
-                let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
-                last = now
-                acc += dt * cps
-                while acc >= 1, shown < total {
-                    let ch = chars[shown]
-                    shown += 1
-                    acc -= 1
-                    if ".!?".contains(ch) { acc -= 8 }
-                    else if ",;:-".contains(ch) { acc -= 3 }
-                    else if ch == " " { acc -= 0.35 }
-                }
+            .task(id: text + "\u{1F}" + speed) { await runTypewriter(f) }
+        }
+    }
+    @MainActor
+    private func runTypewriter(_ f: AttributedString) async {
+        shown = 0
+        let chars = Array(f.characters)
+        let total = chars.count
+        let cps = charsPerSecond
+        var acc = 0.0
+        var last = Date()
+        while shown < total {
+            try? await Task.sleep(nanoseconds: 16_666_667)
+            if Task.isCancelled { break }
+            let now = Date()
+            let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
+            last = now
+            acc += dt * cps
+            while acc >= 1, shown < total {
+                let ch = chars[shown]
+                shown += 1
+                acc -= 1
+                if ".!?".contains(ch) { acc -= 8 }
+                else if ",;:-".contains(ch) { acc -= 3 }
+                else if ch == " " { acc -= 0.35 }
             }
         }
     }
@@ -3517,40 +3572,43 @@ struct RevealAttributedText: View {
         let end = a.characters.index(a.startIndex, offsetBy: n)
         return AttributedString(a[..<end])
     }
+    @ViewBuilder
     var body: some View {
         let f = text
-        let instant = speed == "instant"
-        ZStack(alignment: .topLeading) {
-            Text(f).opacity(0).accessibilityHidden(true)
-            Text(visible(f, instant ? Int.max : shown))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: f) {
-            if instant {
-                shown = Int.max
-                return
+        if speed == "instant" {
+            Text(f)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ZStack(alignment: .topLeading) {
+                Text(f).opacity(0).accessibilityHidden(true)
+                Text(visible(f, shown))
             }
-            shown = 0
-            let chars = Array(f.characters)
-            let total = chars.count
-            let cps = charsPerSecond
-            var acc = 0.0
-            var last = Date()
-            while shown < total {
-                try? await Task.sleep(nanoseconds: 16_666_667)
-                if Task.isCancelled { break }
-                let now = Date()
-                let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
-                last = now
-                acc += dt * cps
-                while acc >= 1, shown < total {
-                    let ch = chars[shown]
-                    shown += 1
-                    acc -= 1
-                    if ".!?".contains(ch) { acc -= 8 }
-                    else if ",;:-".contains(ch) { acc -= 3 }
-                    else if ch == " " { acc -= 0.35 }
-                }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .task(id: f) { await runTypewriter(f) }
+        }
+    }
+    @MainActor
+    private func runTypewriter(_ f: AttributedString) async {
+        shown = 0
+        let chars = Array(f.characters)
+        let total = chars.count
+        let cps = charsPerSecond
+        var acc = 0.0
+        var last = Date()
+        while shown < total {
+            try? await Task.sleep(nanoseconds: 16_666_667)
+            if Task.isCancelled { break }
+            let now = Date()
+            let dt = min(0.1, max(0.0, now.timeIntervalSince(last)))
+            last = now
+            acc += dt * cps
+            while acc >= 1, shown < total {
+                let ch = chars[shown]
+                shown += 1
+                acc -= 1
+                if ".!?".contains(ch) { acc -= 8 }
+                else if ",;:-".contains(ch) { acc -= 3 }
+                else if ch == " " { acc -= 0.35 }
             }
         }
     }

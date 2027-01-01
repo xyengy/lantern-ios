@@ -120,8 +120,10 @@ actor LlamaEngine {
     // MARK: - Generation
 
     func generate(prompt: String, maxTokens: Int,
+                  shouldCancel: @Sendable () -> Bool = { false },
                   onProgress: ((Double) -> Void)? = nil,
                   onToken: @escaping @Sendable (String) -> Void) -> (text: String, tokens: Int, seconds: Double) {
+        if shouldCancel() { return ("", 0, 0) }
         clearMemory()
         let promptTokens = tokenize(text: prompt, addBOS: true)
         guard !promptTokens.isEmpty else { return ("", 0, 0) }
@@ -144,6 +146,7 @@ actor LlamaEngine {
                 llama_batch_ext_set_output_logits(batch, idx, j == end - 1)
                 pos += 1
             }
+            if i < promptTokens.count && shouldCancel() { return ("", 0, 0) }
             if llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0 {
                 return ("", 0, 0)
             }
@@ -160,6 +163,7 @@ actor LlamaEngine {
         let start = Date()
 
         while generated < maxTokens && Int(pos) < nCtx {
+            if shouldCancel() { break }
             let id = llama_sampler_sample(sampling, context, -1)
             if llama_vocab_is_eog(vocab, id) { break }
             pending.append(contentsOf: tokenToPiece(id))
@@ -194,6 +198,15 @@ actor LlamaEngine {
     }
 }
 
+/// Lock-protected cancel flag shared with the background generation loop (actor methods are
+/// synchronous, so a cross-thread flag is the simplest way to stop an in-flight llama decode).
+final class GenerationCancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+}
+
 /// Main-actor state for SwiftUI.
 @MainActor
 final class LlamaRunner: ObservableObject {
@@ -215,6 +228,8 @@ final class LlamaRunner: ObservableObject {
     private var engine: LlamaEngine?
     private var pendingPath: String?
     private var pcStreamError: String?
+    private var cancelFlag: GenerationCancelFlag?
+    private var lastProgressPublish: Double = -1
 
     private func resetStreamState() {
         streamNarration = ""
@@ -229,6 +244,8 @@ final class LlamaRunner: ObservableObject {
     /// Drop the displayed stream without touching a running generation (story switch, undo,
     /// regenerate, save-point load while a finished reveal is still settling).
     func cancelStream() {
+        cancelFlag?.cancel()
+        cancelFlag = nil
         streamingActive = false
         didStreamTokens = false
         streamNarration = ""
@@ -508,15 +525,31 @@ final class LlamaRunner: ObservableObject {
                                completion: (@MainActor (String, Int, Double) -> Void)?) {
         output = ""
         progress = 0
+        lastProgressPublish = -1
         stats = "Generating\u{2026}"
         let started = Date()
+        let flag = GenerationCancelFlag()
+        cancelFlag = flag
+        let batcher = TokenBatcher()
         Task.detached(priority: .userInitiated) {
-            let result = await engine.generate(prompt: prompt, maxTokens: maxTokens, onProgress: { p in
-                Task { @MainActor in self.progress = p }
-            }) { piece in
+            let result = await engine.generate(prompt: prompt, maxTokens: maxTokens,
+                                               shouldCancel: { flag.isCancelled },
+                                               onProgress: { p in
                 Task { @MainActor in
-                    self.output += piece
-                    self.updatePartial(from: self.output)
+                    if flag.isCancelled { return }
+                    if self.lastProgressPublish < 0 || p - self.lastProgressPublish >= 0.02 || p >= 1.0 {
+                        self.lastProgressPublish = p
+                        self.progress = p
+                    }
+                }
+            }) { piece in
+                // Batch UI updates to ~12/s instead of one @Published storm per token.
+                if let snap = batcher.append(piece) {
+                    Task { @MainActor in
+                        if flag.isCancelled { return }
+                        self.output = snap
+                        self.updatePartial(from: snap)
+                    }
                 }
             }
             let wall = Date().timeIntervalSince(started)
@@ -524,12 +557,34 @@ final class LlamaRunner: ObservableObject {
             await MainActor.run {
                 self.generating = false
                 self.progress = 1.0
+                if flag.isCancelled { return }
                 self.output = result.text
                 self.updatePartial(from: result.text)
                 self.streamingActive = self.didStreamTokens
                 self.stats = String(format: "%d tokens \u{00B7} %.1f tok/s \u{00B7} %.1f s", result.tokens, tps, wall)
+                self.cancelFlag = nil
                 completion?(result.text, result.tokens, result.seconds)
             }
         }
+    }
+}
+
+/// Coalesces on-device token pieces so SwiftUI only publishes ~12 times per second.
+final class TokenBatcher: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buf = ""
+    private var last = 0.0
+    private var lastLen = 0
+    func append(_ piece: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        buf += piece
+        let now = Date().timeIntervalSinceReferenceDate
+        if last == 0 || now - last >= 0.08 || buf.count - lastLen >= 48 {
+            last = now
+            lastLen = buf.count
+            return buf
+        }
+        return nil
     }
 }

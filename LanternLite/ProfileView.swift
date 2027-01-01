@@ -179,6 +179,7 @@ struct ProfileView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
+                    LanternTopBar(accent: accent)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("PROFILE").font(.caption2.weight(.bold)).tracking(1.8).foregroundStyle(accent.opacity(0.9))
                         Text("Your profile").font(.system(size: 28, weight: .heavy)).foregroundStyle(.white)

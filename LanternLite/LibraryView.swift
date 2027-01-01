@@ -304,6 +304,7 @@ struct LibraryView: View {
     private var choosePage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                LanternTopBar(accent: accent)
                 hero
                 pillsRow
                 searchBar
@@ -319,6 +320,7 @@ struct LibraryView: View {
     private var savedPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                LanternTopBar(accent: accent)
                 pageHeading("SAVED STORIES", "Saved stories",
                             "Continue or manage stories you\u{2019}ve started \u{2014} \(library.stories.count) saved")
                 savedSearchBar
@@ -376,6 +378,7 @@ struct LibraryView: View {
     private var createPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                LanternTopBar(accent: accent)
                 pageHeading("CREATE A STORY", "Create your own story", "Bring your own characters, setting and opening scene.")
                 createCTA
                 if draftHasContent { draftSection }

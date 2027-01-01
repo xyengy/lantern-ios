@@ -66,6 +66,25 @@ func storyString(_ v: Any?) -> String {
     return ""
 }
 
+/// Shared brand header used at the top of every start-screen tab page; lives inside the page
+/// ScrollView so it scrolls away with the content instead of staying pinned under the status bar.
+struct LanternTopBar: View {
+    let accent: Color
+    var body: some View {
+        HStack {
+            HStack(spacing: 9) {
+                Image(systemName: "sparkles").font(.system(size: 24, weight: .semibold)).foregroundStyle(accent)
+                Text("Lantern Lite").font(.system(size: 26, weight: .bold)).foregroundStyle(.white)
+            }
+            Spacer(minLength: 8)
+            Text("LOCAL \u{00B7} VISUAL NOVEL")
+                .font(.caption2.weight(.bold)).tracking(1.4).foregroundStyle(accent.opacity(0.85))
+                .minimumScaleFactor(0.75).lineLimit(1)
+        }
+        .padding(.top, 6)
+    }
+}
+
 /// Dusk backdrop like the site: deep navy with purple + warm coral glows.
 /// `mood` matches the PC backdrop chips: dusk / ember / forest / ocean / ink / gray / black.
 struct LanternBackdrop: View {
@@ -295,10 +314,10 @@ struct ContentView: View {
             LanternBackdrop(mood: backdropMood, blobs: true, blobAccent: accent,
                             motion: !(showProfile || detailTarget != nil))
             VStack(alignment: .leading, spacing: 0) {
-                topBar
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
                 if needsModelFile {
+                    topBar
+                        .padding(.horizontal, 18)
+                        .padding(.top, 10)
                     ScrollView {
                         setupView
                             .padding(.horizontal, 18)
@@ -309,7 +328,6 @@ struct ContentView: View {
                     .scrollDismissesKeyboard(.immediately)
                 } else {
                     modelView
-                        .padding(.top, 8)
                 }
             }
         }
@@ -410,17 +428,7 @@ struct ContentView: View {
     // MARK: Top bar (profile pill like the site)
 
     private var topBar: some View {
-        HStack {
-            HStack(spacing: 9) {
-                Image(systemName: "sparkles").font(.system(size: 24, weight: .semibold)).foregroundStyle(accent)
-                Text("Lantern Lite").font(.system(size: 26, weight: .bold)).foregroundStyle(.white)
-            }
-            Spacer(minLength: 8)
-            Text("LOCAL \u{00B7} VISUAL NOVEL")
-                .font(.caption2.weight(.bold)).tracking(1.4).foregroundStyle(accent.opacity(0.85))
-                .minimumScaleFactor(0.75).lineLimit(1)
-        }
-        .padding(.top, 6)
+        LanternTopBar(accent: accent)
     }
 
     private var avatarEmoji: String {

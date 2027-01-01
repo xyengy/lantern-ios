@@ -41,6 +41,7 @@ struct LibraryView: View {
     }
 
     @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
+    @AppStorage("lantern.mood") private var backdropMood = "dusk"
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
     @AppStorage("lantern.selectedEngine") private var selectedEngine = "anima"
@@ -120,17 +121,17 @@ struct LibraryView: View {
         // Native system TabView: on iOS 26/27 this gets the real system Liquid Glass tab bar
         // (same component Instagram and other system apps use), including scroll-edge behavior.
         TabView(selection: $tab) {
-            choosePage
+            withPageBackdrop(choosePage)
                 .tag(StartTab.choose)
                 .tabItem { Label(StartTab.choose.title, systemImage: StartTab.choose.icon) }
-            createRoot
+            withPageBackdrop(createRoot)
                 .tag(StartTab.create)
                 .tabItem { Label(StartTab.create.title, systemImage: StartTab.create.icon) }
-            savedPage
+            withPageBackdrop(savedPage)
                 .tag(StartTab.saved)
                 .tabItem { Label(StartTab.saved.title, systemImage: StartTab.saved.icon) }
                 .badge(library.stories.count)
-            profileRoot
+            withPageBackdrop(profileRoot)
                 .tag(StartTab.profile)
                 .tabItem { Label(StartTab.profile.title, systemImage: StartTab.profile.icon) }
         }
@@ -158,6 +159,16 @@ struct LibraryView: View {
             if passcode.isEmpty, let stored = SyncKeychain.read(), !stored.isEmpty { passcode = stored }
         }
         .task { refreshStatus() }
+    }
+
+    /// Native TabView on iOS 26 gives its own opaque host background; paint the dusk backdrop inside
+    /// each tab so the gradient (and the glass tab bar's blur) see it instead of black.
+    private func withPageBackdrop<Content: View>(_ content: Content) -> some View {
+        ZStack {
+            LanternBackdrop(mood: backdropMood, blobs: true, blobAccent: accent, motion: false)
+                .ignoresSafeArea()
+            content
+        }
     }
 
     @ViewBuilder

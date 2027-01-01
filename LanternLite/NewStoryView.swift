@@ -14,8 +14,11 @@ struct NewStoryView: View {
     /// True when shown inline as the Create tab page instead of a full-screen sheet.
     var embedded: Bool = false
 
-    @AppStorage("lantern.playerName") private var playerName = "Traveler"
-    @AppStorage("lantern.pronouns") private var playerPronouns = ""
+    @AppStorage("lantern.playerName") private var profilePlayerName = "Traveler"
+    @AppStorage("lantern.pronouns") private var profilePronouns = ""
+    @AppStorage("lantern.draft.playerName") private var playerName = ""
+    @AppStorage("lantern.draft.playerPronouns") private var playerPronouns = ""
+    @AppStorage("lantern.draft.playerSeeded") private var playerSeeded = false
     @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
     @AppStorage("lantern.textEngine") private var textEngine = "phone"
 
@@ -86,6 +89,13 @@ struct NewStoryView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .onAppear {
+            if !playerSeeded {
+                playerName = profilePlayerName
+                playerPronouns = profilePronouns
+                playerSeeded = true
+            }
+        }
         .onChange(of: coverItem) { _, item in Task { await picked(item, kind: "cover"); coverItem = nil } }
         .onChange(of: bgItem) { _, item in Task { await picked(item, kind: "bg"); bgItem = nil } }
         .onChange(of: charItem) { _, item in Task { await picked(item, kind: "char"); charItem = nil } }

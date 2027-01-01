@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 
 /// Clear the remembered custom-story draft (used after a story is created or when discarded).
 func clearNewStoryDraft() {
-    let keys = ["title", "desc", "tone", "style", "playerRole", "charName", "charRole", "charLook",
+    let keys = ["title", "desc", "tone", "style", "playerName", "playerPronouns", "playerSeeded",
+                "playerRole", "charName", "charRole", "charLook",
                 "setting", "opening", "dice", "phone", "status", "cover", "bg", "char"]
     for key in keys { UserDefaults.standard.removeObject(forKey: "lantern.draft." + key) }
 }
@@ -157,7 +158,7 @@ struct LibraryView: View {
         case .create:
             if createEditorOpen {
                 NewStoryView(library: library, onClose: {
-                    withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.22)) { createEditorOpen = false }
+                    createEditorOpen = false
                 }, onCreated: { story in
                     library.storeStory(story)
                     onOpenStory(story)
@@ -277,6 +278,13 @@ struct LibraryView: View {
         for k in ["cover", "bg", "char"] {
             if !(ud.string(forKey: "lantern.draft." + k) ?? "").isEmpty { return true }
         }
+        let draftName = (ud.string(forKey: "lantern.draft.playerName") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let profileName = (ud.string(forKey: "lantern.playerName") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let draftPronouns = ud.string(forKey: "lantern.draft.playerPronouns") ?? ""
+        let profilePronouns = ud.string(forKey: "lantern.pronouns") ?? ""
+        if draftName != profileName || draftPronouns != profilePronouns { return true }
+        if ud.object(forKey: "lantern.draft.dice") != nil, !ud.bool(forKey: "lantern.draft.dice") { return true }
+        if ud.bool(forKey: "lantern.draft.phone") || ud.bool(forKey: "lantern.draft.status") { return true }
         return false
     }
 
@@ -315,7 +323,7 @@ struct LibraryView: View {
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
             Button {
-                withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.22)) { createEditorOpen = true }
+                createEditorOpen = true
             } label: {
                 Text("Create a story")
                     .font(.footnote.weight(.bold))
@@ -343,7 +351,7 @@ struct LibraryView: View {
             }
             HStack(spacing: 10) {
                 Button {
-                    withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.22)) { createEditorOpen = true }
+                    createEditorOpen = true
                 } label: {
                     HStack(spacing: 10) {
                         Group {

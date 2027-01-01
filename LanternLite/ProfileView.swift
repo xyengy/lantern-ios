@@ -37,6 +37,7 @@ struct ProfileView: View {
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.pronouns") private var pronouns = ""
     @AppStorage("lantern.avatar") private var avatar = ""
+    @AppStorage("lantern.avatarFile") private var avatarFile = ""
     @AppStorage("lantern.textEngine") private var textEngine = "phone"
     @AppStorage("lantern.selectedEngine") private var selEngine = "anima"
     @AppStorage("lantern.selectedUnet") private var selUnet = ""
@@ -83,7 +84,8 @@ struct ProfileView: View {
             [p["id"] ?? "", p["name"] ?? "", p["pronouns"] ?? "", p["desc"] ?? "", p["image"] ?? ""].joined(separator: "|")
         }.joined(separator: ";")
         return [
-            playerName, pronouns, avatar, accentHex, mood, theme, fontDesign, textSize, textSpeed,
+            playerName, pronouns, avatar, avatarFile,
+            accentHex, mood, theme, fontDesign, textSize, textSpeed,
             String(fontSize), String(boxOpacity), String(inputAssist), String(autoBackgrounds), String(autoAdvancedBg),
             String(autoCharacters), String(showChoices), String(quickChoices), String(weatherFx),
             String(ambientAudio), String(storyColors), String(bgMotion), textEngine,
@@ -382,7 +384,7 @@ struct ProfileView: View {
     }
 
     private func profilePhoto() -> UIImage? {
-        let f = UserDefaults.standard.string(forKey: "lantern.avatarFile") ?? "avatar.jpg"
+        let f = avatarFile.isEmpty ? "avatar.jpg" : avatarFile
         return ImageStore.decodedImage(path: Self.profileDir.appendingPathComponent(f).path, maxPixel: 72)
     }
 
@@ -395,7 +397,7 @@ struct ProfileView: View {
                 let fname = Self.uniquePhotoName("avatar")
                 if let d = small.jpegData(compressionQuality: 0.85) {
                     try? d.write(to: Self.profileDir.appendingPathComponent(fname), options: .atomic)
-                    UserDefaults.standard.set(fname, forKey: "lantern.avatarFile")
+                    avatarFile = fname
                     avatar = "photo"
                 }
             }
@@ -1587,7 +1589,7 @@ struct ProfileView: View {
             .disabled(confirmDisabled)
             .accessibilityIdentifier("profile-done")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, embedded ? 0 : 14)
         .padding(.top, 8)
         .padding(.bottom, 10)
     }
@@ -1678,14 +1680,21 @@ struct ProfileView: View {
         selUnet = ""
         selClip = ""
         selVae = ""
-        textEngine = "phone"
         playerName = "Traveler"
         pronouns = ""
         avatar = ""
         charName = playerName
         charPronouns = pronouns
         charDesc = ""
-        syncActivePersona()
+        if let i = personas.firstIndex(where: { $0["id"] == activeID }) {
+            personas[i]["name"] = playerName
+            personas[i]["pronouns"] = pronouns
+            personas[i]["desc"] = ""
+            personas[i]["image"] = ""
+            savePersonas()
+        } else {
+            syncActivePersona()
+        }
     }
 }
 

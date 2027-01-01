@@ -11,6 +11,8 @@ struct NewStoryView: View {
     /// Closes the creator (ContentView animates the overlay out).
     let onClose: () -> Void
     let onCreated: ([String: Any]) -> Void
+    /// True when shown inline as the Create tab page instead of a full-screen sheet.
+    var embedded: Bool = false
 
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.pronouns") private var playerPronouns = ""
@@ -64,43 +66,57 @@ struct NewStoryView: View {
     }
 
     var body: some View {
-        ZStack {
-            LanternBackdrop(blobs: true, blobAccent: accent)
-            VStack(spacing: 0) {
-                header
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            storyBlock.id("newstory-top")
-                            youCard
-                            themCard
-                            openingBlock
-                            featuresBlock.id("newstory-features")
-                            if !mediaMsg.isEmpty {
-                                Text(mediaMsg).font(.caption2).foregroundStyle(.white.opacity(0.7))
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Text("Both characters, your images and these switches are remembered on this device for next time.")
-                                .font(.caption2).foregroundStyle(.white.opacity(0.45))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .id("newstory-bottom")
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.top, 6)
-                        .padding(.bottom, 24)
-                        .dismissKeyboardOnTap()
-                    }
-                    .scrollDismissesKeyboard(.immediately)
-                    .onAppear { uitestScrollNewStory(proxy) }
+        Group {
+            if embedded {
+                VStack(spacing: 0) {
+                    header
+                    formScroll
+                    footer
                 }
-                footer
+                .padding(.bottom, 82)
+            } else {
+                ZStack {
+                    LanternBackdrop(blobs: true, blobAccent: accent)
+                    VStack(spacing: 0) {
+                        header
+                        formScroll
+                        footer
+                    }
+                }
             }
-            .dismissKeyboardOnTap()
         }
         .preferredColorScheme(.dark)
         .onChange(of: coverItem) { _, item in Task { await picked(item, kind: "cover"); coverItem = nil } }
         .onChange(of: bgItem) { _, item in Task { await picked(item, kind: "bg"); bgItem = nil } }
         .onChange(of: charItem) { _, item in Task { await picked(item, kind: "char"); charItem = nil } }
+    }
+
+    private var formScroll: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    storyBlock.id("newstory-top")
+                    youCard
+                    themCard
+                    openingBlock
+                    featuresBlock.id("newstory-features")
+                    if !mediaMsg.isEmpty {
+                        Text(mediaMsg).font(.caption2).foregroundStyle(.white.opacity(0.7))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("Both characters, your images and these switches are remembered on this device for next time.")
+                        .font(.caption2).foregroundStyle(.white.opacity(0.45))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .id("newstory-bottom")
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 6)
+                .padding(.bottom, 24)
+                .dismissKeyboardOnTap()
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .onAppear { uitestScrollNewStory(proxy) }
+        }
     }
 
     private func uitestScrollNewStory(_ proxy: ScrollViewProxy) {
@@ -122,12 +138,14 @@ struct NewStoryView: View {
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
             }
             Spacer(minLength: 8)
-            Button { onClose() } label: {
-                Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
-                    .glassCircle(size: 32, tintOpacity: 0.36)
+            if !embedded {
+                Button { onClose() } label: {
+                    Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.white.opacity(0.9))
+                        .glassCircle(size: 32, tintOpacity: 0.36)
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("newstory-close")
             }
-            .buttonStyle(PressableButtonStyle())
-            .accessibilityIdentifier("newstory-close")
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)

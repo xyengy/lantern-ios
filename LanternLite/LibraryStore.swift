@@ -225,6 +225,7 @@ final class LibraryStore: ObservableObject {
             }
         }
         if let im = prof["imageModel"] as? [String: Any] {
+            d.set(StoryLogic.str(im["engine"]) == "noobai" ? "noobai" : "anima", forKey: "lantern.selectedEngine")
             d.set(StoryLogic.str(im["unet"]), forKey: "lantern.selectedUnet")
             d.set(StoryLogic.str(im["clip"]), forKey: "lantern.selectedClip")
             d.set(StoryLogic.str(im["vae"]), forKey: "lantern.selectedVae")

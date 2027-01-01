@@ -157,7 +157,6 @@ struct ContentView: View {
     @AppStorage("lantern.textEngine") private var textEngine = "phone"
     @State private var passcode = ""
     @State private var inStory = false
-    @State private var showNewStory = false
     @State private var showProfile = false
     @State private var detailTarget: StoryDetailTarget?
     @State private var pendingOpeningID: String?
@@ -215,25 +214,6 @@ struct ContentView: View {
                 .zIndex(10)
                 .transition(.asymmetric(insertion: .move(edge: .trailing),
                                         removal: .move(edge: .trailing)))
-            }
-            // Creator: slides up from the bottom like a modal sheet, back down on close.
-            if showNewStory {
-                Color.black.opacity(0.30)
-                    .ignoresSafeArea()
-                    .zIndex(14)
-                    .transition(.opacity)
-                NewStoryView(library: library, onClose: { closeNewStory() }) { story in
-                    library.storeStory(story)
-                    if player.busy, storyString(story["id"]) != player.storyID {
-                        closeNewStory()
-                        showNotice("Story saved \u{2014} finish the current beat, then open it from Saved stories.")
-                        return
-                    }
-                    closeNewStory(then: { openStory(story) })
-                }
-                .zIndex(15)
-                .transition(.asymmetric(insertion: .move(edge: .bottom),
-                                        removal: .move(edge: .bottom)))
             }
             if showProfile {
                 // No whole-view transition: the blur, dim and card animate themselves inside
@@ -313,24 +293,24 @@ struct ContentView: View {
     private var startScreen: some View {
         ZStack {
             LanternBackdrop(mood: backdropMood, blobs: true, blobAccent: accent,
-                            motion: !(showProfile || showNewStory || detailTarget != nil))
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        topBar
-                        if needsModelFile {
-                            setupView
-                        } else {
-                            modelView
-                        }
-                    }
+                            motion: !(showProfile || detailTarget != nil))
+            VStack(alignment: .leading, spacing: 0) {
+                topBar
                     .padding(.horizontal, 18)
                     .padding(.top, 10)
-                    .padding(.bottom, 44)
-                    .dismissKeyboardOnTap()
+                if needsModelFile {
+                    ScrollView {
+                        setupView
+                            .padding(.horizontal, 18)
+                            .padding(.top, 14)
+                            .padding(.bottom, 44)
+                            .dismissKeyboardOnTap()
+                    }
+                    .scrollDismissesKeyboard(.immediately)
+                } else {
+                    modelView
+                        .padding(.top, 8)
                 }
-                .scrollDismissesKeyboard(.immediately)
-                .onAppear { uitestScrollStart(proxy) }
             }
         }
     }
@@ -358,13 +338,6 @@ struct ContentView: View {
     private func closeProfile() {
         // ProfileView already animated its card + dim out before calling this.
         showProfile = false
-    }
-
-    /// Creator overlay: animate it out, then run `after` (e.g. open the story just created).
-    private func closeNewStory(then after: (() -> Void)? = nil) {
-        withAnimation(.easeInOut(duration: 0.28)) { showNewStory = false }
-        guard let after else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) { after() }
     }
 
     /// Screenshot loop only: scroll the start page to a section without synthesizing gestures
@@ -443,22 +416,8 @@ struct ContentView: View {
                 Text("Lantern Lite").font(.headline.weight(.bold)).foregroundStyle(.white)
             }
             Spacer()
-            Button {
-                presentProfile()
-            } label: {
-                HStack(spacing: 6) {
-                    Text(avatarEmoji)
-                        .font(.footnote)
-                        .frame(width: 26, height: 26)
-                        .background(Circle().fill(LinearGradient(colors: [accent, accent.opacity(0.72)],
-                                                                 startPoint: .topLeading, endPoint: .bottomTrailing)))
-                    Text("Profile").font(.footnote.weight(.semibold)).foregroundStyle(.white)
-                }
-                .padding(.leading, 5).padding(.trailing, 12).padding(.vertical, 5)
-                .staticGlassCapsule(tintOpacity: 0.44, border: Color.white.opacity(0.10), shadowOpacity: 0.2, shadowRadius: 12, shadowY: 5)
-            }
-            .buttonStyle(PressableButtonStyle())
-            .accessibilityIdentifier("open-profile")
+            Text("LOCAL \u{00B7} VISUAL NOVEL")
+                .font(.caption2.weight(.bold)).tracking(1.4).foregroundStyle(accent.opacity(0.85))
         }
         .padding(.top, 6)
     }
@@ -536,7 +495,7 @@ struct ContentView: View {
     // MARK: Step 2: model controls + library
 
     private var modelView: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             // The start screen is always shown straight away. When the phone engine is selected the
             // downloaded GGUF is loaded in the background (no "Load model" gate on every launch);
             // PC-over-Wi-Fi needs no local model at all.
@@ -567,10 +526,11 @@ struct ContentView: View {
                     .innerCard(radius: 14)
                 }
             }
-            LibraryView(library: library, showProfile: $showProfile, showNewStory: $showNewStory,
+            LibraryView(library: library, store: store, runner: runner,
                         detailTarget: $detailTarget) { story in
                 openStory(story)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .task(id: textEngine + "|" + (store.modelURL?.path ?? "")) {
             if textEngine != "pc", let url = store.modelURL, !runner.loaded, !runner.loading {

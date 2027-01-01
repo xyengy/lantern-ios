@@ -9,6 +9,8 @@ struct ProfileView: View {
     @ObservedObject var runner: LlamaRunner
     /// Closes the dialog (set by ContentView, which animates the overlay out).
     let onClose: () -> Void
+    /// True when shown inline as the Profile tab page instead of the floating modal.
+    var embedded: Bool = false
     @ObservedObject private var images = ImageStore.shared
     @StateObject private var onDevice = OnDeviceImageEngine.shared
     @State private var backdropOn = false
@@ -36,6 +38,7 @@ struct ProfileView: View {
     @AppStorage("lantern.pronouns") private var pronouns = ""
     @AppStorage("lantern.avatar") private var avatar = ""
     @AppStorage("lantern.textEngine") private var textEngine = "phone"
+    @AppStorage("lantern.selectedEngine") private var selEngine = "anima"
     @AppStorage("lantern.selectedUnet") private var selUnet = ""
     @AppStorage("lantern.selectedClip") private var selClip = ""
     @AppStorage("lantern.selectedVae") private var selVae = ""
@@ -87,7 +90,7 @@ struct ProfileView: View {
         ("character", "My character", "Your personal roster \u{2014} save several characters, each with a portrait"),
         ("ai", "AI Settings", "Model, speed, scenes & characters"),
         ("interface", "Interface", "Colours, mood, fonts, box opacity & live preview"),
-        ("image", "Image engine", "ComfyUI diffusion model, text encoder & VAE"),
+        ("image", "Image engine", "Anima Turbo or NoobAI-XL, models & reference art"),
         ("data", "Data & stats", "Saved stories, cached images & export"),
         ("about", "About & updates", "Version, components & check for updates"),
     ]
@@ -102,20 +105,11 @@ struct ProfileView: View {
     }
 
     var body: some View {
-        // Windows profile dialog: the page behind stays visible, blurred + dimmed, with the dark
-        // glass card floating on top. Everything (blur, dim, card) fades in together; the card
-        // springs up from 94%. The blur is a UIKit UIVisualEffectView that fades itself with
-        // UIKit alpha animation - SwiftUI materials inside a fading group lose their backdrop and
-        // snap to grey, which is what made this look glitchy before.
-        GeometryReader { geo in
-            ZStack {
-                ProfileDialogBackdrop(shown: backdropOn)
-                    .ignoresSafeArea()
-                dialogCard(maxScrollHeight: max(240, geo.size.height * 0.64))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 26)
-                    .scaleEffect(cardIn ? 1 : 0.94)
-                    .opacity(cardIn ? 1 : 0)
+        Group {
+            if embedded {
+                embeddedBody
+            } else {
+                modalBody
             }
         }
         .preferredColorScheme(.dark)
@@ -140,6 +134,47 @@ struct ProfileView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Name, pronouns, accent, fonts, mood, toggles and image options go back to the PC defaults.")
+        }
+    }
+
+    /// Windows profile dialog: the page behind stays visible, blurred + dimmed, with the dark
+    /// glass card floating on top.
+    private var modalBody: some View {
+        GeometryReader { geo in
+            ZStack {
+                ProfileDialogBackdrop(shown: backdropOn)
+                    .ignoresSafeArea()
+                dialogCard(maxScrollHeight: max(240, geo.size.height * 0.64))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 26)
+                    .scaleEffect(cardIn ? 1 : 0.94)
+                    .opacity(cardIn ? 1 : 0)
+            }
+        }
+    }
+
+    /// Inline Profile tab page: same identity card, settings tiles and footer, scrolled like a normal page.
+    private var embeddedBody: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("PROFILE").font(.caption2.weight(.bold)).tracking(1.8).foregroundStyle(accent.opacity(0.9))
+                        Text("Your profile").font(.system(size: 28, weight: .heavy)).foregroundStyle(.white)
+                    }
+                    .padding(.bottom, 2)
+                    identityCard.id("profile-top")
+                    if !openTile.isEmpty { expandedCard.id("profile-expanded-" + openTile) }
+                    tileGrid
+                    footer
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 4)
+                .padding(.bottom, 108)
+                .dismissKeyboardOnTap()
+                .onAppear { uitestOpenProfileTile(proxy) }
+            }
+            .scrollDismissesKeyboard(.immediately)
         }
     }
 
@@ -1101,11 +1136,30 @@ struct ProfileView: View {
         let adv = (o["advanced"] as? [String: Any]) ?? [:]
         let advW = StoryLogic.intVal(adv["width"]) ?? 2880
         let advH = StoryLogic.intVal(adv["height"]) ?? 1620
+        let nb = (o["noobai"] as? [String: Any]) ?? [:]
+        let nbReady = StoryLogic.boolVal(nb["available"])
+        let nbCkpt = storyString(nb["checkpoint"])
+        let nbSteps = StoryLogic.intVal(nb["steps"]) ?? 28
+        let noobaiOn = selEngine == "noobai"
         return VStack(alignment: .leading, spacing: 10) {
+            Text("Image model").font(.caption2).foregroundStyle(.white.opacity(0.55))
+            HStack(spacing: 6) {
+                imageEngineButton("anima", "Anima Turbo")
+                imageEngineButton("noobai", "NoobAI-XL")
+            }
+            Text(noobaiOn
+                 ? "NoobAI-XL: Danbooru-tag anime model with broad copyright-character knowledge. 28 steps, 1344\u{00D7}768 backgrounds (~35\u{2013}45 s). Reference images use img2img."
+                 : "Anima Turbo: fast local anime model (8 steps, 1920\u{00D7}1080). Best for painterly backgrounds and original characters.")
+                .font(.caption2).foregroundStyle(.white.opacity(0.58))
+                .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top) {
-                Text(o.isEmpty ? "Connect to your PC to list its ComfyUI models." :
-                        "Found \(unets.count) diffusion model(s), \(clips.count) text encoder(s), \(vaes.count) VAE(s). High-detail pass: \(advW)\u{00D7}\(advH).")
+                Text(noobaiOn
+                     ? (nbReady ? "Selected: \(nbCkpt) \u{00B7} \(nbSteps) steps \u{00B7} CFG 5. High-detail auto pass is skipped for NoobAI."
+                                : "NoobAI-XL checkpoint not installed. Put NoobAI-XL-v1.1.safetensors in ComfyUI/models/checkpoints, then Refresh.")
+                     : (o.isEmpty ? "Connect to your PC to list its ComfyUI models."
+                                  : "Found \(unets.count) diffusion model(s), \(clips.count) text encoder(s), \(vaes.count) VAE(s). High-detail pass: \(advW)\u{00D7}\(advH)."))
                     .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button {
                     Task { await images.fetchImageOptions() }
@@ -1120,10 +1174,12 @@ struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
             }
-            HStack(alignment: .top, spacing: 8) {
-                optionMenu("Diffusion model (UNET)", selection: $selUnet, options: unets, autoName: def["unet"] ?? "")
-                optionMenu("Text encoder (CLIP)", selection: $selClip, options: clips, autoName: def["clip"] ?? "")
-                optionMenu("VAE", selection: $selVae, options: vaes, autoName: def["vae"] ?? "")
+            if !noobaiOn {
+                HStack(alignment: .top, spacing: 8) {
+                    optionMenu("Diffusion model (UNET)", selection: $selUnet, options: unets, autoName: def["unet"] ?? "")
+                    optionMenu("Text encoder (CLIP)", selection: $selClip, options: clips, autoName: def["clip"] ?? "")
+                    optionMenu("VAE", selection: $selVae, options: vaes, autoName: def["vae"] ?? "")
+                }
             }
             HStack(spacing: 8) {
                 Circle().fill(images.canPaint ? Color.green : Color.gray).frame(width: 7, height: 7)
@@ -1149,6 +1205,21 @@ struct ProfileView: View {
             if !onDevice.status.isEmpty { Text(onDevice.status).font(.caption2).foregroundStyle(.white.opacity(0.55)) }
             if !engineMsg.isEmpty { Text(engineMsg).font(.caption2).foregroundStyle(.white.opacity(0.55)) }
         }
+    }
+
+    private func imageEngineButton(_ id: String, _ title: String) -> some View {
+        let on = selEngine == id
+        return Button { selEngine = id } label: {
+            Text(title).font(.caption.weight(.semibold))
+                .foregroundStyle(on ? Color.white : Color.white.opacity(0.65))
+                .frame(maxWidth: .infinity).padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(on ? accent.opacity(0.28) : Color.white.opacity(0.05)))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(on ? accent.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("image-engine-\(id)")
     }
 
     private func optionMenu(_ label: String, selection: Binding<String>, options: [String], autoName: String) -> some View {
@@ -1550,7 +1621,8 @@ struct ProfileView: View {
         p["ambientAudio"] = ambientAudio
         p["storyColors"] = storyColors
         p["bgMotion"] = bgMotion
-        p["imageModel"] = ["unet": selUnet, "clip": selClip, "vae": selVae]
+        p["imageModel"] = ["engine": selEngine == "noobai" ? "noobai" : "anima",
+                           "unet": selUnet, "clip": selClip, "vae": selVae]
         if !personas.isEmpty {
             p["personas"] = personasPayload()
             p["activePersona"] = activeID
@@ -1578,6 +1650,7 @@ struct ProfileView: View {
         AmbientSoundscape.shared.setStoryAmbient(false, weather: "", scene: "", location: "")
         storyColors = true
         bgMotion = true
+        selEngine = "anima"
         selUnet = ""
         selClip = ""
         selVae = ""

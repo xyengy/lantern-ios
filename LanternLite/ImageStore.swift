@@ -21,6 +21,7 @@ final class ImageStore: ObservableObject {
     /// User-picked ComfyUI model files ("unet"/"clip"/"vae"); empty string = let the PC pick its default.
     func selectedModels() -> [String: String] {
         var out: [String: String] = [:]
+        out["engine"] = (defaults.string(forKey: "lantern.selectedEngine") == "noobai") ? "noobai" : "anima"
         for (key, def) in [("unet", "lantern.selectedUnet"), ("clip", "lantern.selectedClip"), ("vae", "lantern.selectedVae")] {
             let v = (defaults.string(forKey: def) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if !v.isEmpty { out[key] = v }

@@ -6,22 +6,43 @@ import UniformTypeIdentifiers
 /// (Choose a story / Create your own story / Saved stories), sync, footer.
 struct LibraryView: View {
     @ObservedObject var library: LibraryStore
-    @Binding var showProfile: Bool
-    @Binding var showNewStory: Bool
+    @ObservedObject var store: ModelStore
+    @ObservedObject var runner: LlamaRunner
     /// Story details page, presented as an overlay at the app root (ContentView).
     @Binding var detailTarget: StoryDetailTarget?
     let onOpenStory: ([String: Any]) -> Void
 
+    enum StartTab: String, CaseIterable, Hashable {
+        case choose, create, saved, profile
+        var title: String {
+            switch self {
+            case .choose: return "Choose"
+            case .create: return "Create"
+            case .saved: return "Saved"
+            case .profile: return "Profile"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .choose: return "books.vertical.fill"
+            case .create: return "square.and.pencil"
+            case .saved: return "bookmark.fill"
+            case .profile: return "person.crop.circle.fill"
+            }
+        }
+    }
+
     @AppStorage("lantern.serverURL") private var serverURL = "http://192.168.1.186:7777"
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
+    @AppStorage("lantern.selectedEngine") private var selectedEngine = "anima"
     @ObservedObject private var images = ImageStore.shared
+    @State private var tab: StartTab = .choose
     @State private var passcode = ""
     @State private var search = ""
+    @State private var savedSearch = ""
     @State private var showImporter = false
     @State private var importMsg = ""
-    @State private var startersOpen = true
-    @State private var savedOpen = false
     @State private var showSyncCard = false
     @State private var ollamaModels: [String] = []
     @State private var comfyReady = false
@@ -37,6 +58,7 @@ struct LibraryView: View {
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var q: String { search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    private var sq: String { savedSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
     /// PC search: every word must appear somewhere in the haystack.
     private func matchesAll(_ hay: String, _ query: String) -> Bool {
@@ -47,7 +69,7 @@ struct LibraryView: View {
     }
 
     private var filteredStories: [StorySummary] {
-        guard !q.isEmpty else { return library.stories }
+        guard !sq.isEmpty else { return library.stories }
         return library.stories.filter { s in
             var hay = [s.title, s.character_name ?? "", s.description ?? ""].joined(separator: " ")
             if let d = library.storyDict(id: s.id) {
@@ -56,7 +78,7 @@ struct LibraryView: View {
                     hay += " " + storyString(last["scene_name"])
                 }
             }
-            return matchesAll(hay, q)
+            return matchesAll(hay, sq)
         }
     }
 
@@ -84,8 +106,12 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        libraryContent
-            .confirmationDialog(
+        ZStack(alignment: .bottom) {
+            pageContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            tabBar
+        }
+        .confirmationDialog(
             pendingDelete.map { "Delete \u{201C}\($0.title)\u{201D} from this phone and your PC?" } ?? "",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
             titleVisibility: .visible
@@ -103,39 +129,197 @@ struct LibraryView: View {
             ExportShareSheet(file: file)
         }
         .onAppear {
+            tab = .choose
             if library.savedToken.isEmpty || library.syncNeedsRepair { showSyncCard = true }
             if passcode.isEmpty, let stored = SyncKeychain.read(), !stored.isEmpty { passcode = stored }
-            // Screenshot loop: jump straight to a section (collapsed panels above it).
-            let anchor = uitestArg("lantern.uitest.anchor")
-            if !anchor.isEmpty && anchor != "starters" {
-                withoutAnimation {
-                    startersOpen = false
-                    if anchor == "saved" { savedOpen = true }
-                }
-            }
         }
         .task { refreshStatus() }
     }
 
-    private var libraryContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            hero
-            pillsRow
-            searchBar
-            choosePanel.id("sec-starters")
-            createPanel
-            savedPanel.id("sec-saved")
-            // Once paired, syncing is fully automatic in the background - no manual Sync card.
-            if !library.hasSyncCredentials {
-                syncToggle.id("sec-sync")
-                if showSyncCard || library.syncNeedsRepair { syncCard }
-            }
-            importRow.id("sec-import")
-            Text("Private by design \u{00B7} 100% local")
-                .font(.caption).foregroundStyle(.white.opacity(0.4))
-                .frame(maxWidth: .infinity)
-                .padding(.top, 6)
+    @ViewBuilder
+    private var pageContent: some View {
+        switch tab {
+        case .choose:
+            choosePage
+        case .create:
+            NewStoryView(library: library, onClose: {
+                withoutAnimation { tab = .choose }
+            }, onCreated: { story in
+                library.storeStory(story)
+                onOpenStory(story)
+            }, embedded: true)
+        case .saved:
+            savedPage
+        case .profile:
+            ProfileView(library: library, store: store, runner: runner, onClose: {
+                withoutAnimation { tab = .choose }
+            }, embedded: true)
         }
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(StartTab.allCases, id: \.self) { t in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { tab = t }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: t.icon)
+                            .font(.system(size: 20, weight: .semibold))
+                            .overlay(alignment: .topTrailing) {
+                                if t == .saved && !library.stories.isEmpty {
+                                    Text("\(library.stories.count)")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                                        .padding(.horizontal, 4).padding(.vertical, 1)
+                                        .background(Capsule().fill(accent))
+                                        .offset(x: 10, y: -5)
+                                }
+                            }
+                        Text(t.title).font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(tab == t ? Color.white : Color.white.opacity(0.55))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 19, style: .continuous)
+                            .fill(tab == t ? accent.opacity(0.22) : Color.clear)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 19, style: .continuous)
+                            .strokeBorder(tab == t ? accent.opacity(0.42) : Color.clear, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(PressableButtonStyle(scale: 0.97))
+                .accessibilityIdentifier("tab-\(t.rawValue)")
+            }
+        }
+        .padding(5)
+        .background(
+            StaticGlassSurface(radius: 25, tintOpacity: 0.58, border: Color.white.opacity(0.12),
+                               shadowOpacity: 0.32, shadowRadius: 20, shadowY: 10, topHighlight: true)
+        )
+        .padding(.horizontal, 10)
+        .padding(.bottom, 4)
+    }
+
+    // MARK: Pages
+
+    private var choosePage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                hero
+                pillsRow
+                searchBar
+                choosePanel.id("sec-starters")
+                footerText
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 4)
+            .padding(.bottom, 104)
+        }
+        .scrollDismissesKeyboard(.immediately)
+    }
+
+    private var savedPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                pageHeading("SAVED STORIES", "Saved stories",
+                            "Continue or manage stories you\u{2019}ve started \u{2014} \(library.stories.count) saved")
+                savedSearchBar
+                savedListContent
+                importRow.id("sec-import")
+                if !library.hasSyncCredentials {
+                    syncToggle.id("sec-sync")
+                    if showSyncCard || library.syncNeedsRepair { syncCard }
+                }
+                footerText
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 6)
+            .padding(.bottom, 104)
+        }
+        .scrollDismissesKeyboard(.immediately)
+    }
+
+    private func pageHeading(_ kicker: String, _ title: String, _ subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(kicker).font(.caption2.weight(.bold)).tracking(1.8).foregroundStyle(accent.opacity(0.9))
+            Text(title).font(.system(size: 28, weight: .heavy)).foregroundStyle(.white)
+            Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.62))
+        }
+        .padding(.top, 2)
+    }
+
+    private var footerText: some View {
+        Text("Private by design \u{00B7} 100% local")
+            .font(.caption).foregroundStyle(.white.opacity(0.4))
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+    }
+
+    @ViewBuilder
+    private var savedListContent: some View {
+        if filteredStories.isEmpty {
+            Text(sq.isEmpty ? "No stories on this phone yet. Start one from the Choose tab."
+                            : "No saved stories match \u{201C}\(savedSearch)\u{201D}.")
+                .font(.footnote).foregroundStyle(.white.opacity(0.65))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
+        } else {
+            if sq.isEmpty, let latest = library.stories.first {
+                continueCard(latest)
+            }
+            ForEach(sq.isEmpty ? Array(filteredStories.dropFirst()) : filteredStories) { s in
+                storyRow(s)
+            }
+            if !exportMsg.isEmpty {
+                Text(exportMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if sq.isEmpty && !library.stories.isEmpty {
+                Button(role: .destructive) {
+                    confirmDeleteAll = true
+                } label: {
+                    Text("Delete all saved stories").font(.caption.weight(.semibold))
+                        .foregroundStyle(lanternRed.opacity(0.9))
+                        .frame(maxWidth: .infinity).padding(.vertical, 9)
+                        .background(Capsule().fill(Color.red.opacity(0.1)))
+                        .overlay(Capsule().strokeBorder(lanternRed.opacity(0.25), lineWidth: 1))
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("delete-all-stories")
+                .padding(.top, 4)
+                .confirmationDialog("Delete all saved stories from this phone and your PC?",
+                                    isPresented: $confirmDeleteAll, titleVisibility: .visible) {
+                    Button("Delete all", role: .destructive) { library.deleteAllStories() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("When sync is on, this also deletes every saved story on your PC. Starter stories are not affected.")
+                }
+            }
+        }
+    }
+
+    private var savedSearchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.footnote).foregroundStyle(.white.opacity(0.5))
+            TextField("Search saved stories\u{2026}", text: $savedSearch)
+                .font(.footnote)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .foregroundStyle(.white)
+                .accessibilityIdentifier("saved-search")
+            if !savedSearch.isEmpty {
+                Button { savedSearch = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.footnote).foregroundStyle(.white.opacity(0.45))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .staticGlass(radius: 16, tintOpacity: 0.3, border: Color.white.opacity(0.09),
+                      shadowOpacity: 0.16, shadowRadius: 12, shadowY: 5)
     }
 
     private func presentDetail(_ target: StoryDetailTarget) {
@@ -151,8 +335,8 @@ struct LibraryView: View {
 
     private var hero: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("LOCAL \u{00B7} VISUAL NOVEL")
-                .font(.caption2.weight(.bold)).tracking(1.8).foregroundStyle(accent.opacity(0.9))
+            Text("CHOOSE A STORY \u{00B7} LOCAL VISUAL NOVEL")
+                .font(.caption2.weight(.bold)).tracking(1.6).foregroundStyle(accent.opacity(0.9))
             Text("Stories painted on your\nown machine.")
                 .font(.system(size: 34, weight: .heavy))
                 .foregroundStyle(.white)
@@ -208,7 +392,8 @@ struct LibraryView: View {
         return "On-device model ready"
     }
     private var comfyPillText: String {
-        if comfyReady { return "ComfyUI ready \u{00B7} Anima backgrounds on" }
+        let eng = selectedEngine == "noobai" ? "NoobAI" : "Anima"
+        if comfyReady { return "ComfyUI ready \u{00B7} \(eng) backgrounds on" }
         if images.canPaint { return "ComfyUI offline \u{00B7} text still works" }
         return "PC art: sync first"
     }
@@ -307,132 +492,27 @@ struct LibraryView: View {
         .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 10)
     }
 
-    private func toggleStarters() {
-        let opening = !startersOpen
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
-            startersOpen = opening
-            // Accordion like the PC: opening one hides the other (unless a search is showing matches in both).
-            if opening && q.isEmpty { savedOpen = false }
-        }
-    }
-
-    private func toggleSaved() {
-        let opening = !savedOpen
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
-            savedOpen = opening
-            if opening && q.isEmpty { startersOpen = false }
-        }
-    }
-
     private var choosePanel: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                toggleStarters()
-            } label: {
-                panelHeader("Choose a story",
-                            q.isEmpty ? "All \(library.presets.count) starter stories" : "\(filteredPresets.count) match \u{201C}\(search)\u{201D}",
-                            open: startersOpen)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Choose a story").font(.headline.weight(.bold)).foregroundStyle(.white)
+                Spacer(minLength: 8)
+                Text(q.isEmpty ? "All \(library.presets.count) starter stories" : "\(filteredPresets.count) match \u{201C}\(search)\u{201D}")
+                    .font(.caption).foregroundStyle(.white.opacity(0.58))
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("toggle-starters")
-            if startersOpen {
-                Group {
-                    if filteredPresets.isEmpty {
-                        Text(q.isEmpty ? "Sync from your PC to bring the 25 painted starter cards over."
-                                       : "No starter stories match \u{201C}\(search)\u{201D}.")
-                            .font(.footnote).foregroundStyle(.white.opacity(0.6))
-                            .padding(.horizontal, 16).padding(.bottom, 14)
-                    } else {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                            ForEach(Array(filteredPresets.enumerated()), id: \.offset) { item in
-                                starterCard(item.element)
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 12)
+            if filteredPresets.isEmpty {
+                Text(q.isEmpty ? "Sync from your PC to bring the 25 painted starter cards over."
+                               : "No starter stories match \u{201C}\(search)\u{201D}.")
+                    .font(.footnote).foregroundStyle(.white.opacity(0.6))
+                    .padding(.vertical, 10)
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    ForEach(Array(filteredPresets.enumerated()), id: \.offset) { item in
+                        starterCard(item.element)
                     }
                 }
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)),
-                    removal: .opacity))
             }
         }
-        .background(panelBg())
-    }
-
-    private var createPanel: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.30)) { showNewStory = true }
-        } label: {
-            panelHeader("Create your own story", "Characters, art, features & model \u{2014} everything in one place", open: nil, chevron: "chevron.right")
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("create-story")
-        .background(panelBg())
-    }
-
-    private var savedPanel: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                toggleSaved()
-            } label: {
-                panelHeader("Saved stories",
-                            "Continue or manage stories you\u{2019}ve started \u{2014} \(library.stories.count) saved",
-                            open: savedOpen)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("toggle-saved")
-            if savedOpen {
-                Group {
-                    if filteredStories.isEmpty {
-                        Text(q.isEmpty ? "No stories on this phone yet. Start one from the starter cards above."
-                                       : "No saved stories match \u{201C}\(search)\u{201D}.")
-                            .font(.footnote).foregroundStyle(.white.opacity(0.65))
-                            .padding(.horizontal, 16).padding(.bottom, 14)
-                    } else {
-                        VStack(spacing: 8) {
-                            if q.isEmpty, let latest = library.stories.first {
-                                continueCard(latest)
-                            }
-                            ForEach(q.isEmpty ? Array(filteredStories.dropFirst()) : filteredStories) { s in
-                                storyRow(s)
-                            }
-                            if !exportMsg.isEmpty {
-                                Text(exportMsg).font(.caption).foregroundStyle(.white.opacity(0.6))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            if q.isEmpty && !library.stories.isEmpty {
-                                Button(role: .destructive) {
-                                    confirmDeleteAll = true
-                                } label: {
-                                    Text("Delete all saved stories").font(.caption.weight(.semibold))
-                                        .foregroundStyle(lanternRed.opacity(0.9))
-                                        .frame(maxWidth: .infinity).padding(.vertical, 9)
-                                        .background(Capsule().fill(Color.red.opacity(0.1)))
-                                        .overlay(Capsule().strokeBorder(lanternRed.opacity(0.25), lineWidth: 1))
-                                }
-                                .buttonStyle(PressableButtonStyle())
-                                .accessibilityIdentifier("delete-all-stories")
-                                .padding(.top, 4)
-                                .confirmationDialog("Delete all saved stories from this phone and your PC?",
-                                                    isPresented: $confirmDeleteAll, titleVisibility: .visible) {
-                                    Button("Delete all", role: .destructive) { library.deleteAllStories() }
-                                    Button("Cancel", role: .cancel) {}
-                                } message: {
-                                    Text("When sync is on, this also deletes every saved story on your PC. Starter stories are not affected.")
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 12)
-                    }
-                }
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)),
-                    removal: .opacity))
-            }
-        }
-        .background(panelBg())
     }
 
     private func starterCard(_ p: [String: Any]) -> some View {

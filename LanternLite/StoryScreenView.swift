@@ -1330,7 +1330,7 @@ struct StoryScreenView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             // Fixed bubble height so every beat uses the same decent-size box (never full-screen,
             // never tiny); the extra room above the page arrows keeps them pinned to the bottom.
-            .frame(height: bubbleBoxHeight, alignment: .topLeading)
+            .frame(height: bubbleHeight(pages: pages, page: page), alignment: .topLeading)
             .clipped()
             // Empty area of the fixed-height bubble is tappable too (text has its own gesture).
             .background(Color.clear.contentShape(Rectangle()).onTapGesture {
@@ -1349,20 +1349,19 @@ struct StoryScreenView: View {
     /// chunks in reading order, then the character's spoken dialogue (the last narration chunk shares
     /// a page with the first dialogue chunk when both exist). Never dialogue before narration.
     private func bubblePages(for beat: [String: Any]) -> [(say: String?, narration: String?, dialogue: String?)] {
+        // Generous single-bubble capacity: most beats (like the PC bubble) stay whole on one page
+        // instead of being sliced into 3-line pages. Only genuinely long beats paginate.
+        let maxLines = 9.0
         let say = chunkText(beat["player_say"] as? String, lines: 5, charsPerLine: 42)
-        let narr = chunkText(beat["narration"] as? String, lines: 3, charsPerLine: 42)
-        let dialog = chunkText(beat["dialogue"] as? String, lines: 3, charsPerLine: 36)
+        let narr = chunkText(beat["narration"] as? String, lines: 8, charsPerLine: 42)
+        let dialog = chunkText(beat["dialogue"] as? String, lines: 8, charsPerLine: 40)
         var pages: [(say: String?, narration: String?, dialogue: String?)] = []
         for s in say { pages.append((say: s, narration: nil, dialogue: nil)) }
         let narrRaw = (beat["narration"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let dialogRaw = (beat["dialogue"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        // If the whole narration + reply fits in the fixed bubble, keep it on one page instead of
-        // splitting just because an old line-count estimate was conservative.
-        let scale = 16.0 / Double(max(12, bodyPoint))
-        let estNarrLines = Double(narrRaw.count) * scale / 46.0
-        let estDialogueLines = Double(dialogRaw.count) * scale / 42.0
+        // If the whole narration + reply fits the expanded bubble, keep it on one page.
         if !narrRaw.isEmpty || !dialogRaw.isEmpty,
-           estNarrLines + estDialogueLines <= 5.0 {
+           estTextLines(narrRaw) + estTextLines(dialogRaw) <= maxLines {
             pages.append((say: nil,
                           narration: narrRaw.isEmpty ? nil : narrRaw,
                           dialogue: dialogRaw.isEmpty ? nil : dialogRaw))
@@ -1370,13 +1369,43 @@ struct StoryScreenView: View {
         }
         if !narr.isEmpty {
             for n in narr.dropLast() { pages.append((say: nil, narration: n, dialogue: nil)) }
-            pages.append((say: nil, narration: narr.last, dialogue: dialog.first))
-            for d in dialog.dropFirst() { pages.append((say: nil, narration: nil, dialogue: d)) }
+            let lastN = narr[narr.count - 1]
+            if let d0 = dialog.first, estTextLines(lastN) + estTextLines(d0) <= maxLines {
+                pages.append((say: nil, narration: lastN, dialogue: d0))
+                for d in dialog.dropFirst() { pages.append((say: nil, narration: nil, dialogue: d)) }
+            } else {
+                pages.append((say: nil, narration: lastN, dialogue: nil))
+                for d in dialog { pages.append((say: nil, narration: nil, dialogue: d)) }
+            }
         } else {
             for d in dialog { pages.append((say: nil, narration: nil, dialogue: d)) }
         }
         if pages.isEmpty { pages.append((say: nil, narration: nil, dialogue: nil)) }
         return pages
+    }
+
+    /// Approximate wrapped line count for the current font size (same estimate for layout + paging).
+    private var bubbleCharsPerLine: Double {
+        max(18.0, 44.0 * 16.0 / Double(max(12, bodyPoint)))
+    }
+    private func estTextLines(_ s: String) -> Double {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return 0 }
+        return ceil(Double(t.count) / bubbleCharsPerLine)
+    }
+    /// Bubble grows with its text (up to ~10 lines) so a normal beat is one comfortably sized bubble.
+    private func bubbleHeight(pages: [(say: String?, narration: String?, dialogue: String?)], page: Int) -> CGFloat {
+        let minH = 135 + bodyPoint * 4.5
+        let cap = 135 + bodyPoint * 11.5
+        guard page >= 0, page < pages.count else { return minH }
+        let p = pages[page]
+        let say = storyString(p.say)
+        let narr = storyString(p.narration)
+        let dial = storyString(p.dialogue)
+        let lines = estTextLines(say) + estTextLines(narr) + estTextLines(dial)
+        var needed = 92 + bodyPoint * 1.44 * max(5, lines)
+        if !say.isEmpty && (!narr.isEmpty || !dial.isEmpty) { needed += 12 }
+        return min(cap, max(minH, needed))
     }
 
     @ViewBuilder
@@ -1409,7 +1438,7 @@ struct StoryScreenView: View {
                 RevealAttributedText(text: beatSpeechAttributed(narration: narration, dialogue: dialogue), speed: speed)
                     .font(dialogueFont)
                     .lineSpacing(4)
-                    .lineLimit(6)
+                    .lineLimit(12)
                     .truncationMode(.tail)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("story-dialogue")
@@ -1559,10 +1588,7 @@ struct StoryScreenView: View {
             .shadow(color: .black.opacity(0.28), radius: 7, x: 0, y: 3)
     }
 
-    /// Fixed height for the whole text bubble (including its arrows): about 207pt at the default
-    /// font, scaling with the reader font, so the box is always the same size and leaves the scene
-    /// and character visible.
-    private var bubbleBoxHeight: CGFloat { 135 + bodyPoint * 4.5 }
+    // Bubble height is computed per page by bubbleHeight(pages:page:).
 
     /// Tap on the chat bubble: next page first, then the next older beat when browsing history.
     /// It never writes/continues the story; only the Continue button does that.

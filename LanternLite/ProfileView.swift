@@ -62,6 +62,7 @@ struct ProfileView: View {
     @State private var mediaOrphanBytes: Int64 = 0
     @State private var exportURL: URL?
     @State private var ioLoaded = false
+    @State private var baselineSnapshot = ""
 
     // My character
     @State private var personas: [[String: String]] = []
@@ -74,6 +75,23 @@ struct ProfileView: View {
     @State private var loadedPersonas = false
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
+
+    /// All editable profile values in one string, so the in-page Confirm button can tell
+    /// whether anything has actually changed since the page opened / last confirm.
+    private var profileSnapshot: String {
+        let personaText = personas.map { p in
+            [p["id"] ?? "", p["name"] ?? "", p["pronouns"] ?? "", p["desc"] ?? "", p["image"] ?? ""].joined(separator: "|")
+        }.joined(separator: ";")
+        return [
+            playerName, pronouns, avatar, accentHex, mood, theme, fontDesign, textSize, textSpeed,
+            String(fontSize), String(boxOpacity), String(inputAssist), String(autoBackgrounds), String(autoAdvancedBg),
+            String(autoCharacters), String(showChoices), String(quickChoices), String(weatherFx),
+            String(ambientAudio), String(storyColors), String(bgMotion), textEngine,
+            selEngine, selUnet, selClip, selVae,
+            personaText, activeID, charName, charPronouns, charDesc,
+        ].joined(separator: "\u{1F}")
+    }
+    private var profileDirty: Bool { !baselineSnapshot.isEmpty && profileSnapshot != baselineSnapshot }
     private let swatches = ["#ff7a9c", "#f0a75a", "#9fd67a", "#5fd4c4", "#6ea8ff", "#a99bff"]
     private let pronounOptions = ["", "she/her", "he/him", "they/them", "it/its"]
     private let personaPronounOptions = ["", "she/her", "he/him", "they/them", "it/its"]
@@ -118,6 +136,7 @@ struct ProfileView: View {
             withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { cardIn = true }
             // Ambient sound belongs to the story screen only; the profile never starts playback.
             loadPersonas()
+            if baselineSnapshot.isEmpty { baselineSnapshot = profileSnapshot }
             if !ioLoaded {
                 ioLoaded = true
                 Task {
@@ -1547,7 +1566,9 @@ struct ProfileView: View {
             .buttonStyle(PressableButtonStyle())
             .accessibilityIdentifier("profile-reset")
             Spacer()
+            let confirmDisabled = embedded && !profileDirty
             Button {
+                if embedded { baselineSnapshot = profileSnapshot }
                 // Same as the Windows UI: saving the profile pushes the merged values to the
                 // PC's /api/profile so both sides stay in step.
                 if let payload = mergedProfilePayload() {
@@ -1555,12 +1576,15 @@ struct ProfileView: View {
                 }
                 dismissDialog()
             } label: {
-                Text("Done").font(.caption.weight(.bold)).foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                Text(embedded ? "Confirm" : "Done")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(confirmDisabled ? Color.white.opacity(0.42) : Color(red: 0.09, green: 0.07, blue: 0.04))
                     .padding(.horizontal, 22).padding(.vertical, 10)
-                    .background(Capsule().fill(accent))
-                    .shadow(color: accent.opacity(0.3), radius: 12, x: 0, y: 6)
+                    .background(Capsule().fill(confirmDisabled ? Color.white.opacity(0.12) : accent))
+                    .shadow(color: confirmDisabled ? .clear : accent.opacity(0.3), radius: 12, x: 0, y: 6)
             }
             .buttonStyle(PressableButtonStyle())
+            .disabled(confirmDisabled)
             .accessibilityIdentifier("profile-done")
         }
         .padding(.horizontal, 16)

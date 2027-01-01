@@ -2,6 +2,13 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+/// Clear the remembered custom-story draft (used after a story is created or when discarded).
+func clearNewStoryDraft() {
+    let keys = ["title", "desc", "tone", "style", "playerRole", "charName", "charRole", "charLook",
+                "setting", "opening", "dice", "phone", "status", "cover", "bg", "char"]
+    for key in keys { UserDefaults.standard.removeObject(forKey: "lantern.draft." + key) }
+}
+
 /// Start screen — port of the PC site: hero, status pills, search, purple accordion panels
 /// (Choose a story / Create your own story / Saved stories), sync, footer.
 struct LibraryView: View {
@@ -55,6 +62,9 @@ struct LibraryView: View {
     @State private var exportMsg = ""
     @State private var exportedFile: ExportedFile?
     @State private var importBusy = false
+    @State private var createEditorOpen = false
+    @State private var showDiscardDraft = false
+    @State private var draftRevision = 0
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var q: String { search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -145,12 +155,16 @@ struct LibraryView: View {
         case .choose:
             choosePage
         case .create:
-            NewStoryView(library: library, onClose: {
-                withoutAnimation { tab = .choose }
-            }, onCreated: { story in
-                library.storeStory(story)
-                onOpenStory(story)
-            }, embedded: true)
+            if createEditorOpen {
+                NewStoryView(library: library, onClose: {
+                    withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.22)) { createEditorOpen = false }
+                }, onCreated: { story in
+                    library.storeStory(story)
+                    onOpenStory(story)
+                }, embedded: true)
+            } else {
+                createPage
+            }
         case .saved:
             savedPage
         case .profile:
@@ -247,6 +261,145 @@ struct LibraryView: View {
             .padding(.bottom, 104)
         }
         .scrollDismissesKeyboard(.immediately)
+    }
+
+    // MARK: Create page (simple landing + drafts + created stories)
+
+    private var draftHasContent: Bool {
+        _ = draftRevision
+        let ud = UserDefaults.standard
+        let textKeys = ["title", "desc", "tone", "style", "playerRole", "charName", "charRole", "charLook", "setting", "opening"]
+        for k in textKeys {
+            if !(ud.string(forKey: "lantern.draft." + k) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return true
+            }
+        }
+        for k in ["cover", "bg", "char"] {
+            if !(ud.string(forKey: "lantern.draft." + k) ?? "").isEmpty { return true }
+        }
+        return false
+    }
+
+    private var draftInfo: (title: String, charName: String, cover: String) {
+        _ = draftRevision
+        let ud = UserDefaults.standard
+        let title = (ud.string(forKey: "lantern.draft.title") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let char = (ud.string(forKey: "lantern.draft.charName") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let cover = ud.string(forKey: "lantern.draft.cover") ?? ""
+        return (title, char, cover)
+    }
+
+    private var customStories: [StorySummary] {
+        library.stories.filter { ($0.preset_id ?? "") == "custom" }
+    }
+
+    private var createPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                pageHeading("CREATE A STORY", "Create your own story", "Bring your own characters, setting and opening scene.")
+                createCTA
+                if draftHasContent { draftSection }
+                if !customStories.isEmpty { createdStoriesSection }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 6)
+            .padding(.bottom, 108)
+        }
+        .scrollDismissesKeyboard(.immediately)
+    }
+
+    private var createCTA: some View {
+        VStack(spacing: 15) {
+            Text("Want to make your own story?")
+                .font(.system(size: 21, weight: .heavy))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+            Button {
+                withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.22)) { createEditorOpen = true }
+            } label: {
+                Text("Create a story")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
+                    .padding(.horizontal, 24).padding(.vertical, 11)
+                    .background(Capsule().fill(accent))
+                    .shadow(color: accent.opacity(0.3), radius: 12, x: 0, y: 6)
+            }
+            .buttonStyle(PressableButtonStyle())
+            .accessibilityIdentifier("create-story-button")
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 32).padding(.horizontal, 16)
+        .staticGlass(radius: 24, tintOpacity: 0.3, border: Color.white.opacity(0.09),
+                      shadowOpacity: 0.2, shadowRadius: 16, shadowY: 8, topHighlight: true)
+    }
+
+    private var draftSection: some View {
+        let d = draftInfo
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Drafts").font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                Spacer(minLength: 8)
+                Text("1").font(.caption).foregroundStyle(.white.opacity(0.55))
+            }
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.22)) { createEditorOpen = true }
+                } label: {
+                    HStack(spacing: 10) {
+                        Group {
+                            if let img = ImageStore.uiImage(ref: d.cover, maxPixel: 160) {
+                                Image(uiImage: img).resizable().scaledToFill()
+                            } else {
+                                Text(String((d.title.isEmpty ? (d.charName.isEmpty ? "D" : d.charName) : d.title).prefix(1)).uppercased())
+                                    .font(.headline.weight(.bold)).foregroundStyle(.white.opacity(0.82))
+                            }
+                        }
+                        .frame(width: 42, height: 42)
+                        .background(Color.white.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(d.title.isEmpty ? (d.charName.isEmpty ? "Untitled draft" : d.charName) : d.title)
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                            Text((d.charName.isEmpty ? "No character yet" : d.charName) + " \u{00B7} Draft \u{00B7} not started")
+                                .font(.caption2).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("draft-row")
+                Button {
+                    showDiscardDraft = true
+                } label: {
+                    Image(systemName: "trash").font(.footnote).foregroundStyle(.white.opacity(0.62))
+                        .staticGlassCircle(size: 32, tintOpacity: 0.3)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Discard draft")
+            }
+            .padding(10)
+            .innerCard(radius: 16)
+        }
+        .confirmationDialog("Discard this draft?", isPresented: $showDiscardDraft, titleVisibility: .visible) {
+            Button("Discard draft", role: .destructive) {
+                clearNewStoryDraft()
+                draftRevision += 1
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private var createdStoriesSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Your stories").font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                Spacer(minLength: 8)
+                Text("\(customStories.count)").font(.caption).foregroundStyle(.white.opacity(0.55))
+            }
+            ForEach(customStories) { s in storyRow(s) }
+        }
+        .padding(.top, 2)
     }
 
     private func pageHeading(_ kicker: String, _ title: String, _ subtitle: String) -> some View {

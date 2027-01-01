@@ -131,7 +131,21 @@ struct NewStoryView: View {
     }
 
     private var header: some View {
-        HStack {
+        HStack(spacing: 10) {
+            if embedded {
+                Button { onClose() } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left").font(.caption2.weight(.bold))
+                        Text("Back").font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(.white.opacity(0.82))
+                    .padding(.horizontal, 11).padding(.vertical, 7)
+                    .background(Capsule().fill(Color.white.opacity(0.075)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("newstory-back")
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Create your own story").font(.title3.weight(.bold)).foregroundStyle(.white)
                 Text("Characters, art, features & model \u{2014} everything in one place")
@@ -472,14 +486,16 @@ struct NewStoryView: View {
                 Text(warning).font(.caption2).foregroundStyle(lanternRed)
             }
             HStack(spacing: 10) {
-                Button { onClose() } label: {
-                    Text("Cancel").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
-                        .padding(.horizontal, 14).padding(.vertical, 9)
-                        .background(Capsule().fill(Color.white.opacity(0.075)))
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                if !embedded {
+                    Button { onClose() } label: {
+                        Text("Cancel").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .background(Capsule().fill(Color.white.opacity(0.075)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityIdentifier("newstory-cancel")
                 }
-                .buttonStyle(PressableButtonStyle())
-                .accessibilityIdentifier("newstory-cancel")
                 Spacer()
                 Button { create() } label: {
                     Text("Begin story \u{2192}").font(.footnote.weight(.bold)).foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
@@ -527,6 +543,7 @@ struct NewStoryView: View {
             coverImage: coverRef, backgroundImage: bgRef, characterImage: charRef)
         creating = true
         onCreated(story)
+        clearNewStoryDraft()
         onClose()
     }
 

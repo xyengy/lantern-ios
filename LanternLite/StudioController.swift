@@ -61,7 +61,7 @@ enum StudioError: LocalizedError {
 final class StudioController: ObservableObject {
     @Published var draft: StudioDraft {
         didSet {
-            guard !suppressSave else { return }
+            guard !suppressSave, editingStoryID == nil else { return }
             StudioStore.save(draft)
             library.scheduleDraftPush()
             savedPulse += 1
@@ -82,13 +82,25 @@ final class StudioController: ObservableObject {
 
     let library: LibraryStore
     let runner: LlamaRunner
+    let editingStoryID: String?
+    private let editingBase: [String: Any]?
+    var isEditing: Bool { editingStoryID != nil }
     private var suppressSave = false
     private var pendingSyncReload = false
 
-    init(library: LibraryStore, runner: LlamaRunner) {
+    init(library: LibraryStore, runner: LlamaRunner, editingStory: [String: Any]? = nil) {
         self.library = library
         self.runner = runner
-        self.draft = StudioStore.load()
+        if let story = editingStory, !StoryLogic.str(story["id"]).isEmpty,
+           StoryLogic.str(story["preset_id"]) == "custom" {
+            self.editingStoryID = StoryLogic.str(story["id"])
+            self.editingBase = story
+            self.draft = StudioDraft.fromStory(story)
+        } else {
+            self.editingStoryID = nil
+            self.editingBase = nil
+            self.draft = StudioStore.load()
+        }
     }
 
     // MARK: - Small helpers
@@ -113,11 +125,18 @@ final class StudioController: ObservableObject {
     }
 
     func saveNow() {
+        guard editingStoryID == nil else { return }
         StudioStore.save(draft)
         library.scheduleDraftPush(delayMs: 0)
     }
 
+    func resetEditingDraft() {
+        guard let base = editingBase else { return }
+        draft = StudioDraft.fromStory(base)
+    }
+
     func clearAfterCreate() {
+        guard editingStoryID == nil else { return }
         suppressSave = true
         StudioStore.clear()
         clearNewStoryDraft()
@@ -128,6 +147,7 @@ final class StudioController: ObservableObject {
 
     /// A newer draft arrived from the PC / another device: refresh the editor without marking it dirty.
     func reloadDraftFromSync() {
+        guard editingStoryID == nil else { return }
         guard busy.isEmpty else { pendingSyncReload = true; return }
         pendingSyncReload = false
         let ud = UserDefaults.standard
@@ -892,6 +912,52 @@ final class StudioController: ObservableObject {
             features: features, playerPronouns: player.pronouns,
             coverImage: draft.coverImage, backgroundImage: firstBg,
             characterImage: lead.primaryImage, roleplayStyle: rp, studio: studio)
+    }
+
+    /// Build the updated story for an existing custom story: Studio fields come from the draft while
+    /// saved progress (turns, saves, guests, calendar, recaps, current scene/background) stays intact.
+    func makeEditedStory() -> [String: Any]? {
+        guard let sid = editingStoryID else { return nil }
+        guard let fresh = makeStory() else { return nil }
+        let base = library.storyDict(id: sid) ?? editingBase ?? [:]
+        var out = base
+        let keys = [
+            "title", "description", "premise", "player_name", "player_pronouns", "player_role",
+            "character_name", "character_role", "character_look", "tone", "opening_brief",
+            "world_setting", "additional_settings", "sourcebook_id", "characters", "player_characters",
+            "backgrounds", "intro_turns", "intro_backgrounds", "intro_char_pos", "intro_title",
+            "one_line_intro", "detailed_intro", "hashtags", "choices", "play_settings", "roleplay_style",
+            "cover_image", "features", "art_style", "art_style_id", "accent", "palette",
+            "system_prompt", "prompt_version",
+        ]
+        for k in keys {
+            if let v = fresh[k] { out[k] = v }
+        }
+        // Merge any newly painted lead sprites without discarding existing mood art.
+        if let cimgs = fresh["character_images"] as? [String: Any], !cimgs.isEmpty {
+            var merged = out["character_images"] as? [String: Any] ?? [:]
+            for (k, v) in cimgs { merged[k] = v }
+            out["character_images"] = merged
+            if let calm = cimgs["calm"] as? String, !calm.isEmpty {
+                out["character_image"] = calm
+                out["character_mood"] = "calm"
+            }
+        }
+        // Keep the current backdrop (progress) unless the story never had one.
+        let oldBg = StoryLogic.str(out["background_image"])
+        let newBg = StoryLogic.str(fresh["background_image"])
+        if oldBg.isEmpty && !newBg.isEmpty { out["background_image"] = newBg }
+        // Turning luck checks off must not leave a locked check on the latest beat.
+        if StoryLogic.storyFeatures(fresh)["dice"] != true,
+           var turns = out["turns"] as? [[String: Any]], !turns.isEmpty {
+            turns[turns.count - 1].removeValue(forKey: "check")
+            turns[turns.count - 1].removeValue(forKey: "check_roll")
+            out["turns"] = turns
+        }
+        out["id"] = sid
+        out["preset_id"] = "custom"
+        out["updated"] = Int(Date().timeIntervalSince1970)
+        return out
     }
 }
 

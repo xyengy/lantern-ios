@@ -221,7 +221,7 @@ struct ContentView: View {
                     .ignoresSafeArea()
                     .zIndex(9)
                     .transition(.opacity)
-                StoryDetailView(library: library, target: target, onStart: { story in
+                StoryDetailView(library: library, runner: runner, target: target, onStart: { story in
                     if player.busy, storyString(story["id"]) != player.storyID {
                         showNotice("A beat is still being written \u{2014} finish it, then open this story.")
                         return

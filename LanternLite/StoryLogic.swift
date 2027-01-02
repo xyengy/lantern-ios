@@ -212,6 +212,16 @@ enum StoryLogic {
             if let players = studio["player_characters"] as? [[String: Any]], !players.isEmpty { story["player_characters"] = players }
             if let bgs = studio["backgrounds"] as? [[String: Any]], !bgs.isEmpty { story["backgrounds"] = bgs }
             if let turns = studio["intro_turns"] as? [Any], !turns.isEmpty { story["intro_turns"] = turns }
+            if let ib = studio["intro_backgrounds"] as? [Any] {
+                story["intro_backgrounds"] = ib.prefix(50).map { raw -> Int in
+                    let n = intVal(raw) ?? -1
+                    return n < 0 ? -1 : n
+                }
+            }
+            let introCount = (studio["intro_turns"] as? [Any])?.count ?? 0
+            if let cp = intVal(studio["intro_char_pos"]) {
+                story["intro_char_pos"] = max(0, min(introCount, cp))
+            }
             let introTitle = String(str(studio["intro_title"]).prefix(40))
             story["intro_title"] = introTitle
             story["one_line_intro"] = String(str(studio["one_line_intro"]).prefix(240))

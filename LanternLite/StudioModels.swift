@@ -348,6 +348,185 @@ struct StudioDraft: Codable, Equatable {
     }
 }
 
+extension StudioDraft {
+    /// Build a Story Studio draft from an existing custom story (PC story dict or iOS story file).
+    static func fromStory(_ story: [String: Any]) -> StudioDraft {
+        func clip(_ v: Any?, _ n: Int) -> String {
+            String(StoryLogic.str(v).trimmingCharacters(in: .whitespacesAndNewlines).prefix(n))
+        }
+        var d = StudioDraft()
+        d.writingMethod = "new"
+        d.worldSetting = clip(story["world_setting"], 8000)
+        if d.worldSetting.isEmpty { d.worldSetting = clip(story["premise"], 8000) }
+        d.additionalSettings = clip(story["additional_settings"], 8000)
+        d.sourcebookId = clip(story["sourcebook_id"], 64)
+
+        func mapChar(_ raw: [String: Any]) -> StudioCharacter? {
+            let name = clip(raw["name"], 40)
+            if name.isEmpty { return nil }
+            var c = StudioCharacter()
+            let rawID = clip(raw["id"], 24)
+            if !rawID.isEmpty { c.id = rawID }
+            c.name = name
+            c.short = clip(raw["short"], 80)
+            c.description = clip(raw["description"], 1000)
+            c.look = clip(raw["look"], 300)
+            c.pronouns = clip(raw["pronouns"], 20)
+            c.image = clip(raw["image"], 500)
+            var outfits: [StudioOutfit] = []
+            if let rawOutfits = raw["outfits"] as? [[String: Any]] {
+                for o in rawOutfits.prefix(10) {
+                    var oid = clip(o["id"], 24)
+                    if oid.isEmpty { oid = StudioID.make() }
+                    outfits.append(StudioOutfit(id: oid, name: clip(o["name"], 20),
+                                                description: clip(o["description"], 60), image: clip(o["image"], 500)))
+                }
+            }
+            if outfits.isEmpty { outfits = [StudioOutfit(name: "Default outfit")] }
+            if !c.image.isEmpty && outfits[0].image.isEmpty { outfits[0].image = c.image }
+            if c.image.isEmpty && !outfits[0].image.isEmpty { c.image = outfits[0].image }
+            c.outfits = outfits
+            if let exprs = raw["expressions"] as? [String: Any] {
+                var out: [String: String] = [:]
+                for item in StudioExpression.all {
+                    let ref = clip(exprs[item.key], 500)
+                    if !ref.isEmpty { out[item.key] = ref }
+                }
+                c.expressions = out
+            }
+            return c
+        }
+
+        var chars: [StudioCharacter] = []
+        if let rawChars = story["characters"] as? [[String: Any]] {
+            chars = rawChars.compactMap { mapChar($0) }
+        }
+        if chars.isEmpty && (!clip(story["character_name"], 60).isEmpty || !clip(story["character_role"], 600).isEmpty) {
+            let name = clip(story["character_name"], 40)
+            let lead: [String: Any] = [
+                "name": name.isEmpty ? "The Stranger" : name,
+                "short": clip(story["character_role"], 80),
+                "description": clip(story["character_role"], 1000),
+                "look": clip(story["character_look"], 300),
+                "image": clip(story["character_image"], 500),
+            ]
+            if let c = mapChar(lead) { chars = [c] }
+        }
+        d.characters = Array(chars.prefix(10))
+
+        var players: [StudioCharacter] = []
+        if let rawPlayers = story["player_characters"] as? [[String: Any]] {
+            players = rawPlayers.compactMap { mapChar($0) }
+        }
+        if players.isEmpty && (!clip(story["player_name"], 24).isEmpty || !clip(story["player_role"], 2000).isEmpty) {
+            let name = clip(story["player_name"], 40)
+            let p: [String: Any] = [
+                "name": name.isEmpty ? "Traveler" : name,
+                "description": clip(story["player_role"], 1000),
+                "pronouns": clip(story["player_pronouns"], 20),
+            ]
+            if let c = mapChar(p) { players = [c] }
+        }
+        d.playerCharacters = Array(players.prefix(10))
+
+        var bgs: [StudioBackground] = []
+        if let rawBgs = story["backgrounds"] as? [[String: Any]] {
+            for b in rawBgs.prefix(50) {
+                let name = clip(b["name"], 40)
+                let desc = clip(b["description"], 300)
+                let img = clip(b["image"], 500)
+                if name.isEmpty && desc.isEmpty && img.isEmpty { continue }
+                var bg = StudioBackground(name: name, description: desc, image: img)
+                let bid = clip(b["id"], 24)
+                if !bid.isEmpty { bg.id = bid }
+                bgs.append(bg)
+            }
+        }
+        if bgs.isEmpty && !clip(story["background_image"], 500).isEmpty {
+            bgs = [StudioBackground(name: "Opening scene", description: clip(story["premise"], 300),
+                                    image: clip(story["background_image"], 500))]
+        }
+        d.backgrounds = bgs
+
+        var turns: [String] = []
+        if let rawTurns = story["intro_turns"] as? [Any] {
+            for t in rawTurns.prefix(50) {
+                let text: String
+                if let s = t as? String { text = s }
+                else if let obj = t as? [String: Any] { text = StoryLogic.str(obj["text"]) }
+                else { text = "" }
+                let cleaned = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
+                if !cleaned.isEmpty { turns.append(cleaned) }
+            }
+        }
+        if turns.isEmpty, let first = (story["turns"] as? [[String: Any]])?.first {
+            let nar = clip(first["narration"], 600)
+            let dial = clip(first["dialogue"], 600)
+            if !nar.isEmpty { turns.append(nar) }
+            if !dial.isEmpty { turns.append(dial) }
+        }
+        d.introTurns = turns
+        if let rawIB = story["intro_backgrounds"] as? [Any] {
+            d.introBackgrounds = rawIB.prefix(50).map { raw in
+                let n = StoryLogic.intVal(raw) ?? -1
+                return n < 0 ? -1 : n
+            }
+        }
+        d.introCharPos = max(0, min(turns.count, StoryLogic.intVal(story["intro_char_pos"]) ?? 1))
+
+        var choices: [StudioChoice] = []
+        if let rawChoices = story["choices"] as? [[String: Any]] {
+            for c in rawChoices.prefix(4) {
+                let t = clip(c["text"], 200)
+                if !t.isEmpty { choices.append(StudioChoice(text: t, useDice: StoryLogic.boolVal(c["use_dice"]))) }
+            }
+        }
+        if choices.isEmpty, let first = (story["turns"] as? [[String: Any]])?.first,
+           let raw = first["choices"] as? [Any] {
+            for c in raw.prefix(4) {
+                let t = clip(c, 200)
+                if !t.isEmpty { choices.append(StudioChoice(text: t, useDice: false)) }
+            }
+        }
+        d.choices = choices
+        d.introTitle = clip(story["intro_title"], 40)
+        d.title = clip(story["title"], 40)
+        let one = clip(story["one_line_intro"], 80)
+        d.oneLineIntro = one.isEmpty ? clip(story["description"], 80) : one
+        d.description = clip(story["description"], 240)
+        if d.description.isEmpty { d.description = d.oneLineIntro }
+        d.detailedIntro = clip(story["detailed_intro"], 1000)
+        d.hashtags = ((story["hashtags"] as? [Any]) ?? []).prefix(10).map { clip($0, 24) }.filter { !$0.isEmpty }
+        d.opening = clip(story["opening_brief"], 600)
+        d.coverImage = clip(story["cover_image"], 500)
+        d.style = clip(story["art_style_id"], 80)
+        d.tone = clip(story["tone"], 80)
+        d.model = StoryLogic.boolVal(story["model_auto"]) ? "" : clip(story["model"], 120)
+        if let rawPS = story["play_settings"] as? [String: Any],
+           let data = try? JSONSerialization.data(withJSONObject: rawPS) {
+            let dec = JSONDecoder()
+            dec.keyDecodingStrategy = .convertFromSnakeCase
+            if let ps = try? dec.decode(StudioPlaySettings.self, from: data) {
+                d.playSettings = ps
+            }
+        } else if let features = story["features"] as? [String: Any] {
+            d.playSettings.diceEvent = StoryLogic.boolVal(features["dice"])
+            d.playSettings.messages = StoryLogic.boolVal(features["phone"])
+            d.playSettings.statusWindow = StoryLogic.boolVal(features["status"])
+        }
+        if let rawRP = (story["roleplay_style"] as? [String: Any]) ?? (story["roleplayStyle"] as? [String: Any]),
+           let data = try? JSONSerialization.data(withJSONObject: rawRP) {
+            let dec = JSONDecoder()
+            dec.keyDecodingStrategy = .convertFromSnakeCase
+            if let rp = try? dec.decode(StudioRoleplayStyle.self, from: data) {
+                d.roleplayStyle = rp
+            }
+        }
+        d.seededProfile = false
+        return d
+    }
+}
+
 enum StudioID {
     static func make() -> String {
         String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(12))

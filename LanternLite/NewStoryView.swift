@@ -10,6 +10,7 @@ struct NewStoryView: View {
     @StateObject private var studio: StudioController
     let onClose: () -> Void
     let onCreated: ([String: Any]) -> Void
+    let onSaved: (([String: Any]) -> Void)?
     var embedded: Bool = false
 
     @AppStorage("lantern.accentHex") private var accentHex = "#f0a75a"
@@ -18,14 +19,16 @@ struct NewStoryView: View {
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var creating = false
 
-    init(library: LibraryStore, runner: LlamaRunner, onClose: @escaping () -> Void,
-         onCreated: @escaping ([String: Any]) -> Void, embedded: Bool = false) {
+    init(library: LibraryStore, runner: LlamaRunner, editingStory: [String: Any]? = nil,
+         onClose: @escaping () -> Void, onCreated: @escaping ([String: Any]) -> Void,
+         onSaved: (([String: Any]) -> Void)? = nil, embedded: Bool = false) {
         self.library = library
         self.runner = runner
         self.onClose = onClose
         self.onCreated = onCreated
+        self.onSaved = onSaved
         self.embedded = embedded
-        _studio = StateObject(wrappedValue: StudioController(library: library, runner: runner))
+        _studio = StateObject(wrappedValue: StudioController(library: library, runner: runner, editingStory: editingStory))
     }
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
@@ -93,7 +96,7 @@ struct NewStoryView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         StudioChipsView(studio: studio)
-                        Text(studio.coreValid ? "Everything required for Play test is ready. About text and cover image are optional." : "Complete everything except about text and cover image to test play.")
+                        Text(studioNote)
                             .font(.caption2)
                             .foregroundStyle(.white.opacity(0.6))
                             .frame(maxWidth: .infinity, alignment: .center)
@@ -137,6 +140,17 @@ struct NewStoryView: View {
         }
     }
 
+    private var studioNote: String {
+        if studio.isEditing {
+            return studio.coreValid
+                ? "Changes save to this story only; its saved beats and progress stay untouched."
+                : "Fill in the required Story Studio sections to save changes."
+        }
+        return studio.coreValid
+            ? "Everything required for Play test is ready. About text and cover image are optional."
+            : "Complete everything except about text and cover image to test play."
+    }
+
     // MARK: Top bar
 
     private var topBar: some View {
@@ -148,7 +162,7 @@ struct NewStoryView: View {
                 if embedded {
                     HStack(spacing: 3) {
                         Image(systemName: "chevron.left").font(.footnote.weight(.bold))
-                        Text("Create").font(.caption.weight(.semibold))
+                        Text(studio.isEditing ? "Back" : "Create").font(.caption.weight(.semibold))
                     }
                     .foregroundStyle(.white.opacity(0.9))
                     .padding(.horizontal, 10).padding(.vertical, 7)
@@ -168,7 +182,7 @@ struct NewStoryView: View {
             Menu {
                 Button(role: .destructive) {
                     studio.resetDraft()
-                } label: { Label("Reset draft", systemImage: "arrow.counterclockwise") }
+                } label: { Label(studio.isEditing ? "Reset changes" : "Reset draft", systemImage: "arrow.counterclockwise") }
                 Button {
                     studio.draft.playSettings = StudioPlaySettings()
                     studio.show("Play settings reset.")
@@ -180,17 +194,19 @@ struct NewStoryView: View {
                     .frame(width: 28, height: 30)
                     .contentShape(Rectangle())
             }
-            Button { playTest() } label: {
-                Text("Play test")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.white.opacity(studio.coreValid ? 0.9 : 0.4))
-                    .padding(.horizontal, 11).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.14)))
+            if !studio.isEditing {
+                Button { playTest() } label: {
+                    Text("Play test")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white.opacity(studio.coreValid ? 0.9 : 0.4))
+                        .padding(.horizontal, 11).padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.14)))
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(!studio.coreValid || creating || !studio.busy.isEmpty)
             }
-            .buttonStyle(PressableButtonStyle())
-            .disabled(!studio.coreValid || creating || !studio.busy.isEmpty)
             Button { beginStory() } label: {
-                Text("Create story")
+                Text(studio.isEditing ? "Save changes" : "Create story")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.white.opacity(studio.coreValid ? 0.95 : 0.4))
                     .lineLimit(1)
@@ -200,7 +216,7 @@ struct NewStoryView: View {
             }
             .buttonStyle(PressableButtonStyle())
             .disabled(!studio.coreValid || creating || !studio.busy.isEmpty)
-            .accessibilityIdentifier("newstory-begin")
+            .accessibilityIdentifier(studio.isEditing ? "newstory-save" : "newstory-begin")
         }
         .padding(.horizontal, 12)
         .padding(.top, embedded ? 4 : 8)
@@ -268,7 +284,7 @@ struct NewStoryView: View {
                     .buttonStyle(PressableButtonStyle())
                 } else {
                     Button { beginStory() } label: {
-                        Text("Create story \u{2192}")
+                        Text(studio.isEditing ? "Save changes \u{2192}" : "Create story \u{2192}")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
                             .frame(maxWidth: .infinity).padding(.vertical, 11)
@@ -280,7 +296,9 @@ struct NewStoryView: View {
                     .opacity(studio.coreValid ? 1 : 0.45)
                 }
             }
-            Text("Drafts save automatically on this device. Your characters, images and ideas stay private on your machine.")
+            Text(studio.isEditing
+                 ? "Changes save to this story only. Saved beats and progress stay untouched."
+                 : "Drafts save automatically on this device. Your characters, images and ideas stay private on your machine.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.5))
                 .multilineTextAlignment(.center)
@@ -326,6 +344,14 @@ struct NewStoryView: View {
 
     private func beginStory() {
         guard !creating, studio.busy.isEmpty else { return }
+        if studio.isEditing {
+            guard let updated = studio.makeEditedStory() else { return }
+            creating = true
+            onSaved?(updated)
+            creating = false
+            onClose()
+            return
+        }
         guard let story = studio.makeStory() else { return }
         creating = true
         studio.clearAfterCreate()
@@ -337,6 +363,11 @@ struct NewStoryView: View {
 
 extension StudioController {
     func resetDraft() {
+        if isEditing {
+            resetEditingDraft()
+            show("Changes reset.")
+            return
+        }
         clearAfterCreate()
         show("Draft reset.")
     }

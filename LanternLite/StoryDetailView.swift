@@ -21,6 +21,7 @@ struct StoryDetailTarget: Identifiable {
 /// Back / Begin story → (or Continue story →) footer.
 struct StoryDetailView: View {
     @ObservedObject var library: LibraryStore
+    let runner: LlamaRunner
     @ObservedObject private var images = ImageStore.shared
     let target: StoryDetailTarget
     let onStart: ([String: Any]) -> Void
@@ -41,6 +42,7 @@ struct StoryDetailView: View {
     @State private var selectedMood = ""
     @State private var faceBusy = false
     @State private var showEdit = false
+    @State private var showStudioEdit = false
     @State private var showDelete = false
     @State private var editTitle = ""
     @State private var editDesc = ""
@@ -279,6 +281,20 @@ struct StoryDetailView: View {
             Button("Cancel", role: .cancel) {}
         }
         .sheet(isPresented: $showEdit) { editSheet }
+        .fullScreenCover(isPresented: $showStudioEdit) {
+            if let sid = target.storyID,
+               let current = library.storyDict(id: sid) ?? (story.isEmpty ? nil : story) {
+                NewStoryView(
+                    library: library, runner: runner, editingStory: current,
+                    onClose: { showStudioEdit = false },
+                    onCreated: { _ in },
+                    onSaved: { updated in
+                        story = updated
+                        library.storeStory(updated)
+                        Task { _ = await library.pushStoryNow(updated) }
+                    })
+            }
+        }
     }
 
     private func onLoaded() {
@@ -630,7 +646,22 @@ struct StoryDetailView: View {
     // MARK: Footer
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+            if !isPreset && !story.isEmpty && storyString(story["preset_id"]) == "custom" {
+                Button { showStudioEdit = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles").font(.caption2.weight(.bold))
+                        Text("Edit in Story Studio").font(.caption.weight(.bold))
+                    }
+                    .foregroundStyle(.white.opacity(0.94))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(accent.opacity(0.26)))
+                    .overlay(Capsule().strokeBorder(accent.opacity(0.55), lineWidth: 1))
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("detail-studio-edit")
+            }
             Text(footNote).font(.caption2).foregroundStyle(.white.opacity(0.5))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {

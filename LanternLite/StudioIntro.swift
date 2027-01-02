@@ -135,20 +135,28 @@ struct StudioIntroEditorView: View {
     @ObservedObject var studio: StudioController
     @State private var imagePick: IntroImagePick?
     @State private var addBgAfterPicker: Int?
+    @State private var scrollPage: String?
 
     private var beatCount: Int { studio.introEditor?.turns.count ?? 0 }
     private var totalChars: Int { (studio.introEditor?.turns ?? []).reduce(0) { $0 + $1.count } }
     private var isFull: Bool { beatCount >= 50 || totalChars >= 3000 }
 
+    private var initialPageToken: String {
+        let count = studio.introEditor?.turns.count ?? 0
+        if count == 0 { return "empty-add" }
+        let idx = max(0, min(count - 1, studio.introEditor?.previewIdx ?? 0))
+        return "beat:\(idx)"
+    }
+
     var body: some View {
         ZStack {
             introBackground()
-            GeometryReader { geo in
-                ScrollViewReader { proxy in
-                    VStack(spacing: 0) {
-                        topBar
-                        pillsBar(proxy: proxy)
-                        cardStrip(geo: geo, proxy: proxy)
+            GeometryReader { _ in
+                VStack(spacing: 0) {
+                    topBar
+                    pillsBar
+                    GeometryReader { stripGeo in
+                        cardStrip(geo: stripGeo)
                     }
                 }
             }
@@ -157,6 +165,26 @@ struct StudioIntroEditorView: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
         .presentationBackground(Color(red: 0.075, green: 0.075, blue: 0.105))
+        .onAppear {
+            if scrollPage == nil { scrollPage = initialPageToken }
+        }
+        .onChange(of: studio.introEditor?.previewIdx) { _, newValue in
+            guard let e = studio.introEditor, !e.turns.isEmpty else { return }
+            let idx = max(0, min(e.turns.count - 1, newValue ?? 0))
+            let token = "beat:\(idx)"
+            if scrollPage != token {
+                withAnimation(.easeInOut(duration: 0.2)) { scrollPage = token }
+            }
+        }
+        .onChange(of: studio.introCardSeq()) { _, _ in
+            let seq = studio.introCardSeq()
+            if let cur = scrollPage, seq.contains(cur) { return }
+            scrollPage = initialPageToken
+        }
+        .onChange(of: scrollPage) { _, token in
+            guard let token, token.hasPrefix("beat:"), let idx = Int(token.dropFirst(5)) else { return }
+            if studio.introEditor?.previewIdx != idx { studio.setIntroPreview(index: idx) }
+        }
         .sheet(item: $studio.bgEditor) { _ in
             StudioBackgroundEditorView(studio: studio)
                 .preferredColorScheme(.dark)
@@ -187,136 +215,125 @@ struct StudioIntroEditorView: View {
         }
     }
 
+    // Compact top bar: back chevron, centered character counter, Done (matches the mobile reference).
     private var topBar: some View {
-        HStack(spacing: 8) {
-            Button { studio.introEditor = nil } label: {
-                Image(systemName: "chevron.left")
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color.white.opacity(0.10)))
-                    .contentShape(Rectangle())
+        ZStack {
+            Text("\(totalChars.formatted()) / 3,000 characters")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.84))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 52)
+            HStack(spacing: 8) {
+                Button { studio.introEditor = nil } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                Spacer(minLength: 0)
+                Button { studio.confirmIntroEditor() } label: {
+                    Text("Done")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Capsule().fill(lanternAccent.opacity(0.9)))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Create intro")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.white)
-                Text("\(beatCount)/50 \u{00B7} \(totalChars.formatted())/3,000 characters")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            Button { studio.confirmIntroEditor() } label: {
-                Text("Done")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.95))
-                    .padding(.horizontal, 13).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(lanternAccent.opacity(0.9)))
-            }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.vertical, 7)
         .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1) }
     }
 
-    private func pillText(_ label: String) -> some View {
-        Text(label)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.white.opacity(0.9))
-            .lineLimit(1)
-            .padding(.horizontal, 11).padding(.vertical, 7)
-            .background(Capsule().fill(Color.white.opacity(0.10)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-    }
-
     private func beatPill(_ label: String, active: Bool) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "circle.grid.2x2.fill").font(.system(size: 9))
-            Text(label).font(.caption2.weight(.bold))
+        HStack(spacing: 3) {
+            Image(systemName: "circle.grid.2x2.fill").font(.system(size: 8))
+            Text(label).font(.system(size: 10.5, weight: .bold))
         }
-        .foregroundStyle(active ? .white : .white.opacity(0.7))
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(Capsule().fill(active ? lanternAccent.opacity(0.26) : Color.white.opacity(0.08)))
-        .overlay(Capsule().strokeBorder(active ? lanternAccent.opacity(0.8) : Color.white.opacity(0.10), lineWidth: 1))
+        .foregroundStyle(active ? .white : .white.opacity(0.68))
+        .padding(.horizontal, 9).padding(.vertical, 6)
+        .background(Capsule().fill(active ? lanternAccent.opacity(0.28) : Color.white.opacity(0.075)))
+        .overlay(Capsule().strokeBorder(active ? lanternAccent.opacity(0.85) : Color.white.opacity(0.10), lineWidth: 1))
     }
 
-    private func pillsBar(proxy: ScrollViewProxy) -> some View {
-        let e = studio.introEditor
-        let count = e?.turns.count ?? 0
-        let active = e?.previewIdx ?? 0
-        let full = isFull
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 7) {
-                if count == 0 {
-                    beatPill("#1", active: false).opacity(0.45)
-                } else {
-                    ForEach(0..<count, id: \.self) { i in
-                        Button { selectBeat(i, proxy: proxy) } label: {
-                            beatPill("#\(i + 1)", active: active == i)
+    // Compact pills: beat tabs + Character select pill on the left, + count/50 menu on the right.
+    private var pillsBar: some View {
+        let count = beatCount
+        let active = studio.introEditor?.previewIdx ?? 0
+        return HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    if count == 0 {
+                        beatPill("#1", active: false).opacity(0.45)
+                    } else {
+                        ForEach(0..<count, id: \.self) { i in
+                            Button { selectBeat(i) } label: {
+                                beatPill("#\(i + 1)", active: active == i)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    HStack(spacing: 4) {
+                        Image(systemName: "person.crop.circle").font(.system(size: 10, weight: .semibold))
+                        Text("Character select").font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white.opacity(0.74))
+                    .padding(.horizontal, 9).padding(.vertical, 6)
+                    .background(Capsule().fill(Color.white.opacity(0.075)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
                 }
-                HStack(spacing: 5) {
-                    Image(systemName: "person.crop.circle").font(.system(size: 11, weight: .semibold))
-                    Text("Character select").font(.caption2.weight(.semibold))
-                }
-                .foregroundStyle(.white.opacity(0.74))
-                .padding(.horizontal, 11).padding(.vertical, 7)
-                .background(Capsule().fill(Color.white.opacity(0.08)))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-                Button { addDialogue(proxy: proxy) } label: { pillText("+ Add dialogue \(count)/50") }
-                    .buttonStyle(.plain)
-                    .disabled(full)
-                    .opacity(full ? 0.4 : 1)
-                Button { studio.showPickNPC = true } label: { pillText("+ Add playable") }
-                    .buttonStyle(.plain)
+                .padding(.vertical, 2)
+            }
+            Menu {
+                Button { addDialogue() } label: { Label("Add dialogue", systemImage: "plus.bubble") }
+                    .disabled(isFull)
+                Button { studio.showPickNPC = true } label: { Label("Add playable character", systemImage: "person.badge.plus") }
                 Button {
                     Task {
                         await studio.generateIntro()
                         if let idx = studio.introEditor?.previewIdx, !(studio.introEditor?.turns.isEmpty ?? true) {
                             DispatchQueue.main.async {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    proxy.scrollTo("beat-\(idx)", anchor: .center)
-                                }
+                                withAnimation(.easeInOut(duration: 0.2)) { scrollPage = "beat:\(idx)" }
                             }
                         }
                     }
                 } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "wand.and.stars").font(.caption2.weight(.bold))
-                        Text(studio.isBusy("intro") ? "Writing\u{2026}" : "Generate intro")
-                            .font(.caption2.weight(.semibold))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(.white.opacity(studio.introPrereqOk && !studio.isBusy("intro") ? 0.92 : 0.4))
-                    .padding(.horizontal, 11).padding(.vertical, 7)
-                    .background(Capsule().fill(Color.white.opacity(0.12)))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                    Label(studio.isBusy("intro") ? "Writing\u{2026}" : "Generate intro", systemImage: "wand.and.stars")
                 }
-                .buttonStyle(.plain)
                 .disabled(!studio.introPrereqOk || studio.isBusy("intro"))
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "plus").font(.system(size: 9, weight: .bold))
+                    Text("\(count)/50").font(.system(size: 10.5, weight: .bold))
+                }
+                .foregroundStyle(.white.opacity(isFull ? 0.42 : 0.94))
+                .padding(.horizontal, 9).padding(.vertical, 6)
+                .background(Capsule().fill(lanternAccent.opacity(0.22)))
+                .overlay(Capsule().strokeBorder(lanternAccent.opacity(0.55), lineWidth: 1))
             }
-            .padding(.horizontal, 12)
+            .accessibilityLabel("Add or generate intro beats")
         }
-        .padding(.vertical, 6)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
         .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
     }
 
-    private func selectBeat(_ index: Int, proxy: ScrollViewProxy) {
+    private func selectBeat(_ index: Int) {
         studio.setIntroPreview(index: index)
-        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("beat-\(index)", anchor: .center) }
+        withAnimation(.easeInOut(duration: 0.2)) { scrollPage = "beat:\(index)" }
     }
 
-    private func addDialogue(proxy: ScrollViewProxy) {
+    private func addDialogue() {
         guard !isFull else { return }
         let newIndex = beatCount
         studio.addIntroTurn()
         DispatchQueue.main.async {
-            withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("beat-\(newIndex)", anchor: .center) }
+            withAnimation(.easeInOut(duration: 0.2)) { scrollPage = "beat:\(newIndex)" }
         }
     }
 
@@ -325,47 +342,45 @@ struct StudioIntroEditorView: View {
         return Int(token.dropFirst(5))
     }
 
-    private func cardStrip(geo: GeometryProxy, proxy: ScrollViewProxy) -> some View {
-        let width = min(344, max(270, geo.size.width - 34))
-        let height = max(420, geo.size.height - 12)
-        let count = studio.introEditor?.turns.count ?? 0
+    private func cardStrip(geo: GeometryProxy) -> some View {
+        let pageW = geo.size.width
+        let pageH = geo.size.height
+        let width = min(430, max(240, pageW - 28))
+        let height = max(180, pageH - 16)
+        let count = beatCount
         let full = isFull
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: 0) {
                 if count == 0 {
-                    StudioIntroEmptyCard(width: width, height: height) { addDialogue(proxy: proxy) }
+                    StudioIntroEmptyCard(width: width, height: height) { addDialogue() }
+                        .frame(width: pageW, height: pageH)
                         .id("empty-add")
                     StudioIntroCharacterCard(studio: studio, width: width, height: height)
+                        .frame(width: pageW, height: pageH)
                         .id("char")
                 } else {
                     ForEach(studio.introCardSeq(), id: \.self) { token in
-                        if token == "char" {
-                            StudioIntroCharacterCard(studio: studio, width: width, height: height)
-                                .id("char")
-                        } else if let i = beatIndex(token) {
-                            StudioIntroBeatCard(
-                                studio: studio, index: i, width: width, height: height,
-                                onPickImage: { imagePick = IntroImagePick(card: i) })
-                                .id("beat-\(i)")
+                        Group {
+                            if token == "char" {
+                                StudioIntroCharacterCard(studio: studio, width: width, height: height)
+                            } else if let i = beatIndex(token) {
+                                StudioIntroBeatCard(
+                                    studio: studio, index: i, width: width, height: height,
+                                    onPickImage: { imagePick = IntroImagePick(card: i) })
+                            }
                         }
+                        .frame(width: pageW, height: pageH)
+                        .id(token)
                     }
-                    StudioIntroAddTailCard(height: height, disabled: full) { addDialogue(proxy: proxy) }
+                    StudioIntroAddTailCard(width: width, height: height, disabled: full) { addDialogue() }
+                        .frame(width: pageW, height: pageH)
                         .id("tail")
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .scrollTargetLayout()
         }
-        .onAppear { scrollToPreview(proxy) }
-        .onChange(of: studio.introEditor?.previewIdx) { _, _ in scrollToPreview(proxy) }
-    }
-
-    private func scrollToPreview(_ proxy: ScrollViewProxy) {
-        guard let e = studio.introEditor, !e.turns.isEmpty else { return }
-        let idx = max(0, min(e.turns.count - 1, e.previewIdx))
-        DispatchQueue.main.async {
-            withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("beat-\(idx)", anchor: .center) }
-        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $scrollPage, anchor: .center)
     }
 }
 
@@ -394,18 +409,18 @@ struct StudioIntroBeatCard: View {
         let e = editor
         return (e?.turns.count ?? 0) >= 50 || ((e?.turns ?? []).reduce(0) { $0 + $1.count }) >= 3000
     }
+    private var editorHeight: CGFloat { min(96, max(56, height * 0.16)) }
+    private var stageBottomPad: CGFloat { min(190, max(112, height * 0.27)) }
 
     private var selectedBgName: String {
         guard let b = selectedBg else { return "No background" }
         return b.name.isEmpty ? "Background" : b.name
     }
 
-    private var speakerLabel: String { StudioIntroData.speakerLabel(studio, index) }
-
     var body: some View {
         ZStack {
             backgroundLayer
-            LinearGradient(colors: [Color.black.opacity(0.22), Color.clear, Color.black.opacity(0.86)],
+            LinearGradient(colors: [Color.black.opacity(0.30), Color.clear, Color.black.opacity(0.88)],
                            startPoint: .top, endPoint: .bottom)
             if !isCutscene { characterStage }
             contentLayer
@@ -447,17 +462,17 @@ struct StudioIntroBeatCard: View {
                 if let img = StudioIntroData.image(for: c, expr: exprKey, maxPixel: 820) {
                     Image(uiImage: img)
                         .resizable().scaledToFit()
-                        .frame(maxWidth: width * 0.86, maxHeight: height * 0.66)
-                        .padding(.bottom, 104)
+                        .frame(maxWidth: width * 0.82, maxHeight: max(90, height * 0.48))
+                        .padding(.bottom, stageBottomPad)
                         .shadow(color: .black.opacity(0.35), radius: 10, x: 0, y: 5)
                 } else {
                     Text(String(c.name.prefix(1)).uppercased())
-                        .font(.system(size: 38, weight: .bold))
+                        .font(.system(size: 32, weight: .bold))
                         .foregroundStyle(.white.opacity(0.82))
-                        .frame(width: 82, height: 82)
+                        .frame(width: 68, height: 68)
                         .background(Circle().fill(Color.white.opacity(0.10)))
                         .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-                        .padding(.bottom, 148)
+                        .padding(.bottom, stageBottomPad)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -469,48 +484,52 @@ struct StudioIntroBeatCard: View {
         VStack(spacing: 6) {
             header
             if isCutscene {
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
                 cutsceneEditor
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
                 cutsceneImageButton
             } else {
                 toolsRow
                 Spacer(minLength: 0)
-                if resolved != nil { exprTabs }
-                speakerRow
-                dialogueEditor
+                composer
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 12)
-        .padding(.bottom, 12)
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+    }
+
+    private var composer: some View {
+        VStack(spacing: 5) {
+            speakerRow
+            if resolved != nil { exprTabs }
+            dialogueEditor
+        }
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             Image(systemName: "circle.grid.2x2.fill")
-                .font(.system(size: 13))
+                .font(.system(size: 12))
                 .foregroundStyle(.white.opacity(0.74))
-                .frame(width: 30, height: 30)
+                .frame(width: 26, height: 26)
                 .contentShape(Rectangle())
                 .draggable("beat:\(index)")
                 .accessibilityLabel("Move beat")
             Text("#\(index + 1)")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.white.opacity(0.92))
-            HStack(spacing: 2) {
-                kindButton("Dialogue", "dialogue")
-                kindButton("Cutscene", "cutscene")
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(.white.opacity(0.82))
+            HStack(spacing: 12) {
+                kindTab("Dialogue", "dialogue")
+                kindTab("Cutscene", "cutscene")
             }
-            .padding(2)
-            .background(Capsule().fill(Color.black.opacity(0.30)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+            .padding(.leading, 2)
             Spacer(minLength: 0)
             Button { studio.removeIntroTurn(index: index) } label: {
                 Image(systemName: "trash")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.78))
-                    .frame(width: 30, height: 30)
+                    .frame(width: 26, height: 26)
                     .background(Circle().fill(Color.black.opacity(0.28)))
             }
             .buttonStyle(.plain)
@@ -518,13 +537,18 @@ struct StudioIntroBeatCard: View {
         }
     }
 
-    private func kindButton(_ label: String, _ value: String) -> some View {
-        Button { studio.setIntroKind(index: index, kind: value) } label: {
-            Text(label)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(kind == value ? .white : .white.opacity(0.56))
-                .padding(.horizontal, 9).padding(.vertical, 5)
-                .background(Capsule().fill(kind == value ? Color.white.opacity(0.17) : Color.clear))
+    private func kindTab(_ label: String, _ value: String) -> some View {
+        let on = kind == value
+        return Button { studio.setIntroKind(index: index, kind: value) } label: {
+            VStack(spacing: 3) {
+                Text(label)
+                    .font(.system(size: 11, weight: on ? .bold : .semibold))
+                    .foregroundStyle(on ? .white : .white.opacity(0.58))
+                Capsule()
+                    .fill(on ? lanternAccent : Color.clear)
+                    .frame(height: 2)
+            }
+            .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(.plain)
     }
@@ -534,9 +558,9 @@ struct StudioIntroBeatCard: View {
             Button { studio.openBgEditor(index: -1, introCard: index) } label: {
                 Text("+ Add background")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(studio.draft.backgrounds.count >= 50 ? 0.36 : 0.86))
+                    .foregroundStyle(.white.opacity(studio.draft.backgrounds.count >= 50 ? 0.36 : 0.88))
                     .lineLimit(1)
-                    .padding(.horizontal, 9).padding(.vertical, 7)
+                    .padding(.horizontal, 8).padding(.vertical, 6)
                     .background(Capsule().fill(Color.black.opacity(0.30)))
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
             }
@@ -551,6 +575,7 @@ struct StudioIntroBeatCard: View {
                 }
             } label: {
                 HStack(spacing: 4) {
+                    Image(systemName: "photo").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.68))
                     Text(selectedBgName)
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.9))
@@ -559,66 +584,100 @@ struct StudioIntroBeatCard: View {
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.62))
                 }
-                .padding(.horizontal, 9).padding(.vertical, 7)
+                .padding(.horizontal, 8).padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 9).fill(Color.black.opacity(0.30)))
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
             }
         }
     }
 
+    private var speakerOptions: [(value: String, label: String)] {
+        var opts: [(value: String, label: String)] = [("narrator", "Narrator")]
+        if StudioIntroData.beatAfterChar(studio, index) { opts.append(("playable", "Playable character")) }
+        for c in studio.draft.characters {
+            opts.append(("character:characters:\(c.id)", c.name.isEmpty ? "Untitled" : c.name))
+        }
+        return opts
+    }
+
+    private func speakerPill(_ opt: (value: String, label: String), active: Bool) -> some View {
+        HStack(spacing: 3) {
+            if opt.value == "narrator" {
+                Image(systemName: "text.alignleft").font(.system(size: 8, weight: .bold))
+            } else if opt.value == "playable" {
+                Image(systemName: "person.fill").font(.system(size: 8, weight: .bold))
+            } else {
+                Image(systemName: "person").font(.system(size: 8, weight: .bold))
+            }
+            Text(opt.label).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+        }
+        .foregroundStyle(active ? .white : .white.opacity(0.74))
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(Capsule().fill(active ? lanternAccent.opacity(0.30) : Color.black.opacity(0.28)))
+        .overlay(Capsule().strokeBorder(active ? lanternAccent.opacity(0.85) : Color.white.opacity(0.12), lineWidth: 1))
+    }
+
+    private var speakerRow: some View {
+        let current = StudioIntroData.speakerValue(studio, index)
+        let opts = speakerOptions
+        return HStack(spacing: 5) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(Array(opts.enumerated()), id: \.offset) { _, opt in
+                        Button { studio.setIntroSpeaker(index: index, value: opt.value) } label: {
+                            speakerPill(opt, active: current == opt.value)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 1)
+            }
+            Menu {
+                ForEach(Array(opts.enumerated()), id: \.offset) { _, opt in
+                    Button {
+                        studio.setIntroSpeaker(index: index, value: opt.value)
+                    } label: {
+                        if current == opt.value {
+                            Label(opt.label, systemImage: "checkmark")
+                        } else {
+                            Text(opt.label)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.82))
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.black.opacity(0.30)))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+            }
+            .accessibilityLabel("More speakers")
+        }
+    }
+
     private var exprTabs: some View {
         let items: [(String, String)] = [("default", "Default")] + StudioExpression.all.map { ($0.key, $0.label) }
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
+            HStack(spacing: 12) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     Button { studio.setIntroExpr(index: index, key: item.0) } label: {
-                        Text(item.1)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(exprKey == item.0 ? .white : .white.opacity(0.68))
-                            .padding(.horizontal, 9).padding(.vertical, 5)
-                            .background(Capsule().fill(exprKey == item.0 ? Color.white.opacity(0.22) : Color.white.opacity(0.075)))
+                        VStack(spacing: 3) {
+                            Text(item.1)
+                                .font(.system(size: 10.5, weight: exprKey == item.0 ? .bold : .semibold))
+                                .foregroundStyle(exprKey == item.0 ? .white : .white.opacity(0.66))
+                            Capsule()
+                                .fill(exprKey == item.0 ? lanternAccent : Color.clear)
+                                .frame(height: 2)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.plain)
                 }
             }
-        }
-    }
-
-    private var speakerRow: some View {
-        HStack(spacing: 6) {
-            Menu {
-                Button("Narrator") { studio.setIntroSpeaker(index: index, value: "narrator") }
-                if StudioIntroData.beatAfterChar(studio, index) {
-                    Button("Playable character") { studio.setIntroSpeaker(index: index, value: "playable") }
-                }
-                ForEach(studio.draft.characters) { c in
-                    Button(c.name.isEmpty ? "Untitled" : c.name) {
-                        studio.setIntroSpeaker(index: index, value: "character:characters:\(c.id)")
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "person").font(.system(size: 10, weight: .semibold))
-                    Text(speakerLabel).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
-                }
-                .foregroundStyle(.white.opacity(0.88))
-                .padding(.horizontal, 9).padding(.vertical, 7)
-                .background(Capsule().fill(Color.black.opacity(0.30)))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-            }
-            Spacer(minLength: 4)
-            Button { studio.addIntroTurn(insertAt: index + 1, beforeChar: true) } label: {
-                Text("+ Add next beat")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(isFull ? 0.35 : 0.84))
-                    .lineLimit(1)
-                    .padding(.horizontal, 9).padding(.vertical, 7)
-                    .background(Capsule().fill(Color.black.opacity(0.24)))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .disabled(isFull)
+            .padding(.horizontal, 2)
+            .padding(.vertical, 1)
         }
     }
 
@@ -637,7 +696,7 @@ struct StudioIntroBeatCard: View {
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, 7).padding(.vertical, 5)
         }
-        .frame(height: 96)
+        .frame(height: editorHeight)
         .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.black.opacity(0.36)))
         .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(0.13), lineWidth: 1))
@@ -660,7 +719,7 @@ struct StudioIntroBeatCard: View {
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, 8).padding(.vertical, 10)
         }
-        .frame(height: max(160, height * 0.34))
+        .frame(height: max(84, height * 0.34))
         .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Color.black.opacity(0.24)))
         .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous)
@@ -677,7 +736,7 @@ struct StudioIntroBeatCard: View {
             }
             .foregroundStyle(.white.opacity(0.88))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
+            .padding(.vertical, 9)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.30)))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
         }
@@ -738,8 +797,8 @@ struct StudioIntroCharacterCard: View {
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .strokeBorder(dropTargeted ? lanternAccent.opacity(0.8) : Color.white.opacity(0.12),
-                          lineWidth: dropTargeted ? 2 : 1))
+            .strokeBorder(dropTargeted ? lanternAccent.opacity(0.85) : Color.white.opacity(0.24),
+                          style: StrokeStyle(lineWidth: dropTargeted ? 2 : 1.2, dash: [6, 5])))
         .shadow(color: Color.black.opacity(0.25), radius: 8, x: 0, y: 6)
         .dropDestination(for: String.self) { items, location in
             guard let token = items.first, token != "char" else { return false }
@@ -760,56 +819,61 @@ struct StudioIntroEmptyCard: View {
 
     var body: some View {
         Button(action: onAdd) {
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 Image(systemName: "sparkles")
-                    .font(.system(size: 34, weight: .semibold))
+                    .font(.system(size: 28, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.62))
-                Text("No opening beats yet")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.9))
-                Text("Add a conversation or scene description. Up to 50 beats.")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.56))
+                Text("Add dialogue to build your intro")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.94))
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 22)
+                Text("Add lively character interactions with 'Dialogue', or atmospheric scene descriptions with 'Cutscene'.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.58))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 18)
                 Text("+ Add intro dialogue")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.95))
+                    .foregroundStyle(.white.opacity(0.96))
                     .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(Capsule().fill(lanternAccent.opacity(0.55)))
+                    .background(Capsule().fill(lanternAccent.opacity(0.62)))
+                    .padding(.top, 2)
             }
+            .padding(.horizontal, 14)
             .frame(width: width, height: height)
             .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.04)))
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.16), style: StrokeStyle(lineWidth: 1.2, dash: [6, 5])))
+                .strokeBorder(Color.white.opacity(0.22), style: StrokeStyle(lineWidth: 1.2, dash: [6, 5])))
         }
         .buttonStyle(.plain)
     }
 }
 
 struct StudioIntroAddTailCard: View {
+    let width: CGFloat
     let height: CGFloat
     let disabled: Bool
     let onAdd: () -> Void
 
     var body: some View {
         Button(action: onAdd) {
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 28, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.68))
                 Text("Add next beat")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.86))
-                Text("Dialogue or\ncutscene")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.88))
+                Text("Dialogue or cutscene")
                     .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.48))
+                    .foregroundStyle(.white.opacity(0.5))
                     .multilineTextAlignment(.center)
             }
-            .frame(width: 128, height: height)
+            .frame(width: width, height: height)
             .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.035)))
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.16), style: StrokeStyle(lineWidth: 1.2, dash: [6, 5])))
+                .strokeBorder(Color.white.opacity(0.18), style: StrokeStyle(lineWidth: 1.2, dash: [6, 5])))
         }
         .buttonStyle(.plain)
         .disabled(disabled)

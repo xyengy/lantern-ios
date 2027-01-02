@@ -33,6 +33,12 @@ struct StudioBgEditor: Identifiable {
 struct StudioIntroEditor: Identifiable {
     let id = UUID()
     var turns: [String]
+    var kinds: [String]
+    var speakers: [String]
+    var exprs: [String]
+    var bgs: [Int]
+    var charPos: Int
+    var previewIdx: Int
 }
 
 enum StudioPhotoTarget: Equatable {
@@ -67,6 +73,7 @@ final class StudioController: ObservableObject {
     @Published var charEditor: StudioCharEditor?
     @Published var bgEditor: StudioBgEditor?
     @Published var introEditor: StudioIntroEditor?
+    @Published var introBgCard: Int?
     @Published var showPickNPC = false
     @Published var photoTarget: StudioPhotoTarget?
     @Published var savedPulse = 0
@@ -274,8 +281,9 @@ final class StudioController: ObservableObject {
 
     // MARK: - Backgrounds
 
-    func openBgEditor(index: Int) {
+    func openBgEditor(index: Int, introCard: Int? = nil) {
         let existing = index >= 0 && index < draft.backgrounds.count ? draft.backgrounds[index] : nil
+        introBgCard = introCard
         bgEditor = StudioBgEditor(index: existing == nil ? -1 : index, data: existing ?? StudioBackground())
     }
 
@@ -287,9 +295,18 @@ final class StudioController: ObservableObject {
             show("Describe or paint this background first."); return
         }
         if e.data.name.trimmingCharacters(in: .whitespaces).isEmpty { e.data.name = "Untitled place" }
+        var newIndex: Int? = nil
         if e.index >= 0 && e.index < draft.backgrounds.count { draft.backgrounds[e.index] = e.data }
-        else if draft.backgrounds.count < 50 { draft.backgrounds.append(e.data) }
+        else if draft.backgrounds.count < 50 {
+            draft.backgrounds.append(e.data)
+            newIndex = draft.backgrounds.count - 1
+        }
         else { show("Background list is full."); return }
+        if let ci = introBgCard, let ni = newIndex, var ie = introEditor, ci >= 0 && ci < ie.bgs.count {
+            ie.bgs[ci] = ni
+            introEditor = ie
+        }
+        introBgCard = nil
         bgEditor = nil
     }
 
@@ -309,51 +326,177 @@ final class StudioController: ObservableObject {
     // MARK: - Intro / choices
 
     func openIntroEditor() {
-        introEditor = StudioIntroEditor(turns: draft.introTurns)
+        let turns = draft.introTurns
+        let bgCount = draft.backgrounds.count
+        let saved = draft.introBackgrounds
+        let bgs: [Int] = turns.enumerated().map { idx, _ in
+            guard bgCount > 0, idx < saved.count else { return -1 }
+            let n = saved[idx]
+            return (n >= 0 && n < bgCount) ? n : -1
+        }
+        let c = max(0, min(turns.count, draft.introCharPos))
+        introEditor = StudioIntroEditor(
+            turns: turns,
+            kinds: turns.map { _ in "dialogue" },
+            speakers: turns.map { _ in "narrator" },
+            exprs: turns.map { _ in "default" },
+            bgs: bgs,
+            charPos: c,
+            previewIdx: 0)
     }
 
     func confirmIntroEditor() {
         guard let e = introEditor else { return }
         var out: [String] = []
+        var keptBgs: [Int] = []
         var total = 0
-        for raw in e.turns {
-            let t = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
-            guard !t.isEmpty else { continue }
+        let oldCharPos = max(0, min(e.turns.count, e.charPos))
+        var keptCharPos = 0
+        for i in 0..<e.turns.count {
+            let t = String(e.turns[i].trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
+            if t.isEmpty { continue }
             if out.count >= 50 { break }
             let room = 3000 - total
             if room <= 0 { break }
             let cut = String(t.prefix(room))
             out.append(cut); total += cut.count
+            keptBgs.append(i < e.bgs.count ? e.bgs[i] : -1)
+            if i < oldCharPos { keptCharPos += 1 }
         }
         draft.introTurns = out
+        draft.introBackgrounds = keptBgs
+        draft.introCharPos = keptCharPos
         introEditor = nil
     }
 
-    func updateIntroTurn(index: Int, text: String) {
-        guard var e = introEditor, index >= 0 && index < e.turns.count else { return }
-        e.turns[index] = String(text.prefix(600))
+    private func editIntro(_ body: (inout StudioIntroEditor) -> Void) {
+        guard var e = introEditor else { return }
+        body(&e)
         introEditor = e
     }
 
-    func addIntroTurn() {
+    func updateIntroTurn(index: Int, text: String) {
+        editIntro { e in
+            guard index >= 0 && index < e.turns.count else { return }
+            e.turns[index] = String(text.prefix(600))
+        }
+    }
+
+    func setIntroPreview(index: Int) {
+        editIntro { e in
+            guard index >= 0 && index < e.turns.count else { return }
+            e.previewIdx = index
+        }
+    }
+
+    func setIntroKind(index: Int, kind: String) {
+        editIntro { e in
+            guard index >= 0 && index < e.kinds.count else { return }
+            e.kinds[index] = kind == "cutscene" ? "cutscene" : "dialogue"
+        }
+    }
+
+    func setIntroSpeaker(index: Int, value: String) {
+        editIntro { e in
+            guard index >= 0 && index < e.speakers.count else { return }
+            if value == "playable" && index < e.charPos { e.speakers[index] = "narrator"; return }
+            e.speakers[index] = value
+        }
+    }
+
+    func setIntroExpr(index: Int, key: String) {
+        editIntro { e in
+            guard index >= 0 && index < e.exprs.count else { return }
+            e.exprs[index] = key.isEmpty ? "default" : key
+        }
+    }
+
+    func setIntroBg(index: Int, bgIndex: Int) {
+        editIntro { e in
+            guard index >= 0 && index < e.bgs.count else { return }
+            let valid = bgIndex >= 0 && bgIndex < draft.backgrounds.count
+            e.bgs[index] = valid ? bgIndex : -1
+        }
+    }
+
+    func addIntroTurn(insertAt: Int? = nil, beforeChar: Bool = false) {
         guard var e = introEditor, e.turns.count < 50 else { return }
         let total = e.turns.reduce(0) { $0 + $1.count }
         guard total < 3000 else { return }
-        e.turns.append("")
+        let n = e.turns.count
+        let prevChar = max(0, min(n, e.charPos))
+        let pos = max(0, min(n, insertAt ?? n))
+        var nextChar = prevChar
+        if beforeChar && pos <= prevChar { nextChar = prevChar + 1 }
+        else if n == 0 && prevChar == 0 { nextChar = 1 }
+        e.turns.insert("", at: pos)
+        e.kinds.insert("dialogue", at: pos)
+        e.speakers.insert("narrator", at: pos)
+        e.exprs.insert("default", at: pos)
+        e.bgs.insert(-1, at: pos)
+        e.charPos = max(0, min(e.turns.count, nextChar))
+        e.previewIdx = pos
         introEditor = e
     }
 
     func removeIntroTurn(index: Int) {
         guard var e = introEditor, index >= 0 && index < e.turns.count else { return }
+        let c = max(0, min(e.turns.count, e.charPos))
+        if index < c { e.charPos = c - 1 }
         e.turns.remove(at: index)
+        if index < e.kinds.count { e.kinds.remove(at: index) }
+        if index < e.speakers.count { e.speakers.remove(at: index) }
+        if index < e.exprs.count { e.exprs.remove(at: index) }
+        if index < e.bgs.count { e.bgs.remove(at: index) }
+        e.charPos = max(0, min(e.turns.count, e.charPos))
+        e.previewIdx = max(0, min(e.previewIdx, max(0, e.turns.count - 1)))
         introEditor = e
     }
 
-    func moveIntroTurn(index: Int, up: Bool) {
+    func introCardSeq() -> [String] {
+        guard let e = introEditor else { return [] }
+        let n = e.turns.count
+        let c = max(0, min(n, e.charPos))
+        var seq: [String] = []
+        for i in 0..<n {
+            if i == c { seq.append("char") }
+            seq.append("beat:\(i)")
+        }
+        if c >= n { seq.append("char") }
+        return seq
+    }
+
+    func reorderIntroCards(drag: String, target: String, after: Bool) {
         guard var e = introEditor else { return }
-        let j = up ? index - 1 : index + 1
-        guard index >= 0 && index < e.turns.count && j >= 0 && j < e.turns.count else { return }
-        e.turns.swapAt(index, j)
+        var seq = introCardSeq()
+        guard let dragIdx = seq.firstIndex(of: drag), let targetIdx = seq.firstIndex(of: target), drag != target else { return }
+        let oldPreview = max(0, min(e.previewIdx, max(0, e.turns.count - 1)))
+        let oldPreviewToken = e.turns.isEmpty ? nil : "beat:\(oldPreview)"
+        let token = seq.remove(at: dragIdx)
+        var ins = targetIdx + (after ? 1 : 0)
+        if dragIdx < ins { ins -= 1 }
+        ins = max(0, min(seq.count, ins))
+        seq.insert(token, at: ins)
+        let charAt = seq.firstIndex(of: "char") ?? 0
+        let order: [Int] = seq.compactMap { tok in
+            guard tok.hasPrefix("beat:") else { return nil }
+            return Int(tok.dropFirst(5))
+        }
+        func permute<T>(_ arr: [T]) -> [T] {
+            order.compactMap { $0 >= 0 && $0 < arr.count ? arr[$0] : nil }
+        }
+        e.turns = permute(e.turns)
+        e.kinds = permute(e.kinds)
+        e.speakers = permute(e.speakers)
+        e.exprs = permute(e.exprs)
+        e.bgs = permute(e.bgs)
+        e.charPos = max(0, min(e.turns.count, charAt))
+        let followToken = drag.hasPrefix("beat:") ? drag : oldPreviewToken
+        if let ft = followToken, let oldIdx = Int(ft.dropFirst(5)), let ni = order.firstIndex(of: oldIdx) {
+            e.previewIdx = ni
+        } else {
+            e.previewIdx = max(0, min(oldPreview, max(0, e.turns.count - 1)))
+        }
         introEditor = e
     }
 
@@ -480,7 +623,21 @@ final class StudioController: ObservableObject {
             let res = try await StudioAI.generate(kind: "intro", extra: ["prompt": draft.opening], draft: draft, styleID: styleID(), runner: runner)
             let turns = (res["turns"] as? [Any] ?? []).map { String(StoryLogic.str($0).prefix(600)) }.filter { !$0.isEmpty }
             guard !turns.isEmpty else { throw StudioError.message("The model returned an empty intro.") }
-            if introEditor != nil { introEditor?.turns = turns } else { draft.introTurns = turns }
+            if var e = introEditor {
+                let curChar = max(0, min(e.turns.count, e.charPos))
+                e.turns = turns
+                e.kinds = turns.map { _ in "dialogue" }
+                e.speakers = turns.map { _ in "narrator" }
+                e.exprs = turns.map { _ in "default" }
+                e.bgs = turns.map { _ in -1 }
+                e.charPos = max(0, min(turns.count, curChar))
+                e.previewIdx = 0
+                introEditor = e
+            } else {
+                draft.introTurns = turns
+                draft.introBackgrounds = turns.map { _ in -1 }
+                draft.introCharPos = max(0, min(turns.count, draft.introCharPos))
+            }
             let choices = StoryLogic.parseStudioChoices(res["choices"])
             if !choices.isEmpty { draft.choices = Array(choices.prefix(4)) }
             show("Intro drafted.")

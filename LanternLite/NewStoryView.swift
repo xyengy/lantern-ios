@@ -52,7 +52,7 @@ struct NewStoryView: View {
         .fullScreenCover(item: $studio.charEditor) { _ in
             StudioCharacterEditorView(studio: studio)
         }
-        .sheet(item: $studio.bgEditor) { _ in
+        .sheet(item: bgSheetItem) { _ in
             StudioBackgroundEditorView(studio: studio)
                 .preferredColorScheme(.dark)
         }
@@ -60,7 +60,7 @@ struct NewStoryView: View {
             StudioIntroEditorView(studio: studio)
                 .preferredColorScheme(.dark)
         }
-        .sheet(isPresented: $studio.showPickNPC) {
+        .sheet(isPresented: npcSheetShown) {
             StudioPickNPCView(studio: studio)
                 .preferredColorScheme(.dark)
         }
@@ -71,6 +71,18 @@ struct NewStoryView: View {
 
     private var coverPickerShown: Binding<Bool> {
         Binding(get: { studio.photoTarget == .cover }, set: { if !$0 { studio.photoTarget = nil } })
+    }
+
+    // The Create intro sheet owns its own background editor / NPC picker sheets; keep the
+    // workspace's outer sheets inactive while it is open so they don't double-present.
+    private var bgSheetItem: Binding<StudioBgEditor?> {
+        Binding(get: { studio.introEditor == nil ? studio.bgEditor : nil },
+                set: { studio.bgEditor = $0 })
+    }
+
+    private var npcSheetShown: Binding<Bool> {
+        Binding(get: { studio.introEditor == nil && studio.showPickNPC },
+                set: { studio.showPickNPC = $0 })
     }
 
     private var studioBody: some View {
@@ -178,9 +190,11 @@ struct NewStoryView: View {
             .buttonStyle(PressableButtonStyle())
             .disabled(!studio.coreValid || creating || !studio.busy.isEmpty)
             Button { beginStory() } label: {
-                Text("Begin")
+                Text("Create story")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.white.opacity(studio.coreValid ? 0.95 : 0.4))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 10).fill(accent.opacity(studio.coreValid ? 0.85 : 0.35)))
             }
@@ -254,7 +268,7 @@ struct NewStoryView: View {
                     .buttonStyle(PressableButtonStyle())
                 } else {
                     Button { beginStory() } label: {
-                        Text("Begin story \u{2192}")
+                        Text("Create story \u{2192}")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
                             .frame(maxWidth: .infinity).padding(.vertical, 11)

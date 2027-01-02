@@ -215,6 +215,8 @@ struct StudioDraft: Codable, Equatable {
     var playerCharacters: [StudioCharacter] = []
     var backgrounds: [StudioBackground] = []
     var introTurns: [String] = []
+    var introBackgrounds: [Int] = []
+    var introCharPos: Int = 1
     var choices: [StudioChoice] = []
     var introTitle: String = ""
     var title: String = ""
@@ -235,7 +237,7 @@ struct StudioDraft: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case version, writingMethod, worldSetting, additionalSettings, sourcebookId, sourcebookTitle, sourcebookPremise
-        case characters, playerCharacters, backgrounds, introTurns, choices, introTitle, title
+        case characters, playerCharacters, backgrounds, introTurns, introBackgrounds, introCharPos, choices, introTitle, title
         case oneLineIntro, detailedIntro, description, hashtags, opening, coverImage, style, tone, model
         case playSettings, roleplayStyle, seededProfile
     }
@@ -253,6 +255,8 @@ struct StudioDraft: Codable, Equatable {
         playerCharacters = try c.decodeIfPresent([StudioCharacter].self, forKey: .playerCharacters) ?? []
         backgrounds = try c.decodeIfPresent([StudioBackground].self, forKey: .backgrounds) ?? []
         introTurns = try c.decodeIfPresent([String].self, forKey: .introTurns) ?? []
+        introBackgrounds = (try c.decodeIfPresent([Int].self, forKey: .introBackgrounds) ?? []).prefix(50).map { $0 < 0 ? -1 : $0 }
+        introCharPos = max(0, (try c.decodeIfPresent(Int.self, forKey: .introCharPos)) ?? 1)
         choices = try c.decodeIfPresent([StudioChoice].self, forKey: .choices) ?? []
         introTitle = try c.decodeIfPresent(String.self, forKey: .introTitle) ?? ""
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
@@ -289,7 +293,7 @@ struct StudioDraft: Codable, Equatable {
                     worldSetting, additionalSettings, sourcebookId, sourcebookTitle, sourcebookPremise, tone, model]
         if text.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { return true }
         if !characters.isEmpty || !playerCharacters.isEmpty || !backgrounds.isEmpty || !introTurns.isEmpty
-            || !choices.isEmpty || !hashtags.isEmpty { return true }
+            || !introBackgrounds.isEmpty || !choices.isEmpty || !hashtags.isEmpty { return true }
         if playSettings != StudioPlaySettings() { return true }
         if roleplayStyle != StudioRoleplayStyle() { return true }
         return false

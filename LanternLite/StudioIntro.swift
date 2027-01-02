@@ -475,10 +475,11 @@ struct StudioIntroEditorView: View {
         guard let cur = introDrag, !cur.settling else { return }
         introDrag?.translation = value.translation
         let others = cur.previewSeq.filter { $0 != token }
-        let pointerX = value.location.x
+        // Use the lifted card's CENTER (not the finger, which starts on the top-left grip).
+        let ghostCenterX = cur.startFrame.midX + (value.location.x - value.startLocation.x)
         var ins = others.count
         for (i, t) in others.enumerated() {
-            if let f = introFrames[t], pointerX < f.midX { ins = i; break }
+            if let f = introFrames[t], ghostCenterX < f.midX { ins = i; break }
         }
         var next = others
         next.insert(token, at: max(0, min(others.count, ins)))

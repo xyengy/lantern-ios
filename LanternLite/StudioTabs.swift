@@ -511,11 +511,11 @@ struct StudioIntroTabView: View {
         }
         guard let cur = choiceDrag, !cur.settling else { return }
         choiceDrag?.translation = value.translation
-        let pointerY = value.location.y
+        let ghostCenterY = cur.startFrame.midY + (value.location.y - value.startLocation.y)
         let others = d.choices.indices.filter { $0 != cur.original }
         var target = others.count
         for (pos, oi) in others.enumerated() {
-            if let f = choiceFrames[oi], pointerY < f.midY { target = pos; break }
+            if let f = choiceFrames[oi], ghostCenterY < f.midY { target = pos; break }
         }
         if target != cur.target {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { choiceDrag?.target = target }

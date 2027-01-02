@@ -13,6 +13,21 @@ enum StoryLogic {
     static let maxGuests = 6
     static let saveLimit = 12
     static let statusKeys = ["location", "weather", "money", "condition", "mood", "pose", "goal", "thought"]
+    static let defaultStatusFields = ["location", "weather", "money", "condition"]
+    static let statusLabels: [String: String] = [
+        "location": "Location", "weather": "Weather", "money": "Money", "condition": "Condition",
+        "mood": "Mood", "pose": "Pose", "goal": "Goal", "thought": "Thought",
+    ]
+    /// Up to 4 valid HUD fields, in the order stored in the comma-separated preference.
+    static func normalizeStatusFields(_ raw: String) -> [String] {
+        var out: [String] = []
+        for piece in raw.split(separator: ",") {
+            let k = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+            if statusKeys.contains(k), !out.contains(k) { out.append(k) }
+            if out.count == 4 { break }
+        }
+        return out
+    }
     static let moodValues = ["calm", "happy", "angry", "surprised", "sad"]
 
     // MARK: - Small helpers

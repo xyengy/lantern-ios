@@ -341,6 +341,10 @@ final class LibraryStore: ObservableObject {
         for (pk, lk) in [("storyColors", "lantern.storyColors"), ("bgMotion", "lantern.bgMotion")] {
             if let v = prof[pk] as? Bool { d.set(v, forKey: lk) }
         }
+        if let raw = prof["statusFields"] as? [String] {
+            let picked = StoryLogic.normalizeStatusFields(raw.joined(separator: ","))
+            d.set(picked.joined(separator: ","), forKey: "lantern.statusFields")
+        }
         if let f = prof["font"] as? String {
             let mapped = ["bold", "sans", "serif", "mono"].contains(f) ? f : (f == "serif" ? "serif" : "bold")
             d.set(mapped, forKey: "lantern.fontDesign")

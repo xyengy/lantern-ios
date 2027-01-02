@@ -88,6 +88,7 @@ struct StoryScreenView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("lantern.fontDesign") private var fontDesign = "bold"
+    @AppStorage("lantern.statusFields") private var statusFieldsRaw = "location,weather,money,condition"
     @AppStorage("lantern.playerName") private var profilePlayerName = "Traveler"
     @AppStorage("lantern.avatar") private var profileAvatar = ""
     @AppStorage("lantern.avatarFile") private var profileAvatarFile = ""
@@ -1170,7 +1171,8 @@ struct StoryScreenView: View {
         let cal = uiCalendar
         let chipDate = calendarCard(cal)
         let st = uiStatus
-        let chips = StoryLogic.storyFeatures(uiStory)["status"] == true ? StoryLogic.statusKeys.compactMap { k -> (String, String)? in
+        let pickedFields = StoryLogic.normalizeStatusFields(statusFieldsRaw)
+        let chips = StoryLogic.storyFeatures(uiStory)["status"] == true ? pickedFields.compactMap { k -> (String, String)? in
             let v = st[k] ?? ""
             return v.isEmpty ? nil : (k, v)
         } : []
@@ -1186,9 +1188,9 @@ struct StoryScreenView: View {
                                 Image(systemName: iconFor(item.element.0)).font(.caption2)
                                 Text(item.element.1).font(.caption.weight(.semibold)).lineLimit(1)
                             }
-                            .foregroundStyle(.white.opacity(0.9))
-                            .padding(.horizontal, 10).padding(.vertical, 7)
-                            .glassCapsule(tintOpacity: 0.36, border: Color.white.opacity(0.09), shadowOpacity: 0.18, shadowRadius: 10, shadowY: 4)
+                            .foregroundStyle(.white.opacity(0.88))
+                            .padding(.horizontal, 8).padding(.vertical, 5)
+                            .glassCapsule(tintOpacity: 0.34, border: Color.white.opacity(0.08), shadowOpacity: 0.16, shadowRadius: 9, shadowY: 4)
                         }
                     }
                     .padding(.horizontal, 12)

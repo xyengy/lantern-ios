@@ -876,22 +876,19 @@ final class StudioController: ObservableObject {
         setBusy(key, true)
         defer { setBusy(key, false) }
         do {
-            let sized: UIImage
+            // Keep the picked image at its native resolution (no fixed-size crop/downscale).
             let apiKind: String
             let subdir: String
             switch target {
             case .cover:
-                sized = StudioImage.cropped(img, width: 768, height: 1024)
                 apiKind = "cover"; subdir = "covers"
             case .background:
-                sized = StudioImage.cropped(img, width: 1280, height: 720)
                 apiKind = "background"; subdir = ""
             case .character, .expression(_):
-                sized = StudioImage.prepared(img, maxW: 576, maxH: 1024)
                 apiKind = "character"; subdir = "characters"
             }
-            guard let ref = await StudioImage.upload(sized, kind: apiKind, subdir: subdir) else {
-                throw StudioError.message("Couldn't save that image. Try a smaller one.")
+            guard let ref = await StudioImage.upload(img, kind: apiKind, subdir: subdir) else {
+                throw StudioError.message("Couldn't save that image.")
             }
             switch target {
             case .cover: draft.coverImage = ref
@@ -1032,7 +1029,7 @@ enum StudioImage {
         let images = ImageStore.shared
         if images.canPaint {
             let dataURL = "data:image/png;base64," + png.base64EncodedString()
-            if let r = try? await images.pcPost("api/upload", ["kind": kind, "data_url": dataURL], timeout: 90),
+            if let r = try? await images.pcPost("api/upload", ["kind": kind, "data_url": dataURL], timeout: 600),
                StoryLogic.boolVal(r["ok"]), let url = r["url"] as? String, !url.isEmpty {
                 _ = await images.downloadRef(url)
                 return url

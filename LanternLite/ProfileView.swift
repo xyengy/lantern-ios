@@ -34,6 +34,7 @@ struct ProfileView: View {
     @AppStorage("lantern.ambientAudio") private var ambientAudio = false
     @AppStorage("lantern.storyColors") private var storyColors = true
     @AppStorage("lantern.bgMotion") private var bgMotion = true
+    @AppStorage("lantern.statusFields") private var statusFieldsRaw = "location,weather,money,condition"
     @AppStorage("lantern.playerName") private var playerName = "Traveler"
     @AppStorage("lantern.pronouns") private var pronouns = ""
     @AppStorage("lantern.avatar") private var avatar = ""
@@ -88,12 +89,20 @@ struct ProfileView: View {
             accentHex, mood, theme, fontDesign, textSize, textSpeed,
             String(fontSize), String(boxOpacity), String(inputAssist), String(autoBackgrounds), String(autoAdvancedBg),
             String(autoCharacters), String(showChoices), String(quickChoices), String(weatherFx),
-            String(ambientAudio), String(storyColors), String(bgMotion), textEngine,
+            String(ambientAudio), String(storyColors), String(bgMotion), statusFieldsRaw, textEngine,
             selEngine, selUnet, selClip, selVae,
             personaText, activeID, charName, charPronouns, charDesc,
         ].joined(separator: "\u{1F}")
     }
     private var profileDirty: Bool { !baselineSnapshot.isEmpty && profileSnapshot != baselineSnapshot }
+    private var selectedStatusFields: [String] { StoryLogic.normalizeStatusFields(statusFieldsRaw) }
+    private func toggleStatusField(_ k: String) {
+        var cur = selectedStatusFields
+        if let i = cur.firstIndex(of: k) { cur.remove(at: i) }
+        else if cur.count < 4 { cur.append(k) }
+        else { return }
+        statusFieldsRaw = cur.joined(separator: ",")
+    }
     private let swatches = ["#ff7a9c", "#f0a75a", "#9fd67a", "#5fd4c4", "#6ea8ff", "#a99bff"]
     private let pronounOptions = ["", "she/her", "he/him", "they/them", "it/its"]
     private let personaPronounOptions = ["", "she/her", "he/him", "they/them", "it/its"]
@@ -1107,6 +1116,29 @@ struct ProfileView: View {
                 }
                 Slider(value: $boxOpacity, in: 0.35...0.96).tint(accent)
             }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Status HUD details").font(.caption2).foregroundStyle(.white.opacity(0.67))
+                Text("Choose up to 4 details to show in the compact in-game status row").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 86), spacing: 6)], alignment: .leading, spacing: 6) {
+                    ForEach(StoryLogic.statusKeys, id: \.self) { k in
+                        let on = selectedStatusFields.contains(k)
+                        let maxed = !on && selectedStatusFields.count >= 4
+                        Button { toggleStatusField(k) } label: {
+                            Text(StoryLogic.statusLabels[k] ?? k)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(on ? .white : .white.opacity(maxed ? 0.3 : 0.7))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .background(Capsule().fill(on ? accent.opacity(0.28) : Color.white.opacity(0.06)))
+                                .overlay(Capsule().strokeBorder(on ? accent.opacity(0.6) : Color.white.opacity(0.12), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(maxed)
+                        .accessibilityIdentifier("status-field-\(k)")
+                    }
+                }
+                Text("Four max. Unselected details still live in the full sheet.").font(.caption2).foregroundStyle(.white.opacity(0.5))
+            }
             toggleRow("Keep running when the window closes", "Desktop app only: closing the Lantern window hides it to the tray and the server keeps running (phone stays connected). Off = closing quits Lantern", isOn: .constant(true), disabled: true)
         }
     }
@@ -1170,13 +1202,13 @@ struct ProfileView: View {
                 imageEngineButton("noobai", "NoobAI-XL")
             }
             Text(noobaiOn
-                 ? "NoobAI-XL: Danbooru-tag anime model with broad copyright-character knowledge. 28 steps, 1344\u{00D7}768 backgrounds (~35\u{2013}45 s). Reference images use img2img."
+                 ? "NoobAI-XL: Danbooru-tag anime model with broad copyright-character knowledge for backgrounds, covers and event cuts (28 steps + 1.5\u{00D7} hires refine to 2016\u{00D7}1152). Character sprites use Anima Turbo for better description/style accuracy."
                  : "Anima Turbo: fast local anime model (8 steps, 1920\u{00D7}1080). Best for painterly backgrounds and original characters.")
                 .font(.caption2).foregroundStyle(.white.opacity(0.7))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top) {
                 Text(noobaiOn
-                     ? (nbReady ? "Selected: \(nbCkpt) \u{00B7} \(nbSteps) steps \u{00B7} CFG 5. High-detail auto pass is skipped for NoobAI."
+                     ? (nbReady ? "Selected: \(nbCkpt) \u{00B7} \(nbSteps) steps \u{00B7} CFG 5. Backgrounds 1344\u{00D7}768 + 1.5\u{00D7} hires refine (2016\u{00D7}1152); covers and event cuts refined too."
                                 : "NoobAI-XL checkpoint not installed. Put NoobAI-XL-v1.1.safetensors in ComfyUI/models/checkpoints, then Refresh.")
                      : (o.isEmpty ? "Connect to your PC to list its ComfyUI models."
                                   : "Found \(unets.count) diffusion model(s), \(clips.count) text encoder(s), \(vaes.count) VAE(s). High-detail pass: \(advW)\u{00D7}\(advH)."))
@@ -1633,6 +1665,7 @@ struct ProfileView: View {
         p["ambientAudio"] = ambientAudio
         p["storyColors"] = storyColors
         p["bgMotion"] = bgMotion
+        p["statusFields"] = selectedStatusFields
         p["imageModel"] = ["engine": selEngine == "noobai" ? "noobai" : "anima",
                            "unet": selUnet, "clip": selClip, "vae": selVae]
         if !personas.isEmpty {
@@ -1662,6 +1695,7 @@ struct ProfileView: View {
         AmbientSoundscape.shared.setStoryAmbient(false, weather: "", scene: "", location: "")
         storyColors = true
         bgMotion = true
+        statusFieldsRaw = StoryLogic.defaultStatusFields.joined(separator: ",")
         selEngine = "anima"
         selUnet = ""
         selClip = ""

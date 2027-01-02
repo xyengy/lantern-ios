@@ -474,11 +474,10 @@ final class ImageStore: ObservableObject {
         }
     }
 
-    /// PhotosPicker / Files image -> downsampled JPEG saved next to PC media; returns the "/media/..." ref.
+    /// PhotosPicker / Files image -> native-resolution JPEG saved next to PC media; returns the "/media/..." ref.
     func saveCustomBackground(_ image: UIImage) -> String? {
-        let small = Self.downsample(image)
         // Keep the file under the same /media/<name> scheme the PC uses for uploaded backgrounds.
-        if let data = small.jpegData(compressionQuality: 0.88) {
+        if let data = image.jpegData(compressionQuality: 0.92) {
             let name = uniqueName("jpg")
             let dest = Self.mediaDir.appendingPathComponent(name)
             if (try? data.write(to: dest, options: .atomic)) != nil {

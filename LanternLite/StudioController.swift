@@ -22,12 +22,14 @@ struct StudioCharEditor: Identifiable {
     var data: StudioCharacter
     var outfitIdx: Int = 0
     var exprUploadKey: String? = nil
+    var baseline: StudioCharacter = StudioCharacter()
 }
 
 struct StudioBgEditor: Identifiable {
     let id = UUID()
     var index: Int
     var data: StudioBackground
+    var baseline: StudioBackground = StudioBackground()
 }
 
 struct StudioIntroEditor: Identifiable {
@@ -179,11 +181,13 @@ final class StudioController: ObservableObject {
         let existing = index >= 0 && index < list.count ? list[index] : nil
         var data = existing ?? StudioCharacter.blank(isPlayer: kind == .playerCharacters, pronoun: draft.playerCharacters.isEmpty ? (UserDefaults.standard.string(forKey: "lantern.pronouns") ?? "") : "")
         if data.outfits.isEmpty { data.outfits = [StudioOutfit(name: "Default outfit")] }
-        charEditor = StudioCharEditor(kind: kind, index: existing == nil ? -1 : index, data: data, outfitIdx: 0)
+        charEditor = StudioCharEditor(kind: kind, index: existing == nil ? -1 : index, data: data, outfitIdx: 0, baseline: data)
     }
 
     func confirmCharEditor() {
         guard var e = charEditor else { return }
+        // Confirm acts as Close when nothing changed: no blank card is created and no save fires.
+        guard e.data != e.baseline else { charEditor = nil; return }
         let name = e.data.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { show("Give this character a name first."); return }
         e.data.name = String(name.prefix(40))
@@ -283,12 +287,15 @@ final class StudioController: ObservableObject {
 
     func openBgEditor(index: Int, introCard: Int? = nil) {
         let existing = index >= 0 && index < draft.backgrounds.count ? draft.backgrounds[index] : nil
+        let data = existing ?? StudioBackground()
         introBgCard = introCard
-        bgEditor = StudioBgEditor(index: existing == nil ? -1 : index, data: existing ?? StudioBackground())
+        bgEditor = StudioBgEditor(index: existing == nil ? -1 : index, data: data, baseline: data)
     }
 
     func confirmBgEditor() {
         guard var e = bgEditor else { return }
+        // Confirm acts as Close when nothing changed: no blank background is created.
+        guard e.data != e.baseline else { introBgCard = nil; bgEditor = nil; return }
         e.data.name = String(e.data.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
         e.data.description = String(e.data.description.prefix(300))
         if e.data.name.isEmpty && e.data.description.isEmpty && e.data.image.isEmpty {

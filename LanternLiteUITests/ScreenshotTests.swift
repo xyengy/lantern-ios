@@ -348,9 +348,10 @@ final class ScreenshotTests: XCTestCase {
 
     func testStudioEditAndIntro() {
         launch(["-lantern.uitest.studio", "1"])
-        XCTAssertTrue(wait(app.buttons["tab-saved"], 25), "start screen should appear")
+        let savedTab = app.buttons["Saved"]
+        XCTAssertTrue(wait(savedTab, 25), "start screen should appear")
         pause(0.9)
-        app.buttons["tab-saved"].tap()
+        savedTab.tap()
         pause(0.9)
         let row = app.buttons["saved-row-uiteststudio1"]
         XCTAssertTrue(wait(row, 8), "seeded Studio fixture should be in Saved")

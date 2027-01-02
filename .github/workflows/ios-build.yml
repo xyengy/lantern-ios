@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      test_filter:
+        description: 'Optional single UI test method name (e.g. testStudioEditAndIntro)'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -168,6 +173,9 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p shots
+          FILTER="${{ github.event.inputs.test_filter }}"
+          ONLY=""
+          if [ -n "$FILTER" ]; then ONLY="-only-testing:LanternLiteUITests/ScreenshotTests/$FILTER"; fi
           xcodebuild test \
             -project LanternLite.xcodeproj \
             -scheme LanternLite \
@@ -177,6 +185,7 @@ jobs:
             -resultBundlePath shots/result.xcresult \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 420 \
+            $ONLY \
             2>&1 | tee build-sim.log | tail -100
 
       - name: Export screenshots + accessibility trees

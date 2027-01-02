@@ -344,7 +344,79 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    // MARK: Setup (first-run model download) screen — launched without the PC engine override
+    // MARK: Story Studio — edit existing custom story + redesigned Create intro workspace
+
+    func testStudioEditAndIntro() {
+        launch(["-lantern.uitest.studio", "1"])
+        XCTAssertTrue(wait(app.buttons["tab-saved"], 25), "start screen should appear")
+        pause(0.9)
+        app.buttons["tab-saved"].tap()
+        pause(0.9)
+        let row = app.buttons["saved-row-uiteststudio1"]
+        XCTAssertTrue(wait(row, 8), "seeded Studio fixture should be in Saved")
+        row.tap()
+        XCTAssertTrue(wait(app.buttons["detail-continue"], 8), "story detail should open")
+        pause(1.0)
+        snap("70-edit-detail", tree: true)
+
+        let editBtn = app.buttons["detail-studio-edit"]
+        XCTAssertTrue(wait(editBtn, 8), "Edit in Story Studio should exist")
+        editBtn.tap()
+        XCTAssertTrue(wait(app.buttons["newstory-save"], 10), "Story Studio edit should open")
+        pause(1.1)
+        snap("71-studio-edit-content", tree: true)
+
+        let introTab = app.buttons["studio-tab-Intro"]
+        XCTAssertTrue(wait(introTab, 6), "Intro tab should exist")
+        introTab.tap()
+        pause(0.9)
+        snap("72-studio-edit-intro-tab", tree: true)
+
+        let editIntro = app.buttons["Edit intro"]
+        if wait(editIntro, 5) {
+            editIntro.tap()
+        } else {
+            let createIntro = app.buttons["+ Create intro"]
+            XCTAssertTrue(wait(createIntro, 4), "Create intro button should exist")
+            createIntro.tap()
+        }
+        XCTAssertTrue(wait(app.buttons["intro-done"], 8), "Create intro editor should open")
+        pause(0.7)
+        snap("73-create-intro-beat", tree: true)
+
+        // Pick Mira as the speaker: verifies sprite + expression tabs + composer fit inside the card.
+        let mira = app.buttons["Mira Voss"].firstMatch
+        if mira.waitForExistence(timeout: 4) {
+            mira.tap()
+            pause(1.2)
+            snap("74-create-intro-speaker-mira", tree: true)
+        } else {
+            snap("74-missing-mira-pill")
+        }
+
+        // + n/50 overflow menu
+        let addMenu = app.buttons["intro-add-menu"]
+        if addMenu.waitForExistence(timeout: 3) {
+            addMenu.tap()
+            pause(0.7)
+            snap("75-create-intro-menu", tree: true)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
+            pause(0.5)
+        }
+
+        let done = app.buttons["intro-done"]
+        if done.waitForExistence(timeout: 3) { done.tap(); pause(0.9) }
+        snap("76-studio-edit-after-intro", tree: true)
+
+        // Close the editor without saving: returns to the story detail page.
+        if app.buttons["newstory-close"].exists {
+            app.buttons["newstory-close"].tap()
+            pause(0.9)
+            snap("77-story-detail-after-cancel", tree: true)
+        }
+    }
+
+    // MARK: Setup (first-run model download) screen - launched without the PC engine override
 
     func testZSetupScreen() {
         app.launchArguments = [

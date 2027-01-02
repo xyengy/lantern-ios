@@ -209,6 +209,13 @@ final class LibraryStore: ObservableObject {
             try? fm.createDirectory(at: Self.storiesDir, withIntermediateDirectories: true)
             try? data.write(to: Self.storiesDir.appendingPathComponent("uitest000001.json"), options: .atomic)
         }
+        // Extra rich custom story for the Story Studio edit / Create intro screenshot pass.
+        if ProcessInfo.processInfo.arguments.contains("-lantern.uitest.studio"),
+           let src = Bundle.main.url(forResource: "UITestStudioStory", withExtension: "json"),
+           let data = try? Data(contentsOf: src) {
+            try? fm.createDirectory(at: Self.storiesDir, withIntermediateDirectories: true)
+            try? data.write(to: Self.storiesDir.appendingPathComponent("uiteststudio1.json"), options: .atomic)
+        }
         let media: [(String, String, String)] = [
             ("uitest_bg.png", "uitest_bg.png", "backgrounds"),
             ("uitest_cover.png", "uitest_cover.png", "backgrounds"),

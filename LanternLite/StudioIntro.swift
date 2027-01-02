@@ -224,6 +224,7 @@ struct StudioIntroEditorView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .padding(.horizontal, 52)
+                .accessibilityIdentifier("intro-counter")
             HStack(spacing: 8) {
                 Button { studio.introEditor = nil } label: {
                     Image(systemName: "chevron.left")
@@ -234,6 +235,7 @@ struct StudioIntroEditorView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
+                .accessibilityIdentifier("intro-back")
                 Spacer(minLength: 0)
                 Button { studio.confirmIntroEditor() } label: {
                     Text("Done")
@@ -243,6 +245,7 @@ struct StudioIntroEditorView: View {
                         .background(Capsule().fill(lanternAccent.opacity(0.9)))
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("intro-done")
             }
         }
         .padding(.horizontal, 12)
@@ -317,6 +320,7 @@ struct StudioIntroEditorView: View {
                 .overlay(Capsule().strokeBorder(lanternAccent.opacity(0.55), lineWidth: 1))
             }
             .accessibilityLabel("Add or generate intro beats")
+            .accessibilityIdentifier("intro-add-menu")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
@@ -629,6 +633,7 @@ struct StudioIntroBeatCard: View {
                             speakerPill(opt, active: current == opt.value)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(Text(opt.label))
                     }
                 }
                 .padding(.vertical, 1)
@@ -697,6 +702,7 @@ struct StudioIntroBeatCard: View {
                 .padding(.horizontal, 7).padding(.vertical, 5)
         }
         .frame(height: editorHeight)
+        .accessibilityIdentifier("intro-dialogue-\(index)")
         .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.black.opacity(0.36)))
         .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(0.13), lineWidth: 1))

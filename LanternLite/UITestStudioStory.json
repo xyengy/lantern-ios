@@ -1,0 +1,377 @@
+{
+  "id": "uiteststudio1",
+  "created": 1798151571,
+  "updated": 1798152291,
+  "title": "The Lantern Keeper",
+  "description": "A storm-bound night in the harbour lighthouse, with one stubborn keeper and three boats still out at sea.",
+  "premise": "A storm-bound night in the harbour lighthouse, with one stubborn keeper and three boats still out at sea.",
+  "preset_id": "custom",
+  "player_name": "Daniel",
+  "player_pronouns": "he/him",
+  "player_role": "A traveller who climbed the lighthouse stairs for shelter.",
+  "character_name": "Mira Voss",
+  "character_role": "Lantern keeper of the harbour",
+  "character_look": "weathered dark coat, brass keys at her belt, tired sharp eyes",
+  "art_style": "Anime painted illustration, warm amber light against deep blue night",
+  "art_style_id": "anime",
+  "accent": "#f0a75a",
+  "palette": [
+    "#221838",
+    "#f0a75a"
+  ],
+  "model": "qwen35rp:q4",
+  "model_auto": false,
+  "prompt_version": 12,
+  "system_prompt": "You are the narrator of an interactive visual novel.",
+  "features": {
+    "dice": true,
+    "phone": true,
+    "status": true
+  },
+  "tone": "Atmospheric, warm, slow-burn",
+  "opening_brief": "Start with the lamp failing as a storm closes in.",
+  "cover_image": "/media/backgrounds/uitest_cover.png",
+  "background_image": "/media/backgrounds/uitest_bg.png",
+  "character_image": "/media/characters/uitest_char.png",
+  "character_mood": "calm",
+  "character_images": {
+    "calm": "/media/characters/uitest_char.png"
+  },
+  "character_prompt": "Mira Voss, lantern keeper, anime illustration, standing full body, transparent background",
+  "current_scene": "Harbour Lantern Room",
+  "calendar": {
+    "year": 2026,
+    "month": 12,
+    "day": 24,
+    "hour": 22,
+    "minute": 10
+  },
+  "phone": {
+    "messages": [
+      {
+        "from": "them",
+        "text": "Tomas Reed: Please hurry — we can see the lantern from the deck.",
+        "ts": 1798151811,
+        "batch": "uitest1"
+      },
+      {
+        "from": "me",
+        "text": "We're swinging the light east now. Hold on.",
+        "ts": 1798151871,
+        "reply": true
+      },
+      {
+        "from": "them",
+        "text": "Mira Voss: You did well tonight. Coffee's still on me.",
+        "ts": 1798152291,
+        "batch": "uitest2"
+      }
+    ]
+  },
+  "status": {
+    "location": "Harbour lantern room",
+    "weather": "Storm rolling in",
+    "money": "£12",
+    "condition": "Tired but steady"
+  },
+  "guests": [
+    {
+      "id": "g1",
+      "name": "Tomas Reed",
+      "role": "a soaked young sailor",
+      "images": {},
+      "image": ""
+    }
+  ],
+  "saves": [
+    {
+      "id": "sv1",
+      "label": "After the flare",
+      "created": 1798152301,
+      "ts": 1798152291,
+      "scene_name": "Harbour Lantern Room",
+      "turn_count": 4,
+      "background_image": "/media/backgrounds/uitest_bg.png",
+      "turn_index": 4
+    }
+  ],
+  "turns": [
+    {
+      "ts": 1798151571,
+      "scene_tag": "harbour-lantern-room",
+      "scene_name": "Harbour Lantern Room",
+      "mood": "calm",
+      "speaker": "Mira Voss",
+      "narration": "*Rain drums on the glass dome.* The lantern room smells of lamp oil and salt. Mira Voss turns the brass wheel until the great lens stops groaning, then glances at you over her shoulder.",
+      "dialogue": "\"You're late,\" she says, without heat. \"The fog came in early tonight. If the light fails now, three boats are still out there.\"",
+      "player_say": "",
+      "player_action": null,
+      "choices": [
+        "Apologise and take off your wet coat.",
+        "Ask how long the light has left.",
+        "Look out at the fog."
+      ],
+      "arrive": {},
+      "texts": [],
+      "status": {
+        "location": "Harbour lantern room",
+        "weather": "Rain and fog",
+        "money": "£12",
+        "condition": "Rested"
+      },
+      "calendar": {
+        "year": 2026,
+        "month": 12,
+        "day": 24,
+        "hour": 21,
+        "minute": 40
+      },
+      "bg_prompt": "A lighthouse lantern room at night in a storm, brass lens, rain on glass, warm amber lamplight.",
+      "bg_tier": "standard",
+      "bg_image": "/media/backgrounds/uitest_bg.png",
+      "check": {}
+    },
+    {
+      "ts": 1798151811,
+      "scene_tag": "harbour-lantern-room",
+      "scene_name": "Harbour Lantern Room",
+      "mood": "worried",
+      "speaker": "Tomas Reed",
+      "narration": "A heavy knock rolls up the iron stairwell. The door creaks open and a soaked young sailor stumbles in, dripping on the tiles.",
+      "dialogue": "\"The Northern Star's lost her rudder past the shoal! Captain sends word — can the light swing east?\"",
+      "player_say": "",
+      "player_action": null,
+      "choices": [
+        "Tell him to catch his breath first.",
+        "Shout for Mira to swing the light.",
+        "Ask where the Northern Star is now."
+      ],
+      "arrive": {
+        "id": "g1",
+        "name": "Tomas Reed",
+        "role": "a soaked young sailor"
+      },
+      "texts": [
+        "Tomas Reed: Please hurry — we can see the lantern from the deck."
+      ],
+      "status": {
+        "location": "Harbour lantern room",
+        "weather": "Storm",
+        "money": "£12",
+        "condition": "Rested"
+      },
+      "calendar": {
+        "year": 2026,
+        "month": 12,
+        "day": 24,
+        "hour": 21,
+        "minute": 55
+      },
+      "bg_prompt": "A lighthouse lantern room at night in a storm, brass lens, rain on glass, warm amber lamplight.",
+      "bg_tier": "standard",
+      "bg_image": "/media/backgrounds/uitest_bg.png",
+      "check": {}
+    },
+    {
+      "ts": 1798152051,
+      "scene_tag": "harbour-lantern-room",
+      "scene_name": "Harbour Lantern Room",
+      "mood": "determined",
+      "speaker": "Mira Voss",
+      "narration": "The lever bites cold into your palm. The lens shudders, turns, and a blade of amber light cuts across the black water.",
+      "dialogue": "\"Careful — the old hinge sticks! There — hold it there, I'll mind the wick.\"",
+      "player_say": "I'll swing the light east — get the spare wick ready!",
+      "player_action": "Grab the lamp lever and signal the boats east.",
+      "player_verbatim": true,
+      "choices": [],
+      "arrive": {},
+      "texts": [],
+      "status": {
+        "location": "Harbour lantern room",
+        "weather": "Storm",
+        "money": "£12",
+        "condition": "Strained arms"
+      },
+      "calendar": {
+        "year": 2026,
+        "month": 12,
+        "day": 24,
+        "hour": 22,
+        "minute": 0
+      },
+      "bg_prompt": "A lighthouse lantern room at night in a storm, brass lens, rain on glass, warm amber lamplight.",
+      "bg_tier": "standard",
+      "bg_image": "/media/backgrounds/uitest_bg.png",
+      "check": {
+        "reason": "Keep the light steady while the boats turn",
+        "trait": "Steady hands",
+        "target": 4,
+        "fail": "The beam slips and the Northern Star loses sight of the channel."
+      },
+      "check_result": {
+        "reason": "Keep the light steady while the boats turn",
+        "trait": "Steady hands",
+        "target": 4,
+        "roll": 5,
+        "success": true,
+        "critical": ""
+      }
+    },
+    {
+      "ts": 1798152291,
+      "scene_tag": "harbour-lantern-room",
+      "scene_name": "Harbour Lantern Room",
+      "mood": "relieved",
+      "speaker": "Mira Voss",
+      "narration": "A green flare hisses up from the bay and hangs over the water like a struck match. Mira exhales for what sounds like the first time all evening.",
+      "dialogue": "\"That's the Northern Star signalling safe passage.\" She wipes her hands on her coat. \"I owe you a coffee. There's a storm still coming, though — I could use another pair of hands on the stairwell.\"",
+      "player_say": "Look — a flare! They've found the channel.",
+      "player_action": "Cycle ▸ wait for the boats to answer.",
+      "choices": [],
+      "arrive": {},
+      "texts": [],
+      "status": {
+        "location": "Harbour lantern room",
+        "weather": "Storm rolling in",
+        "money": "£12",
+        "condition": "Tired but steady"
+      },
+      "calendar": {
+        "year": 2026,
+        "month": 12,
+        "day": 24,
+        "hour": 22,
+        "minute": 10
+      },
+      "bg_prompt": "A lighthouse lantern room at night in a storm, brass lens, rain on glass, warm amber lamplight.",
+      "bg_tier": "standard",
+      "bg_image": "/media/backgrounds/uitest_bg.png",
+      "check": {
+        "reason": "Climb down the slick stairwell before the storm hits",
+        "trait": "Nerve",
+        "target": 3,
+        "fail": "You slip on the wet iron and drop the spare wick into the dark."
+      }
+    }
+  ],
+  "world_setting": "A storm-bound harbour lighthouse on a rocky headland, where one lamp keeps three boats off the shoal.",
+  "additional_settings": "The storm peaks near midnight; fog hides the reef.",
+  "sourcebook_id": "",
+  "characters": [
+    {
+      "id": "c1",
+      "name": "Mira Voss",
+      "short": "Lantern keeper",
+      "description": "Stubborn, warm-hearted keeper of the harbour lamp.",
+      "look": "silver-streaked braid, oilskin coat, brass lantern",
+      "pronouns": "she/her",
+      "image": "/media/characters/uitest_char.png",
+      "outfits": [
+        {
+          "id": "o1",
+          "name": "Oilskin coat",
+          "description": "Worn on storm watch",
+          "image": "/media/characters/uitest_char.png"
+        }
+      ],
+      "expressions": {}
+    }
+  ],
+  "player_characters": [
+    {
+      "id": "p1",
+      "name": "Daniel",
+      "short": "",
+      "description": "A traveller who climbed the lighthouse stairs for shelter.",
+      "look": "weather-beaten coat",
+      "pronouns": "they/them",
+      "image": "",
+      "outfits": [
+        {
+          "id": "o2",
+          "name": "Default outfit",
+          "description": "",
+          "image": ""
+        }
+      ],
+      "expressions": {}
+    }
+  ],
+  "backgrounds": [
+    {
+      "id": "b1",
+      "name": "Harbour Lantern Room",
+      "description": "Brass lens and rain-streaked glass above the black water.",
+      "image": "/media/backgrounds/uitest_bg.png"
+    },
+    {
+      "id": "b2",
+      "name": "Stormy Bay",
+      "description": "A grey sea under low cloud.",
+      "image": ""
+    }
+  ],
+  "intro_turns": [
+    "Rain drums on the glass dome as the great lens groans to a stop.",
+    "You are late, Mira says without turning. The fog came in early tonight.",
+    "Light the lamp before the Northern Star reaches the shoal."
+  ],
+  "intro_backgrounds": [
+    0,
+    0,
+    -1
+  ],
+  "intro_char_pos": 0,
+  "intro_title": "Storm Watch",
+  "one_line_intro": "One lamp, three boats, and a storm-bound night.",
+  "detailed_intro": "A storm-bound night in the harbour lighthouse, with one stubborn keeper and three boats still out at sea.",
+  "hashtags": [
+    "mystery",
+    "lighthouse"
+  ],
+  "choices": [
+    {
+      "text": "Ask about the Northern Star",
+      "use_dice": false
+    },
+    {
+      "text": "Climb the stairwell and check the lamp",
+      "use_dice": true
+    }
+  ],
+  "play_settings": {
+    "share_lan": false,
+    "input_mode": "free",
+    "input_assist": false,
+    "dice_event": true,
+    "messages": true,
+    "ending": false,
+    "dreams": false,
+    "diary": false,
+    "tier_list": false,
+    "relationships": false,
+    "live_chat": false,
+    "social_feed": false,
+    "stickers": false,
+    "event_cuts": false,
+    "phone_peek": false,
+    "anonymous_board": false,
+    "status_window": true,
+    "calendar_time": false,
+    "quests": false,
+    "timed_responses": false,
+    "sudden_events": false,
+    "character_display": "one",
+    "character_size": 50
+  },
+  "roleplay_style": {
+    "pov": "second",
+    "tense": "present",
+    "length": "auto",
+    "emphasis": "balanced",
+    "pacing": "normal",
+    "difficulty": "normal",
+    "genre": "",
+    "voice": ""
+  }
+}

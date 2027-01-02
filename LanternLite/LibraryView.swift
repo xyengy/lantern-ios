@@ -2,6 +2,11 @@ import SwiftUI
 import UIKit
 import Combine
 
+private struct StudioEditRequest: Identifiable {
+    let id: String
+    let story: [String: Any]
+}
+
 /// Clear the remembered custom-story draft (used after a story is created or when discarded).
 /// Removes both the Story Studio draft and any legacy `lantern.draft.*` keys.
 func clearNewStoryDraft() {
@@ -63,6 +68,7 @@ struct LibraryView: View {
     @State private var createEditorOpen = false
     @State private var showDiscardDraft = false
     @State private var draftRevision = 0
+    @State private var studioEditRequest: StudioEditRequest?
 
     private var accent: Color { accentHex.isEmpty ? lanternAccent : Color(hex: accentHex) }
     private var q: String { search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -148,6 +154,16 @@ struct LibraryView: View {
         .onChange(of: library.stories.count) { _, _ in applyTabBadgeColor() }
         .onReceive(NotificationCenter.default.publisher(for: .lanternDraftSynced)) { _ in draftRevision += 1 }
         .task { refreshStatus() }
+        .fullScreenCover(item: $studioEditRequest) { req in
+            NewStoryView(
+                library: library, runner: runner, editingStory: req.story,
+                onClose: { studioEditRequest = nil },
+                onCreated: { _ in },
+                onSaved: { updated in
+                    library.storeStory(updated)
+                    Task { _ = await library.pushStoryNow(updated) }
+                })
+        }
     }
 
     /// Native TabView badges are always system red; recolour the Saved badge to the current accent.
@@ -456,7 +472,6 @@ struct LibraryView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Drafts").font(.subheadline.weight(.bold)).foregroundStyle(.white)
                 Spacer(minLength: 8)
-                Text("1").font(.caption).foregroundStyle(.white.opacity(0.67))
             }
             HStack(spacing: 10) {
                 Button {
@@ -514,9 +529,8 @@ struct LibraryView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Your stories").font(.subheadline.weight(.bold)).foregroundStyle(.white)
                 Spacer(minLength: 8)
-                Text("\(customStories.count)").font(.caption).foregroundStyle(.white.opacity(0.67))
             }
-            ForEach(customStories) { s in storyRow(s) }
+            ForEach(customStories) { s in storyRow(s, showEdit: true) }
         }
         .padding(.top, 2)
     }
@@ -853,7 +867,13 @@ struct LibraryView: View {
 
     /// Saved row in the Windows/PC style: cover thumb, title + blurb + meta, accent Play circle
     /// (opens the story immediately) and a plain X delete button.
-    private func storyRow(_ s: StorySummary) -> some View {
+    private func openStudioEditor(_ s: StorySummary) {
+        guard (s.preset_id ?? "") == "custom" else { return }
+        guard let d = library.storyDict(id: s.id) else { return }
+        studioEditRequest = StudioEditRequest(id: s.id, story: d)
+    }
+
+    private func storyRow(_ s: StorySummary, showEdit: Bool = false) -> some View {
         let tint = Color(hex: s.accent ?? "", fallback: accent)
         return HStack(spacing: 6) {
             Button {
@@ -889,6 +909,20 @@ struct LibraryView: View {
             .buttonStyle(PressableButtonStyle(scale: 0.94))
             .accessibilityLabel("Play \(s.title)")
             .accessibilityIdentifier("saved-play-\(s.id)")
+            if showEdit && (s.preset_id ?? "") == "custom" {
+                Button {
+                    openStudioEditor(s)
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .frame(width: 30, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit \(s.title) in Story Studio")
+                .accessibilityIdentifier("create-edit-\(s.id)")
+            }
             Button {
                 pendingDelete = s
             } label: {

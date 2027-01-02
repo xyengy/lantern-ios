@@ -340,9 +340,28 @@ struct StudioBackgroundCard: View {
 
 // MARK: - Intro tab
 
+private struct StudioChoiceDragState {
+    var original: Int
+    var target: Int
+    var text: String
+    var useDice: Bool
+    var translation: CGSize
+    var startFrame: CGRect
+    var settling: Bool
+}
+
+private struct StudioChoiceFrameKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
+}
+
 struct StudioIntroTabView: View {
     @ObservedObject var studio: StudioController
     let accent: Color
+    @State private var choiceDrag: StudioChoiceDragState?
+    @State private var choiceFrames: [Int: CGRect] = [:]
 
     private var d: StudioDraft { studio.draft }
 
@@ -402,15 +421,55 @@ struct StudioIntroTabView: View {
         StudioCard {
             StudioHeader(title: "Choices", trailing: "\(d.choices.count)/4")
             if !d.choices.isEmpty {
-                VStack(spacing: 8) {
-                    ForEach(Array(d.choices.enumerated()), id: \.offset) { idx, c in
+                let drag = choiceDrag
+                let active = drag != nil && !(drag?.settling ?? false)
+                ZStack(alignment: .topLeading) {
+                    VStack(spacing: 8) {
+                        if active, let dg = drag {
+                            let others = d.choices.indices.filter { $0 != dg.original }
+                            ForEach(Array(0..<d.choices.count), id: \.self) { pos in
+                                if pos == dg.target {
+                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                        .fill(lanternAccent.opacity(0.08))
+                                        .frame(height: max(46, dg.startFrame.height))
+                                        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                            .strokeBorder(lanternAccent.opacity(0.65),
+                                                          style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+                                        .background(GeometryReader { geo in
+                                            Color.clear.preference(key: StudioChoiceFrameKey.self,
+                                                                   value: [-1: geo.frame(in: .named("choicesList"))])
+                                        })
+                                } else {
+                                    let oi = others[pos < dg.target ? pos : pos - 1]
+                                    choiceRowView(oi, d.choices[oi], displayIndex: pos)
+                                }
+                            }
+                        } else {
+                            ForEach(Array(d.choices.enumerated()), id: \.offset) { idx, c in
+                                choiceRowView(idx, c, displayIndex: idx)
+                            }
+                        }
+                    }
+                    .coordinateSpace(name: "choicesList")
+                    .onPreferenceChange(StudioChoiceFrameKey.self) { choiceFrames = $0 }
+
+                    if let dg = drag {
                         StudioChoiceRow(
-                            index: idx, total: d.choices.count, text: c.text, useDice: c.useDice,
-                            onText: { studio.updateChoice(index: idx, text: $0) },
-                            onDice: { studio.updateChoice(index: idx, useDice: $0) },
-                            onUp: { studio.moveChoice(index: idx, up: true) },
-                            onDown: { studio.moveChoice(index: idx, up: false) },
-                            onDelete: { studio.deleteChoice(index: idx) })
+                            index: dg.target, total: d.choices.count, text: dg.text, useDice: dg.useDice,
+                            onText: { _ in }, onDice: { _ in },
+                            onDragChanged: { _ in }, onDragEnded: { _ in }, onDelete: {},
+                            titleNumber: dg.target)
+                            .frame(width: dg.startFrame.width, height: dg.startFrame.height, alignment: .topLeading)
+                            .scaleEffect(dg.settling ? 1 : 1.02)
+                            .background(RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .fill(Color(red: 0.17, green: 0.14, blue: 0.22)))
+                            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(lanternAccent.opacity(0.62), lineWidth: 1))
+                            .shadow(color: Color.black.opacity(0.52), radius: dg.settling ? 12 : 28, x: 0, y: dg.settling ? 6 : 16)
+                            .position(x: dg.startFrame.midX + dg.translation.width,
+                                      y: dg.startFrame.midY + dg.translation.height)
+                            .allowsHitTesting(false)
+                            .zIndex(40)
                     }
                 }
             }
@@ -428,6 +487,56 @@ struct StudioIntroTabView: View {
                 .multilineTextAlignment(.center)
         }
     }
+
+    private func choiceRowView(_ idx: Int, _ c: StudioChoice, displayIndex: Int) -> some View {
+        StudioChoiceRow(
+            index: idx, total: d.choices.count, text: c.text, useDice: c.useDice,
+            onText: { studio.updateChoice(index: idx, text: $0) },
+            onDice: { studio.updateChoice(index: idx, useDice: $0) },
+            onDragChanged: { value in choiceDragChanged(idx, c, value) },
+            onDragEnded: { value in choiceDragEnded(idx, value) },
+            onDelete: { studio.deleteChoice(index: idx) },
+            titleNumber: displayIndex)
+        .background(GeometryReader { geo in
+            Color.clear.preference(key: StudioChoiceFrameKey.self,
+                                   value: [idx: geo.frame(in: .named("choicesList"))])
+        })
+    }
+
+    private func choiceDragChanged(_ idx: Int, _ c: StudioChoice, _ value: DragGesture.Value) {
+        if choiceDrag == nil {
+            guard let frame = choiceFrames[idx] else { return }
+            choiceDrag = StudioChoiceDragState(original: idx, target: idx, text: c.text, useDice: c.useDice,
+                                              translation: value.translation, startFrame: frame, settling: false)
+        }
+        guard let cur = choiceDrag, !cur.settling else { return }
+        choiceDrag?.translation = value.translation
+        let pointerY = value.location.y
+        let others = d.choices.indices.filter { $0 != cur.original }
+        var target = others.count
+        for (pos, oi) in others.enumerated() {
+            if let f = choiceFrames[oi], pointerY < f.midY { target = pos; break }
+        }
+        if target != cur.target {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { choiceDrag?.target = target }
+        }
+    }
+
+    private func choiceDragEnded(_ idx: Int, _ value: DragGesture.Value) {
+        guard let dg = choiceDrag, dg.original == idx, !dg.settling else { return }
+        let finalFrame = choiceFrames[-1] ?? dg.startFrame.offsetBy(dx: dg.translation.width, dy: dg.translation.height)
+        let target = max(0, min(d.choices.count - 1, dg.target))
+        let dx = finalFrame.midX - dg.startFrame.midX
+        let dy = finalFrame.midY - dg.startFrame.midY
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+            if target != dg.original { studio.moveChoice(from: dg.original, to: target) }
+            choiceDrag?.translation = CGSize(width: dx, height: dy)
+            choiceDrag?.settling = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            if choiceDrag?.settling == true { choiceDrag = nil }
+        }
+    }
 }
 
 struct StudioChoiceRow: View {
@@ -437,17 +546,25 @@ struct StudioChoiceRow: View {
     let useDice: Bool
     let onText: (String) -> Void
     let onDice: (Bool) -> Void
-    let onUp: () -> Void
-    let onDown: () -> Void
+    let onDragChanged: (DragGesture.Value) -> Void
+    let onDragEnded: (DragGesture.Value) -> Void
     let onDelete: () -> Void
+    var titleNumber: Int? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text("Choice \(index + 1)").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.82))
+                Image(systemName: "circle.grid.2x2.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.62))
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+                    .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("choicesList"))
+                        .onChanged(onDragChanged)
+                        .onEnded(onDragEnded))
+                    .accessibilityLabel("Move choice")
+                Text("Choice \((titleNumber ?? index) + 1)").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.82))
                 Spacer()
-                Button(action: onUp) { Image(systemName: "arrow.up").font(.system(size: 10, weight: .bold)).frame(width: 24, height: 24) }.buttonStyle(.plain).disabled(index == 0).opacity(index == 0 ? 0.3 : 0.7)
-                Button(action: onDown) { Image(systemName: "arrow.down").font(.system(size: 10, weight: .bold)).frame(width: 24, height: 24) }.buttonStyle(.plain).disabled(index == total - 1).opacity(index == total - 1 ? 0.3 : 0.7)
                 Button(action: onDelete) { Image(systemName: "trash").font(.system(size: 11, weight: .semibold)).frame(width: 24, height: 24) }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.68))
             }
             .foregroundStyle(.white.opacity(0.75))

@@ -41,11 +41,7 @@ struct StoryDetailView: View {
     @State private var faceURLs: [String: String] = [:]
     @State private var selectedMood = ""
     @State private var faceBusy = false
-    @State private var showEdit = false
-    @State private var showStudioEdit = false
     @State private var showDelete = false
-    @State private var editTitle = ""
-    @State private var editDesc = ""
     @State private var starting = false
 
     private let moodOrder = ["calm", "happy", "angry", "surprised", "sad"]
@@ -280,21 +276,6 @@ struct StoryDetailView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .sheet(isPresented: $showEdit) { editSheet }
-        .fullScreenCover(isPresented: $showStudioEdit) {
-            if let sid = target.storyID,
-               let current = library.storyDict(id: sid) ?? (story.isEmpty ? nil : story) {
-                NewStoryView(
-                    library: library, runner: runner, editingStory: current,
-                    onClose: { showStudioEdit = false },
-                    onCreated: { _ in },
-                    onSaved: { updated in
-                        story = updated
-                        library.storeStory(updated)
-                        Task { _ = await library.pushStoryNow(updated) }
-                    })
-            }
-        }
     }
 
     private func onLoaded() {
@@ -365,25 +346,6 @@ struct StoryDetailView: View {
 
             Spacer(minLength: 4)
             if !isPreset {
-                // Only stories the player created themselves can be edited; starter stories and
-                // their saved runs stay read-only.
-                if storyString(story["preset_id"]) == "custom" {
-                    Button {
-                        editTitle = title
-                        editDesc = storyString(story["description"])
-                        showEdit = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "pencil").font(.caption2.weight(.bold))
-                            Text("Edit details").font(.caption.weight(.semibold))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 11).padding(.vertical, 7)
-                        .staticGlassCapsule(tintOpacity: 0.48, border: Color.white.opacity(0.12), shadowOpacity: 0.2, shadowRadius: 10, shadowY: 4)
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                    .accessibilityIdentifier("detail-edit")
-                }
                 Button {
                     showDelete = true
                 } label: {
@@ -647,21 +609,6 @@ struct StoryDetailView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !isPreset && !story.isEmpty && storyString(story["preset_id"]) == "custom" {
-                Button { showStudioEdit = true } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "sparkles").font(.caption2.weight(.bold))
-                        Text("Edit in Story Studio").font(.caption.weight(.bold))
-                    }
-                    .foregroundStyle(.white.opacity(0.94))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(Capsule().fill(accent.opacity(0.26)))
-                    .overlay(Capsule().strokeBorder(accent.opacity(0.55), lineWidth: 1))
-                }
-                .buttonStyle(PressableButtonStyle())
-                .accessibilityIdentifier("detail-studio-edit")
-            }
             Text(footNote).font(.caption2).foregroundStyle(.white.opacity(0.5))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
@@ -772,65 +719,6 @@ struct StoryDetailView: View {
             onStart(d)
             onClose()
         }
-    }
-
-    private func saveEdits() {
-        let t = String(StoryLogic.replace(editTitle, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
-        guard !t.isEmpty else { return }
-        // Start from the newest copy on disk: auto-sync may have pulled newer turns while the sheet was open.
-        var updated = (target.storyID.flatMap { library.storyDict(id: $0) }) ?? story
-        updated["title"] = t
-        updated["description"] = String(StoryLogic.replace(editDesc, pattern: "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(240))
-        updated["updated"] = Int(Date().timeIntervalSince1970)
-        story = updated
-        library.storeStory(updated)
-        library.queueStoryPush(updated)
-        showEdit = false
-    }
-
-    private var editSheet: some View {
-        ZStack {
-            GlassSheetBackdrop()
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Edit details").font(.headline.weight(.bold)).foregroundStyle(.white)
-                Text("Story title").font(.caption2).foregroundStyle(.white.opacity(0.6))
-                TextField("Title", text: $editTitle)
-                    .textInputAutocapitalization(.sentences)
-                    .padding(.horizontal, 11).padding(.vertical, 10)
-                    .glassField(radius: 12)
-                    .foregroundStyle(.white)
-                Text("Short description").font(.caption2).foregroundStyle(.white.opacity(0.6))
-                TextField("Short description", text: $editDesc, axis: .vertical)
-                    .lineLimit(2...4)
-                    .padding(.horizontal, 11).padding(.vertical, 10)
-                    .glassField(radius: 12)
-                    .foregroundStyle(.white)
-                HStack(spacing: 10) {
-                    Spacer()
-                    Button { showEdit = false } label: {
-                        Text("Cancel").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.72))
-                            .padding(.horizontal, 14).padding(.vertical, 9)
-                            .background(Capsule().fill(Color.white.opacity(0.075)))
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                    Button { saveEdits() } label: {
-                        Text("Save changes").font(.caption.weight(.bold)).foregroundStyle(Color(red: 0.09, green: 0.07, blue: 0.04))
-                            .padding(.horizontal, 18).padding(.vertical, 9)
-                            .background(Capsule().fill(accent))
-                            .shadow(color: accent.opacity(0.28), radius: 10, x: 0, y: 5)
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                    .disabled(editTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(18)
-            .dismissKeyboardOnTap()
-        }
-        .presentationDetents([.medium])
-        .glassSheet()
-        .preferredColorScheme(.dark)
-        .noImplicitAnimations()
     }
 }
 

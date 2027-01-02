@@ -359,9 +359,18 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(wait(app.buttons["detail-continue"], 8), "story detail should open")
         pause(1.0)
         snap("70-edit-detail", tree: true)
+        XCTAssertFalse(app.buttons["detail-studio-edit"].exists, "Saved/story detail should not expose editing")
+        XCTAssertFalse(app.buttons["detail-edit"].exists, "Saved/story detail should not expose edit details")
+        if app.buttons["detail-back"].exists { app.buttons["detail-back"].tap(); pause(0.8) }
 
-        let editBtn = app.buttons["detail-studio-edit"]
-        XCTAssertTrue(wait(editBtn, 8), "Edit in Story Studio should exist")
+        // Editing lives only on Create -> Your stories (own stories).
+        let createTab = app.buttons["Create"]
+        XCTAssertTrue(wait(createTab, 10), "Create tab should exist")
+        createTab.tap()
+        pause(0.9)
+        snap("70b-create-page", tree: true)
+        let editBtn = app.buttons["create-edit-uiteststudio1"]
+        XCTAssertTrue(wait(editBtn, 8), "Create Your stories edit pencil should exist")
         editBtn.tap()
         XCTAssertTrue(wait(app.buttons["newstory-save"], 10), "Story Studio edit should open")
         pause(1.1)
@@ -409,11 +418,11 @@ final class ScreenshotTests: XCTestCase {
         if done.waitForExistence(timeout: 3) { done.tap(); pause(0.9) }
         snap("76-studio-edit-after-intro", tree: true)
 
-        // Close the editor without saving: returns to the story detail page.
+        // Close the editor without saving: returns to the Create page.
         if app.buttons["newstory-close"].exists {
             app.buttons["newstory-close"].tap()
             pause(0.9)
-            snap("77-story-detail-after-cancel", tree: true)
+            snap("77-create-page-after-cancel", tree: true)
         }
     }
 

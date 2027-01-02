@@ -10,6 +10,33 @@ private struct IntroImagePick: Identifiable {
     var id: Int { card }
 }
 
+private struct IntroDragState {
+    var token: String
+    var previewSeq: [String]
+    var startFrame: CGRect
+    var translation: CGSize
+    var settling: Bool
+}
+
+private struct IntroCardFrameKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
+}
+
+private struct IntroCardPlaceholder: View {
+    let width: CGFloat
+    let height: CGFloat
+    var body: some View {
+        RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .fill(lanternAccent.opacity(0.08))
+            .frame(width: width, height: height)
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(lanternAccent.opacity(0.65), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+    }
+}
+
 private func introBackground() -> some View {
     LinearGradient(colors: [Color(red: 0.075, green: 0.075, blue: 0.105), Color(red: 0.045, green: 0.045, blue: 0.065)],
                    startPoint: .top, endPoint: .bottom).ignoresSafeArea()
@@ -136,6 +163,8 @@ struct StudioIntroEditorView: View {
     @State private var imagePick: IntroImagePick?
     @State private var addBgAfterPicker: Int?
     @State private var scrollPage: String?
+    @State private var introDrag: IntroDragState?
+    @State private var introFrames: [String: CGRect] = [:]
 
     private var beatCount: Int { studio.introEditor?.turns.count ?? 0 }
     private var totalChars: Int { (studio.introEditor?.turns ?? []).reduce(0) { $0 + $1.count } }
@@ -160,7 +189,11 @@ struct StudioIntroEditorView: View {
                     }
                 }
             }
+            if let dg = introDrag {
+                introGhost(dg)
+            }
         }
+        .coordinateSpace(name: "introStrip")
         .preferredColorScheme(.dark)
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
@@ -346,45 +379,129 @@ struct StudioIntroEditorView: View {
         return Int(token.dropFirst(5))
     }
 
+    @ViewBuilder
+    private func introCardView(_ token: String, width: CGFloat, height: CGFloat) -> some View {
+        if token == "char" {
+            StudioIntroCharacterCard(
+                studio: studio, width: width, height: height,
+                onDragChanged: { value in beginIntroDrag(token: token, value: value) },
+                onDragEnded: { value in endIntroDrag(token: token, value: value) })
+        } else if let i = beatIndex(token) {
+            StudioIntroBeatCard(
+                studio: studio, index: i, width: width, height: height,
+                onPickImage: { imagePick = IntroImagePick(card: i) },
+                onDragChanged: { value in beginIntroDrag(token: token, value: value) },
+                onDragEnded: { value in endIntroDrag(token: token, value: value) })
+        }
+    }
+
+    @ViewBuilder
+    private func introGhost(_ dg: IntroDragState) -> some View {
+        let w = dg.startFrame.width
+        let h = dg.startFrame.height
+        introCardView(dg.token, width: w, height: h)
+            .frame(width: w, height: h)
+            .scaleEffect(dg.settling ? 1 : 1.025)
+            .shadow(color: Color.black.opacity(0.55), radius: dg.settling ? 12 : 34, x: 0, y: dg.settling ? 6 : 18)
+            .position(x: dg.startFrame.midX + dg.translation.width,
+                      y: dg.startFrame.midY + dg.translation.height)
+            .allowsHitTesting(false)
+            .zIndex(60)
+    }
+
     private func cardStrip(geo: GeometryProxy) -> some View {
         let pageW = geo.size.width
         let pageH = geo.size.height
-        let width = min(430, max(240, pageW - 28))
-        let height = max(180, pageH - 16)
+        let width = min(306, max(230, pageW - 64))
+        let height = min(500, max(300, min(pageH * 0.72, pageH - 32)))
         let count = beatCount
         let full = isFull
+        let activeDrag = introDrag != nil && !(introDrag?.settling ?? false)
+        let seq = activeDrag ? (introDrag?.previewSeq ?? studio.introCardSeq()) : studio.introCardSeq()
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .center, spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
                 if count == 0 {
                     StudioIntroEmptyCard(width: width, height: height) { addDialogue() }
-                        .frame(width: pageW, height: pageH)
+                        .frame(width: width, height: height)
                         .id("empty-add")
-                    StudioIntroCharacterCard(studio: studio, width: width, height: height)
-                        .frame(width: pageW, height: pageH)
-                        .id("char")
+                    Group {
+                        if activeDrag && introDrag?.token == "char" {
+                            IntroCardPlaceholder(width: width, height: height)
+                        } else {
+                            introCardView("char", width: width, height: height)
+                        }
+                    }
+                    .frame(width: width, height: height)
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: IntroCardFrameKey.self,
+                                               value: ["char": g.frame(in: .named("introStrip"))])
+                    })
+                    .id("char")
                 } else {
-                    ForEach(studio.introCardSeq(), id: \.self) { token in
+                    ForEach(seq, id: \.self) { token in
                         Group {
-                            if token == "char" {
-                                StudioIntroCharacterCard(studio: studio, width: width, height: height)
-                            } else if let i = beatIndex(token) {
-                                StudioIntroBeatCard(
-                                    studio: studio, index: i, width: width, height: height,
-                                    onPickImage: { imagePick = IntroImagePick(card: i) })
+                            if activeDrag && introDrag?.token == token {
+                                IntroCardPlaceholder(width: width, height: height)
+                            } else {
+                                introCardView(token, width: width, height: height)
                             }
                         }
-                        .frame(width: pageW, height: pageH)
+                        .frame(width: width, height: height)
+                        .background(GeometryReader { g in
+                            Color.clear.preference(key: IntroCardFrameKey.self,
+                                                   value: [token: g.frame(in: .named("introStrip"))])
+                        })
                         .id(token)
                     }
                     StudioIntroAddTailCard(width: width, height: height, disabled: full) { addDialogue() }
-                        .frame(width: pageW, height: pageH)
+                        .frame(width: width, height: height)
                         .id("tail")
                 }
             }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
             .scrollTargetLayout()
         }
-        .scrollTargetBehavior(.paging)
         .scrollPosition(id: $scrollPage, anchor: .center)
+        .onPreferenceChange(IntroCardFrameKey.self) { introFrames = $0 }
+    }
+
+    private func beginIntroDrag(token: String, value: DragGesture.Value) {
+        if introDrag == nil {
+            guard let frame = introFrames[token], frame.width > 1 else { return }
+            introDrag = IntroDragState(token: token, previewSeq: studio.introCardSeq(),
+                                       startFrame: frame, translation: value.translation, settling: false)
+        }
+        guard let cur = introDrag, !cur.settling else { return }
+        introDrag?.translation = value.translation
+        let others = cur.previewSeq.filter { $0 != token }
+        let pointerX = value.location.x
+        var ins = others.count
+        for (i, t) in others.enumerated() {
+            if let f = introFrames[t], pointerX < f.midX { ins = i; break }
+        }
+        var next = others
+        next.insert(token, at: max(0, min(others.count, ins)))
+        if next != cur.previewSeq {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                introDrag?.previewSeq = next
+            }
+        }
+    }
+
+    private func endIntroDrag(token: String, value: DragGesture.Value) {
+        guard let dg = introDrag, dg.token == token, !dg.settling else { return }
+        let finalFrame = introFrames[token] ?? dg.startFrame.offsetBy(dx: dg.translation.width, dy: dg.translation.height)
+        let dx = finalFrame.midX - dg.startFrame.midX
+        let dy = finalFrame.midY - dg.startFrame.midY
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+            studio.applyIntroCardOrder(dg.previewSeq, follow: token)
+            introDrag?.translation = CGSize(width: dx, height: dy)
+            introDrag?.settling = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+            if introDrag?.settling == true { introDrag = nil }
+        }
     }
 }
 
@@ -396,8 +513,8 @@ struct StudioIntroBeatCard: View {
     let width: CGFloat
     let height: CGFloat
     let onPickImage: () -> Void
-
-    @State private var dropTargeted = false
+    let onDragChanged: (DragGesture.Value) -> Void
+    let onDragEnded: (DragGesture.Value) -> Void
 
     private var editor: StudioIntroEditor? { studio.introEditor }
     private var kind: String { (editor?.kinds[intro: index] ?? "dialogue") == "cutscene" ? "cutscene" : "dialogue" }
@@ -432,17 +549,12 @@ struct StudioIntroBeatCard: View {
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .strokeBorder(isActive ? lanternAccent.opacity(0.9) : Color.white.opacity(dropTargeted ? 0.7 : 0.12),
-                          lineWidth: isActive || dropTargeted ? 2 : 1))
+            .strokeBorder(isActive ? lanternAccent.opacity(0.9) : Color.white.opacity(0.12),
+                          lineWidth: isActive ? 2 : 1))
         .shadow(color: isActive ? lanternAccent.opacity(0.22) : Color.black.opacity(0.25),
                 radius: isActive ? 14 : 8, x: 0, y: 6)
         .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .simultaneousGesture(TapGesture().onEnded { studio.setIntroPreview(index: index) })
-        .dropDestination(for: String.self) { items, location in
-            guard let token = items.first, token != "beat:\(index)" else { return false }
-            studio.reorderIntroCards(drag: token, target: "beat:\(index)", after: location.x > width / 2)
-            return true
-        } isTargeted: { dropTargeted = $0 }
     }
 
     @ViewBuilder
@@ -518,7 +630,9 @@ struct StudioIntroBeatCard: View {
                 .foregroundStyle(.white.opacity(0.74))
                 .frame(width: 26, height: 26)
                 .contentShape(Rectangle())
-                .draggable("beat:\(index)")
+                .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("introStrip"))
+                    .onChanged(onDragChanged)
+                    .onEnded(onDragEnded))
                 .accessibilityLabel("Move beat")
             Text("#\(index + 1)")
                 .font(.system(size: 10.5, weight: .bold))
@@ -756,8 +870,8 @@ struct StudioIntroCharacterCard: View {
     @ObservedObject var studio: StudioController
     let width: CGFloat
     let height: CGFloat
-
-    @State private var dropTargeted = false
+    let onDragChanged: (DragGesture.Value) -> Void
+    let onDragEnded: (DragGesture.Value) -> Void
 
     var body: some View {
         ZStack {
@@ -770,7 +884,9 @@ struct StudioIntroCharacterCard: View {
                         .foregroundStyle(.white.opacity(0.74))
                         .frame(width: 30, height: 30)
                         .contentShape(Rectangle())
-                        .draggable("char")
+                        .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("introStrip"))
+                            .onChanged(onDragChanged)
+                            .onEnded(onDragEnded))
                         .accessibilityLabel("Move Character select")
                     Text("Character select")
                         .font(.footnote.weight(.bold))
@@ -803,14 +919,9 @@ struct StudioIntroCharacterCard: View {
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .strokeBorder(dropTargeted ? lanternAccent.opacity(0.85) : Color.white.opacity(0.24),
-                          style: StrokeStyle(lineWidth: dropTargeted ? 2 : 1.2, dash: [6, 5])))
+            .strokeBorder(Color.white.opacity(0.24),
+                          style: StrokeStyle(lineWidth: 1.2, dash: [6, 5])))
         .shadow(color: Color.black.opacity(0.25), radius: 8, x: 0, y: 6)
-        .dropDestination(for: String.self) { items, location in
-            guard let token = items.first, token != "char" else { return false }
-            studio.reorderIntroCards(drag: token, target: "char", after: location.x > width / 2)
-            return true
-        } isTargeted: { dropTargeted = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Character select")
     }

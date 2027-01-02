@@ -527,9 +527,44 @@ final class StudioController: ObservableObject {
         introEditor = e
     }
 
+    /// Apply a complete previewed card order at drag end (keeps selected beat/token data intact).
+    func applyIntroCardOrder(_ seq: [String], follow draggedToken: String? = nil) {
+        guard var e = introEditor else { return }
+        let oldPreview = max(0, min(e.previewIdx, max(0, e.turns.count - 1)))
+        let oldPreviewToken = e.turns.isEmpty ? nil : "beat:\(oldPreview)"
+        let charAt = seq.firstIndex(of: "char") ?? 0
+        let order: [Int] = seq.compactMap { tok in
+            guard tok.hasPrefix("beat:") else { return nil }
+            return Int(tok.dropFirst(5))
+        }
+        guard order.count == e.turns.count else { return }
+        func permute<T>(_ arr: [T]) -> [T] {
+            order.compactMap { $0 >= 0 && $0 < arr.count ? arr[$0] : nil }
+        }
+        e.turns = permute(e.turns)
+        e.kinds = permute(e.kinds)
+        e.speakers = permute(e.speakers)
+        e.exprs = permute(e.exprs)
+        e.bgs = permute(e.bgs)
+        e.charPos = max(0, min(e.turns.count, charAt))
+        let followToken = (draggedToken?.hasPrefix("beat:") == true) ? draggedToken : oldPreviewToken
+        if let ft = followToken, let oldIdx = Int(ft.dropFirst(5)), let ni = order.firstIndex(of: oldIdx) {
+            e.previewIdx = ni
+        } else {
+            e.previewIdx = max(0, min(oldPreview, max(0, e.turns.count - 1)))
+        }
+        introEditor = e
+    }
+
     func addChoice() {
         guard draft.choices.count < 4 else { return }
         draft.choices.append(StudioChoice(text: "", useDice: false))
+    }
+
+    func moveChoice(from: Int, to: Int) {
+        guard from >= 0, from < draft.choices.count, to >= 0, to < draft.choices.count, from != to else { return }
+        let item = draft.choices.remove(at: from)
+        draft.choices.insert(item, at: to)
     }
 
     func deleteChoice(index: Int) {
